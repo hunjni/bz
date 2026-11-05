@@ -3777,3 +3777,25 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 
 /* 运行时隐藏（不用内联 display，样式单源） */
 .bz-setup .is-hidden { display: none; }
+
+/* ---- 可移除列表 · 批量模式（.bz-setlist--batch，2026-11-05）----
+   声明式 list 行的批量删除形态（首用：复习排除名单批量解除）：复选条目 + 全选半选 +
+   底部动作钮（实时计数、0 禁用）。壳遮罩/按钮形态复用 .bz-btn，此处只补布局。 */
+.bz-setlist--batch { display: grid; gap: 6px; }
+.bz-setlist--batch .bz-setlist-batch-head {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--bz-text-2);
+}
+.bz-setlist--batch .bz-setlist-batch-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 5px 6px; border-radius: 4px; cursor: pointer;
+}
+.bz-setlist--batch .bz-setlist-batch-name {
+  font-size: 13px; color: var(--bz-text-1);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bz-setlist--batch .bz-setlist-batch-actions { display: grid; margin-top: 2px; }
+.bz-setlist--batch .bz-setlist-batch-actions .bz-btn { width: 100%; }
+@media (hover: hover) {
+  .bz-setlist--batch .bz-setlist-batch-row:hover { background: var(--bz-surface-hover); }
+}

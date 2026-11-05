@@ -181,6 +181,14 @@ export interface BzSetlistOpts {
   onRemove?: (key: string) => void;
   emptyText?: string;      // items 为空时的空态文案（不传则空容器，:empty 不占位）
   className?: string;
+  /** 批量模式（2026-11-05）：提供即启用——条目改复选（替代逐条移除钮）+ 头行「全选」（半选态）
+   *  + 底部动作钮（实时计数、0 禁用）。动作回调收选中的 keys（调用方据此算剩余集走 onChange）。 */
+  batch?: {
+    selectAllLabel?: string;                    // 缺省「全选」
+    actionLabel?: (n: number) => string;        // 缺省 (n) => `移除 ${n} 项`
+    actionTone?: 'primary' | 'danger';
+    onBatchRemove: (keys: string[]) => void;
+  };
 }
 
 /** 统计卡（.bz-stat：数字 + 标签） */

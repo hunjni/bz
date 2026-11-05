@@ -843,11 +843,32 @@ function renderRow(
       const renderItems = () => {
         const items = typeof row.items === 'function' ? row.items() : row.items;
         ctrlEl.innerHTML = '';
+        const batchCfg = (row as { batch?: { selectAllLabel?: string; actionLabel?: (n: number) => string; actionTone?: 'primary' | 'danger' } }).batch;
         ctrlEl.appendChild(uiSetlist({
           items,
           variant: (row as { variant?: 'rows' | 'grid' | 'chips' | 'dense' }).variant,
           removeLabel: row.removeLabel,
           emptyText: row.emptyText,
+          batch: batchCfg
+            ? {
+                selectAllLabel: batchCfg.selectAllLabel,
+                actionLabel: batchCfg.actionLabel,
+                actionTone: batchCfg.actionTone,
+                onBatchRemove: (keys) => {
+                  void (async () => {
+                    const cur = (typeof row.items === 'function' ? row.items() : row.items).map((x) => x.key);
+                    try {
+                      await row.onChange?.(cur.filter((k) => !keys.includes(k)), ctx);
+                    } catch (e) {
+                      // F-3 同口径：批量回调抛错 → 人话提示 + refresh 重读重建
+                      notifySaveError(e, rowName || '列表项');
+                    } finally {
+                      refresh();
+                    }
+                  })();
+                },
+              }
+            : undefined,
           onRemove: (key) => {
             void (async () => {
               const cur = (typeof row.items === 'function' ? row.items() : row.items).map((x) => x.key);
