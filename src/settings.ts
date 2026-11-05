@@ -444,6 +444,12 @@ export default interface BzSettings {
   pomodoroAutoCycle: boolean;
   /** 自动跳过休息：连续工作模式 */
   pomodoroAutoSkipBreak: boolean;
+  /** 护眼模式（票 323）：用眼/远眺无限循环，无长休恒自动；开启即接管时长（用眼分钟/远眺秒） */
+  pomodoroEyeMode: boolean;
+  /** 护眼用眼阶段分钟数（票 323，默认 20） */
+  pomodoroEyeWorkMin: string;
+  /** 护眼远眺休息秒数（票 323，默认 20，5-120） */
+  pomodoroEyeRestSec: string;
   /** 声音提醒（默认开） */
   pomodoroSound: boolean;
   /** 倒数滴答：最后十秒每秒一记轻响（默认开，2026-09-23 特效批） */
@@ -1174,6 +1180,9 @@ export const DEFAULT_SETTINGS: BzSettings = {
   pomodoroForceFocus: false,
   pomodoroAutoCycle: false,
   pomodoroAutoSkipBreak: false,
+  pomodoroEyeMode: false,
+  pomodoroEyeWorkMin: '20',
+  pomodoroEyeRestSec: '20',
   pomodoroSound: true,
   pomodoroTickSound: true,
   pomodoroVolume: 100,

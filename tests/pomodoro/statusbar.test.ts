@@ -8,7 +8,7 @@ import { resetObsidianMocks, setIcon } from '../mock-obsidian-entry';
 import { setApp } from '../../src/core/app';
 import { setSettingsProvider } from '../../src/core/settings-provider';
 import { openPomodoro, unloadPomodoro, startFocusForTask } from '../../src/pomodoro';
-import { mountPomodoroStatusBar, unmountPomodoroStatusBar, syncPomodoroStatusBar } from '../../src/pomodoro/statusbar';
+import { mountPomodoroStatusBar, unmountPomodoroStatusBar, remountPomodoroStatusBar, syncPomodoroStatusBar } from '../../src/pomodoro/statusbar';
 import { createInitialState } from '../../src/pomodoro/state';
 
 const T0 = new Date('2026-08-10T10:00:00').getTime();
@@ -164,5 +164,37 @@ describe('状态栏任务归属（增强包：备忘录「专注这个」联动�
     expect(statusEl.title).toBe('番茄钟'); // 无归属
     await startFocusForTask(app, '完成阅读报告');
     expect(statusEl.title).toBe('番茄钟：完成阅读报告'); // 悬停见任务全文
+  });
+});
+
+describe('状态栏复活重挂（票 323 完整休眠）', () => {
+  let container: HTMLElement;
+
+  beforeEach(() => {
+    resetObsidianMocks();
+    setApp(null as any);
+    setSettingsProvider(() => ({} as any));
+    document.body.innerHTML = '';
+    unloadPomodoro();
+    unmountPomodoroStatusBar();
+    container = document.createElement('div');
+    container.className = 'status-bar';
+    document.body.appendChild(container);
+  });
+  afterEach(() => {
+    unloadPomodoro();
+    unmountPomodoroStatusBar();
+  });
+
+  it('remount 幂等：已挂零动作；卸载后重挂回同一宿主（完整休眠复活链路）', () => {
+    const app = makeApp(new MockVault());
+    mountPomodoroStatusBar(container, app);
+    remountPomodoroStatusBar(app); // 已挂 → 幂等（不出现第二个）
+    expect(container.querySelectorAll('.pomodoro-statusbar').length).toBe(1);
+    unmountPomodoroStatusBar();
+    expect(container.querySelector('.pomodoro-statusbar')).toBeNull();
+    remountPomodoroStatusBar(app); // 已卸载且有宿主 → 重挂
+    expect(container.querySelector('.pomodoro-statusbar')).not.toBeNull();
+    expect((container.querySelector('.pomodoro-statusbar') as HTMLElement).classList.contains('pomodoro-statusbar-idle')).toBe(true);
   });
 });

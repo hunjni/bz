@@ -86,7 +86,7 @@ import {
   ensureSecondBrain,
   ensureRemoteOllamaUrl,
 } from './secondbrain';
-import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause } from './pomodoro';
+import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro } from './pomodoro';
 import { mountPomodoroStatusBar, unmountPomodoroStatusBar } from './pomodoro/statusbar';
 // 知识盒（knowledge 域，ADR-0072 自 bili-downloader 迁出、ADR-0112 三部重构；网页版已移除，见 tools/bili-downloader）
 import { openKnowledgePanel, openTermNote, openPassageNote, openImageNote, openKnowledgeAddTask, unloadKnowledge, relinkActiveNote, linkAllInBoxes, ensureKnowledgeFileSync, unloadKnowledgeFileSync } from './knowledge';
@@ -253,6 +253,10 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   // 跳过休息 / 暂停·继续（2026-09-11 首页入口菜单）：休息中直接进下一轮专注；有无计时决定暂停还是继续
   { id: 'bz-pomodoro-skip', name: '跳过休息', icon: 'skip-forward', callback: () => skipBreak(getApp()) },
   { id: 'bz-pomodoro-pause', name: '暂停/继续专注', icon: 'pause', callback: () => togglePause(getApp()) },
+  // 护眼模式开关（票 323）：面板分段钮（番茄/护眼）与命令共用同一 setEyeMode 路径
+  { id: 'bz-pomodoro-eye-toggle', name: '开始/停止护眼模式', icon: 'eye', callback: () => void toggleEyeMode(getApp()) },
+  // 完整休眠（票 323 续）：停循环 + 关面板 + 收状态栏，再开「番茄钟」满血复活
+  { id: 'bz-pomodoro-close', name: '关闭番茄钟', icon: 'power', callback: () => shutdownPomodoro() },
   // 知识盒（knowledge 域，ADR-0112 三部：部壹文献录入与提炼 · 部贰卡片 · 部叁主题展示）
   { id: 'bz-knowledge-open', name: '知识盒', icon: DOMAIN_ICONS.knowledge, callback: () => openKnowledgePanel(getApp()) },
   { id: 'bz-knowledge-note-term', name: '名词生成文献笔记', icon: 'book-type', callback: () => openTermNote(getApp()) },
