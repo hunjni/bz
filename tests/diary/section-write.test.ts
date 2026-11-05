@@ -17,9 +17,11 @@ import {
   sectionCreatesIfMissing,
   sectionTitle,
   writeNoticeText,
+  writeBlockToDiarySection,
   ESSAY_HEADING,
   REVIEW_HEADING,
 } from '../../src/diary/section-write';
+import { MockVault } from '../mock-vault';
 import {
   appendPlanToDiary,
   buildDiaryFileContent,
@@ -258,5 +260,61 @@ describe('recap 日文件块替换（今日回顾落当天日记文件）', () =
   it('空文件 → 直接以新块起头', () => {
     const { content } = replaceRecapBlock('', recapBlock('22:30', 'x'));
     expect(content).toBe(`# 📖 22:30\n\n${RECAP_MARKER}\nx\n`);
+  });
+});
+
+describe('writeDiarySection 建档种子（缺日文件按模板铺骨架再插块，2026-11-05 修订）', () => {
+  it('文件缺失 → seed 骨架落盘，块插进骨架自带的 # 随笔 小节内', async () => {
+    const vault = new MockVault();
+    const seed = [
+      '---',
+      'card_type: 日记',
+      '---',
+      '',
+      '# 睡眠相关',
+      '- 起床时间：',
+      '# 随笔',
+      '',
+      '# 日程规划',
+      '',
+      '## 代办事项',
+    ].join('\n');
+    const res = await writeBlockToDiarySection(
+      { vault } as never,
+      '2026-11-05',
+      ESSAY_HEADING,
+      '**📖 09:34**\n\n测试',
+      { seedWhenMissing: seed }
+    );
+    expect(res.created).toBe(true);
+    expect(res.placed).toBe('section');
+    const out = vault.files.get('我的/日记/2026-11-05.md')!;
+    expect(out).toContain('# 睡眠相关'); // 模板骨架在
+    expect(out).toContain('# 日程规划'); // 模板骨架在
+    // 块落在 # 随笔 小节内、# 日程规划 之前
+    const atBlock = out.indexOf('**📖 09:34**');
+    expect(atBlock).toBeGreaterThan(out.indexOf('# 随笔'));
+    expect(atBlock).toBeLessThan(out.indexOf('# 日程规划'));
+  });
+
+  it('种子供给器只在缺文件时求值（已有文件不触发）', async () => {
+    const vault = new MockVault();
+    vault.files.set('我的/日记/2026-11-05.md', '# 随笔\n已有内容');
+    let seeded = 0;
+    const res = await writeBlockToDiarySection(
+      { vault } as never,
+      '2026-11-05',
+      ESSAY_HEADING,
+      '**📖 10:00**\n\n第二条',
+      {
+        seedWhenMissing: () => {
+          seeded++;
+          return Promise.resolve('# 随笔\n');
+        },
+      }
+    );
+    expect(seeded).toBe(0);
+    expect(res.created).toBe(false);
+    expect(vault.files.get('我的/日记/2026-11-05.md')).toContain('已有内容');
   });
 });

@@ -1462,6 +1462,7 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     expect(created[0][1]).toContain('# 随笔');
     expect(created[0][1]).toMatch(/\*\*📖 \d{2}:\d{2}\*\*/);
     expect(created[0][1]).toContain('今天猫又把杯子推下去了');
+    expect(created[0][1]).toContain('# 日程规划'); // 缺日文件 → 按模板（测试环境=内置兜底）铺骨架再插块
     expect(lastFlip().items.length).toBe(pagesBefore); // 块不进条目模型：书页数不变
     expect(q('.bz-diary-toast').textContent).toContain('记下了');
   });

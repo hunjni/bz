@@ -97,6 +97,7 @@ import {
 import { copyDiaryLink, showConfirm, jumpToDiaryEntry } from './ui/entry-actions';
 import { buildLocatorPredicateFor } from './ui/locator';
 import { ESSAY_HEADING, writeDiaryEntry, writeNoticeText } from './section-write';
+import { diaryTemplateSeed } from './daily';
 import { sortTagsByUsage } from './ui/dialogs';
 import { parseFlexibleDateTime } from './parser';
 import { MEDIA_PICK_MAX_MB, PICK_MEDIA_ACCEPT, writePickedMedia } from './media-import';
@@ -3070,7 +3071,9 @@ export class DiaryAppController {
     try {
       const section = d.section ?? ESSAY_HEADING;
       const tags = d.tags.length ? d.tags : ['日记'];
-      const res = await writeDiaryEntry(getApp(), d.date, section, tags, d.time, text);
+      const res = await writeDiaryEntry(getApp(), d.date, section, tags, d.time, text, {
+        seedWhenMissing: diaryTemplateSeed(d.date), // 缺日文件 → 按模板铺骨架再插块（2026-11-05 修订）
+      });
       this.dropWrite();
       emitDomainEvent('diary:section-written', { date: d.date, time: d.time, tags });
       if (res.placed !== 'section' || res.created) {

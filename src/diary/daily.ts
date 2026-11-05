@@ -332,6 +332,16 @@ export async function readDiaryTemplate(app: any): Promise<string> {
 }
 
 /**
+ * 日文件缺失时的建档种子（写日记 / 触动点 / 行为记录共用，section-write 的
+ * seedWhenMissing 供给器）：读模板 → frontmatter 规整后的整日骨架。
+ * 2026-11-05 修订（用户实测反馈「模板丢了」）：bz 原版缺文件时裸建（标记+块起头），
+ * 与用户「日文件带模板骨架」的工作流不符——统一改为按模板建档再插块。
+ */
+export function diaryTemplateSeed(dateStr: string): () => Promise<string> {
+  return async () => buildDiaryFileContent(await readDiaryTemplate(getApp()), dateStr);
+}
+
+/**
  * 日程规划落盘：**按日记模板建文件**。
  * - 目标日期文件不存在 → 读模板（缺失用内置兜底）原样落盘（frontmatter 规整）→ 新建；
  * - 文件已存在且已有日程规划（双标记）→ 提示不重复创建，一个字节不写；
