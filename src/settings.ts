@@ -136,6 +136,10 @@ export default interface BzSettings {
   autoPopupOnStart: boolean;
   /** 备忘录日记同步（2026-11-05 自 bz fork 移植）：未完成备忘投影到今天日记 ## 代办事项 */
   memoDiarySync?: boolean;
+  /** 日常收集域（自 bz fork 整体移植 2026-11-05） */
+  collectFolderPath?: string;
+  collectCategories?: Array<{ name: string; file: string }>;
+  collectMobileDefaultFullscreen?: boolean;
   /** 🔔 打开笔记自动提醒：打开笔记时若该笔记有重要/到期未完成备忘录，自动弹出面板 */
   openNoteReminder: boolean;
   /** 🪟 备忘录面板桌面尺寸记忆（ADR-0084：拖动缩放后记住宽高；0 = 未拖过走默认 720×580） */
@@ -1020,6 +1024,9 @@ export const DEFAULT_SETTINGS: BzSettings = {
   // 备忘录
   autoPopupOnStart: true,
   memoDiarySync: true,
+  collectFolderPath: '我的/日常收集',
+  collectCategories: [],
+  collectMobileDefaultFullscreen: true,
   openNoteReminder: true,
   memoScenarios: '',
   memoSortMode: 'priority',

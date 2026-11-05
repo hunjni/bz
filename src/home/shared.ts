@@ -69,6 +69,7 @@ export const DOMAINS: HomeDomain[] = [
   // 工具坞（dock 域，ADR-0235）：外部工具的登记 / 启动 / 观测台。
   // 2026-10-04 用户拍板补入首页入口；声明在「设置」之前 —— 它与设置同属「系统/工具」类，不掺进内容域。
   { id: 'dock', commandId: 'bz-dock-open', name: '工具坞', sub: '外部工具的运行与观测', icon: iconOf('dock') },
+  { id: 'collect', commandId: 'bz-collect-open', name: '日常收集', sub: '灵感与素材收集', icon: iconOf('collect') },
   { id: 'settings', commandId: 'bz-settings-panel-open', name: '设置', sub: '全域设置', icon: iconOf('settings') },
 ];
 
@@ -91,7 +92,8 @@ export const DOMAIN_DOT: Record<string, string> = {
   attach: '#8a8f99',
   encrypt: '#8a8f99',
   vault: '#c9a227',
-  smartcat: '#e67341',
+  collect: '#c98a2e',
+    smartcat: '#e67341',
   dock: '#5c7c9a',
   settings: '#8a8f99',
 };
@@ -343,7 +345,10 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
   // 保险库：此前是空菜单（无域快捷动作）；锁定是唯一「不开面板」的一步动作
   // （加密当前笔记虽已有命令，但属「作用于当前笔记」，不在本次采纳范围；
   //   快速取密已随 ADR-0158 归并密码本域——bz-encrypt-copy-password 退役）
-  encrypt: [
+  collect: [
+    { label: '收集内容', commandId: 'bz-collect-capture', icon: 'pencil-line' },
+  ],
+    encrypt: [
     { label: '锁定保险库', commandId: 'bz-encrypt-lock-vault', icon: 'lock', keepHome: true },
   ],
   vault: [
@@ -454,6 +459,7 @@ export interface RiverCounts {
   reviewOverdue: number;
   reviewDueTomorrow: number;
   cinemaWant: number;
+  collectToday: number;
   cinemaWatching: number;
   bookshelfReading: number;
   bookshelfFinished: number;
@@ -484,6 +490,7 @@ export const EMPTY_COUNTS: RiverCounts = {
   reviewOverdue: 0,
   reviewDueTomorrow: 0,
   cinemaWant: 0,
+  collectToday: 0,
   cinemaWatching: 0,
   bookshelfReading: 0,
   bookshelfFinished: 0,
@@ -539,6 +546,7 @@ export interface RiverData {
   week: RiverWeekDay[];
   streak: RiverStreak;
   counts: RiverCounts;
+  collectRecent?: CollectRecentItem[];
   /** 番茄钟正在专注（计时中或暂停中；采集层动态 import 跨域只读，失败回落 false）。
    *  纯层不做跨域 import（渲染纯层契约），专注态只能作为数据入参进彩点规则（item-1789106079981）。 */
   pomodoroFocusing: boolean;
@@ -751,6 +759,8 @@ export function buildDots(data: RiverData): Record<string, RiverDot> {
     // 「在读 N 本」是进行中的事，比「今天动过书库」更该亮；没在读才看今日动静。
     bookshelf: c.bookshelfReading > 0 ? 'warn' : hasEvent('bookshelf') ? 'ok' : 'off',
     clipping: c.clippingUnread > 0 ? 'warn' : 'off',
+    // 日常收集（2026-11-05 自 bz fork 融合）：今天有收集亮 ok
+    collect: (c.collectToday ?? 0) > 0 ? 'ok' : 'off',
   };
 }
 
@@ -771,6 +781,8 @@ export function riverCountText(id: string, data: RiverData): string | null {
       return c.reviewOverdue > 0 ? `${c.reviewTotal} 张 · 逾期 ${c.reviewOverdue}` : `${c.reviewTotal} 张在册`;
     case 'cinema':
       return `想看 ${c.cinemaWant} · 在看 ${c.cinemaWatching}`;
+    case 'collect':
+      return `今日 ${(c.collectToday ?? 0)} 条`;
     case 'bookshelf':
       return `在读 ${c.bookshelfReading} · 读完 ${c.bookshelfFinished}`;
     case 'clipping':
@@ -796,3 +808,14 @@ export function riverCountText(id: string, data: RiverData): string | null {
   }
 }
 
+
+/** 截断收集摘要（home 侧自带副本，不从 collect 域 import 配置层） */
+export function truncateCollect(text: string, max = 42): string {
+  const t = text.trim();
+  return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+export interface CollectRecentItem {
+  category: string;
+  text: string;
+}

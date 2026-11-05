@@ -59,6 +59,7 @@ const SOURCES = [
   "src/settings-panel/styles.css",
   "src/belongings/styles.css",
   "src/cinema/styles.css",
+  "src/collect/styles.css",
   "src/gameshelf/styles.css",
   "src/bookshelf/styles.css",
   "src/reading-report/styles.css",
