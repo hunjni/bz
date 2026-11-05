@@ -356,6 +356,11 @@ export default interface BzSettings {
   reviewFitEveryN: number;
   /** 🆕 R 目标阈值（ADR-0077：低于该值视为可复习/提前；默认 0.9） */
   reviewRThreshold: number;
+  /** 按数量复习（自 bz 移植 2026-11-05）：候选文件夹/默认篇数/历史配比/上次输入（运行记忆） */
+  reviewCountFolder?: string;
+  reviewCountDefault?: number;
+  reviewCountHistoryRatio?: number;
+  reviewCountLastInput?: number;
   /** 🗂️ 监听文件夹（多个目录；目录内未加入且未排除的 .md 自动进入复习计划，递归） */
   reviewWatchedFolders: string[];
   /** 🚫 排除名单（不参与监听自动加入的笔记路径数组；手动移除/确认移除/批量取消/不更新落此名单） */
@@ -1108,6 +1113,10 @@ export const DEFAULT_SETTINGS: BzSettings = {
   forceQuizForReview: true,
   reviewDailyLimit: 0,
   reviewIntervalScale: 1,
+  reviewCountFolder: '卡片盒/笔记盒',
+  reviewCountDefault: 5,
+  reviewCountHistoryRatio: 70,
+  reviewCountLastInput: 0,
   reviewTreeBadge: true,
   reviewEnableFit: true,
   reviewFitEveryN: 10,

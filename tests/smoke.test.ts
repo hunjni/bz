@@ -106,6 +106,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-review-quiz-open',
   // 评级四命令保留（issue 362 做题家面板依赖，原 issue 364 裁剪案撤回；难度弹窗仍为无热键时的面板外评级入口）
   'bz-review-again', 'bz-review-hard', 'bz-review-good', 'bz-review-easy',
+  // 日常四件（自 bz fork 移植 2026-11-05）
+  'bz-review-count', 'bz-review-today', 'bz-review-batch-remove', 'bz-review-add-with-links',
   'bz-secondbrain-panel', 'bz-secondbrain-open', 'bz-secondbrain-chat',
   // 重建索引（2026-09-11 首页入口菜单；函数早已存在、此前无命令入口）
   'bz-secondbrain-rebuild-index',
