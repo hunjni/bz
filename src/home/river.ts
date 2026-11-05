@@ -42,6 +42,7 @@ import { getKnowledgeBoxes } from '../core/knowledge-boxes';
 import { getPomodoroFilePath } from '../pomodoro/data';
 import { EMPTY_COUNTS, EMPTY_SUMMARY, dateStrOf, timelineRangeDays } from './shared';
 import type { CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
+import { parsePlanCheckins } from './shared';
 import { getApp } from '../core/app';
 
 // 兼容再出口：类型与规则纯函数单源在 ./shared（旧引用 `from './river'` 零改）
@@ -287,6 +288,25 @@ async function collectCollect(app: App, counts: RiverCounts): Promise<CollectRec
   }
 }
 
+/** 计划卡（外部插件 PlanFlow，ADR-0132/票 304）：今日打卡 已勾/总数。
+ *  只读解析 planflow 的每日笔记「## ✅ 今日打卡」小节（解析纯函数 parsePlanCheckins 在 ./shared）；
+ *  路径按 planflow 默认 rootPath `CONFIG/计划` + 年目录约定 `计划{year}`（planflow ADR-0002）。
+ *  只读契约：文件缺失/读失败/解析失败一律留 0（计数回落域副题），不建目录不写任何文件；
+ *  不读 planflow 设置（data.json）——用户改过 rootPath 时计数隐藏，属 ADR-0132 已知限制。 */
+async function collectPlanCounts(app: App, now: number, c: RiverCounts): Promise<void> {
+  const d = new Date(now);
+  const filePath = `CONFIG/计划/计划${d.getFullYear()}/每日/${dateStrOf(now)}.md`;
+  try {
+    const f = app.vault.getAbstractFileByPath(filePath) as TFile | null;
+    if (!f) return;
+    const r = parsePlanCheckins(await app.vault.read(f));
+    c.planDone = r.done;
+    c.planTotal = r.total;
+  } catch {
+    /* 解析失败：计数留 0 */
+  }
+}
+
 /** 采集活动河全量数据（今天/昨天时间线 + 连击 + 全部域计数；全程只读） */
 export async function collectRiver(app: App, now: number = Date.now()): Promise<RiverData> {
   // 采集窗口（今天起往回 DAYS_N 天）一次并行采集；recap anchor 参数天然支持任意天
@@ -332,6 +352,7 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
     ),
     collectFocusing(),
     collectCollect(app, counts),
+    safe(() => collectPlanCounts(app, now, counts)),
   ] as const);
   let streak: RiverStreak = { diaryStreak: 0, diaryWrittenToday: false };
   try {

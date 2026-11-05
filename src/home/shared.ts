@@ -70,6 +70,9 @@ export const DOMAINS: HomeDomain[] = [
   // 2026-10-04 用户拍板补入首页入口；声明在「设置」之前 —— 它与设置同属「系统/工具」类，不掺进内容域。
   { id: 'dock', commandId: 'bz-dock-open', name: '工具坞', sub: '外部工具的运行与观测', icon: iconOf('dock') },
   { id: 'collect', commandId: 'bz-collect-open', name: '日常收集', sub: '灵感与素材收集', icon: iconOf('collect') },
+  // 计划（外部插件 PlanFlow 只读接入，ADR-0132/票 304）：DOMAINS 首张外部插件卡——
+  // 命令 id 是 planflow 插件的既有命令（无 bz- 前缀），planflow 未启用时走 runCommand 失败提示
+  { id: 'plan', commandId: 'planflow:open-planboard', name: '计划', sub: '计划打卡与目标追踪（PlanFlow）', icon: iconOf('plan') },
   { id: 'settings', commandId: 'bz-settings-panel-open', name: '设置', sub: '全域设置', icon: iconOf('settings') },
 ];
 
@@ -93,6 +96,8 @@ export const DOMAIN_DOT: Record<string, string> = {
   encrypt: '#8a8f99',
   vault: '#c9a227',
   collect: '#c98a2e',
+  // 计划（外部插件 PlanFlow 卡，ADR-0132）：planflow 深空蓝主题同系
+  plan: '#4a6fa5',
     smartcat: '#e67341',
   dock: '#5c7c9a',
   settings: '#8a8f99',
@@ -348,6 +353,11 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
   collect: [
     { label: '收集内容', commandId: 'bz-collect-capture', icon: 'pencil-line' },
   ],
+  // 计划（外部插件 PlanFlow，ADR-0132）：planflow 现有命令面仅此 1 条——「打开计划总览」；
+  // planflow 未启用时 runCommand 走现成失败提示；其后续扩命令面可再挂。
+  plan: [
+    { label: '打开计划总览', commandId: 'planflow:open-planboard', icon: 'target' },
+  ],
     encrypt: [
     { label: '锁定保险库', commandId: 'bz-encrypt-lock-vault', icon: 'lock', keepHome: true },
   ],
@@ -460,6 +470,10 @@ export interface RiverCounts {
   reviewDueTomorrow: number;
   cinemaWant: number;
   collectToday: number;
+  /** 计划卡（外部插件 PlanFlow，ADR-0132）：今日打卡 已勾/总数（只读解析其每日笔记「## ✅ 今日打卡」小节）。
+   *  planflow 数据缺失/格式变动时两值留 0 → 计数文案回落域副题（不报错不阻塞）。 */
+  planDone: number;
+  planTotal: number;
   cinemaWatching: number;
   bookshelfReading: number;
   bookshelfFinished: number;
@@ -491,6 +505,8 @@ export const EMPTY_COUNTS: RiverCounts = {
   reviewDueTomorrow: 0,
   cinemaWant: 0,
   collectToday: 0,
+  planDone: 0,
+  planTotal: 0,
   cinemaWatching: 0,
   bookshelfReading: 0,
   bookshelfFinished: 0,
@@ -783,6 +799,8 @@ export function riverCountText(id: string, data: RiverData): string | null {
       return `想看 ${c.cinemaWant} · 在看 ${c.cinemaWatching}`;
     case 'collect':
       return `今日 ${(c.collectToday ?? 0)} 条`;
+    case 'plan':
+      return c.planTotal > 0 ? `今日打卡 ${c.planDone}/${c.planTotal}` : null;
     case 'bookshelf':
       return `在读 ${c.bookshelfReading} · 读完 ${c.bookshelfFinished}`;
     case 'clipping':
@@ -818,4 +836,29 @@ export function truncateCollect(text: string, max = 42): string {
 export interface CollectRecentItem {
   category: string;
   text: string;
+}
+
+/** PlanFlow 每日笔记打卡小节标题（bz ADR-0132 同款；## 级 ✅ 今日打卡） */
+const PLAN_CHECKIN_HEADING_RE = /^#{2,6}\s+✅\s*今日打卡\s*$/;
+
+/** 解析 PlanFlow 每日笔记「✅ 今日打卡」小节的复选框行（bz ADR-0132 同款，node 可测）：
+ *  小节内 `- [x]`/`- [ ]` 逐行计数；下一标题即止；无小节返回 {0,0}。 */
+export function parsePlanCheckins(dailyMd: string): { done: number; total: number } {
+  const lines = (dailyMd || '').split(/\r?\n/);
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (PLAN_CHECKIN_HEADING_RE.test(lines[i])) { start = i; break; }
+  }
+  if (start < 0) return { done: 0, total: 0 };
+  let done = 0;
+  let total = 0;
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^#{1,6}\s/.test(line)) break; // 下一个标题 = 小节结束
+    const m = line.match(/^\s*[-*]\s+\[([ xX])\]/);
+    if (!m) continue;
+    total++;
+    if (m[1].toLowerCase() === 'x') done++;
+  }
+  return { done, total };
 }
