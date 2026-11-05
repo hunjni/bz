@@ -12,6 +12,10 @@ export interface MemoItem {
   title: string;
   scene: string;
   priority: string; // important | minor
+  /** 类别（must 必须 / want 想要；2026-11-05 自 bz fork 票 298/ADR-0128 移植三维分类） */
+  category: string;
+  /** 紧急度（urgent 紧急 / not 不紧急；与 due 正交的手动标记） */
+  urgency: string;
   created: string;
   completed: string | null;
   due: string | null;

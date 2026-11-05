@@ -13,6 +13,7 @@
 import type { App } from 'obsidian';
 import { openMemoPanel as uiOpenPanel, addMemo, openEditor, ensureMemo, unloadMemo as uiUnload } from './ui';
 import { ensureMemoReminders as remindersEnsure, unloadMemoReminders as remindersUnload } from './reminder';
+import { ensureMemoDiarySync, unloadMemoDiarySync } from './diary-sync';
 import { MemoData } from './data';
 import { tryGetSettings } from '../core/settings-provider';
 import { notice } from '../core/notice';
@@ -24,6 +25,7 @@ export { ensureFileSync, unloadFileSync } from './file-sync';
 export function openMemoPanel(app: App): void {
   MemoData.init(tryGetSettings());
   ensureMemo(app);
+  ensureMemoDiarySync(app); // 当天首开顺延：缺投影行的未完成条目补进今天日记
   uiOpenPanel(app);
 }
 
@@ -57,10 +59,12 @@ export function ensureMemoReminders(app: App, opts: { skipStartPopup?: boolean }
   MemoData.init(tryGetSettings());
   ensureMemo(app);
   remindersEnsure(app, opts);
+  ensureMemoDiarySync(app); // 启动顺延：Obsidian 关着期间的未完成条目补进今天日记
 }
 
 /** 卸载清理（main.ts onunload 调用） */
 export function unloadMemo(): void {
   uiUnload();
   remindersUnload();
+  unloadMemoDiarySync();
 }

@@ -75,6 +75,8 @@ describe('MemoData 构建', () => {
     MemoData.init(BASE_SETTINGS);
     const legacy = {
       id: 'legacy-1', title: '剪藏标题', scene: '剪藏', priority: 'important',
+      category: 'want',
+      urgency: 'urgent',
       created: '2026-08-01 10:00:00', completed: null, due: '2026-09-03 18:00:00',
       notePath: '我的/日记/2026-09-03.md', notePosition: { line: 12, ch: 3 },
       scriptName: null, courseName: null, coursePath: null,
