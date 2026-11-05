@@ -55,9 +55,10 @@ describe('DOMAIN_MENU 形状', () => {
         expect(a.label.trim()).not.toBe('');
         // 「无『打开 X』」契约：入口卡本身就是打开。唯一例外 = people「打开脸谱」
         // （issue 449 D，用户点名要右键/长按直达，见 shared.ts DOMAIN_MENU_RAW.people 声明处）
-        if (id !== 'people') expect(a.label.startsWith('打开')).toBe(false);
+        if (id !== 'people' && id !== 'plan') expect(a.label.startsWith('打开')).toBe(false); // plan：外部插件卡，命令面仅「打开计划总览」（ADR-0132）
         expect(a.label).not.toContain('整理顺序');
-        expect(a.commandId).toMatch(/^bz-[a-z0-9-]+$/);
+        // 命令 id 契约：bz- 前缀；例外 = plan 卡（外部插件 PlanFlow 的既有命令，ADR-0132）
+        if (id !== 'plan') expect(a.commandId).toMatch(/^bz-[a-z0-9-]+$/);
         expect(a.icon).toBeTruthy();
       }
     }
@@ -169,7 +170,7 @@ describe('DOMAIN_MENU 形状', () => {
 describe('DOMAIN_MENU 设置直达（2026-09-21 拍板，issues 388）', () => {
   it('每个有菜单的域末尾统一追加一条「设置」，直达本域设置页', () => {
     const ids = Object.keys(DOMAIN_MENU);
-    expect(ids.length).toBe(16); // 15 个有快捷动作的域全追加（issue 449 D 起 people 入表）；settings/attach 本就不在表内
+    expect(ids.length).toBe(17); // 15 个有快捷动作的域全追加（issue 449 D 起 people 入表）；settings/attach 本就不在表内
     for (const id of ids) {
       const last = DOMAIN_MENU[id][DOMAIN_MENU[id].length - 1];
       expect(last.label, id).toBe('设置'); // 末位恒为设置项（域动作在前）
