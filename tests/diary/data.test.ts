@@ -516,16 +516,16 @@ describe('parseMovieFile / parseLetterFile（影视/信 frontmatter 解析）', 
 
   it('影视：标签归类（电影/纪录片/电视剧），content 含海报 ![[poster]]', async () => {
     const app = makeApp({
-      '我的/影视/海边的曼彻斯特.md': '---\ntags: [电影]\n影评: 很压抑但真实\n观影日期: 2024-03-11\n海报: poster.jpg\n---\n',
-      '我的/影视/蓝色星球.md': '---\ntags: [纪录片]\n影评: 自然之美\n观影日期: 2024-01-05\n海报: sea.jpg\n---\n',
-      '我的/影视/绝命毒师.md': '---\ntags: [电视剧]\n影评: 神剧\n观影日期: 2023-12-01\n海报: ww.jpg\n---\n',
+      '我的/娱乐/海边的曼彻斯特.md': '---\ntags: [电影]\n影评: 很压抑但真实\n观影日期: 2024-03-11\n海报: poster.jpg\n---\n',
+      '我的/娱乐/蓝色星球.md': '---\ntags: [纪录片]\n影评: 自然之美\n观影日期: 2024-01-05\n海报: sea.jpg\n---\n',
+      '我的/娱乐/绝命毒师.md': '---\ntags: [电视剧]\n影评: 神剧\n观影日期: 2023-12-01\n海报: ww.jpg\n---\n',
     });
     const [m1, m2, m3] = await Promise.all([
-      parseMovieFile(srcFile('我的/影视/海边的曼彻斯特.md'), app),
-      parseMovieFile(srcFile('我的/影视/蓝色星球.md'), app),
-      parseMovieFile(srcFile('我的/影视/绝命毒师.md'), app),
+      parseMovieFile(srcFile('我的/娱乐/海边的曼彻斯特.md'), app),
+      parseMovieFile(srcFile('我的/娱乐/蓝色星球.md'), app),
+      parseMovieFile(srcFile('我的/娱乐/绝命毒师.md'), app),
     ]);
-    expect(m1).toMatchObject({ tags: ['电影'], date: '2024-03-11', filename: '我的/影视/海边的曼彻斯特.md' });
+    expect(m1).toMatchObject({ tags: ['电影'], date: '2024-03-11', filename: '我的/娱乐/海边的曼彻斯特.md' });
     expect(m1!.content).toContain('很压抑但真实');
     expect(m1!.content).toContain('![[poster.jpg]]'); // 海报内链进 content（数据层提取为媒体）
     expect(m2).toMatchObject({ tags: ['纪录片'] });
@@ -537,15 +537,15 @@ describe('parseMovieFile / parseLetterFile（影视/信 frontmatter 解析）', 
 
   it('影视：无影评 / 观影日期缺失或非法 → 返回 null 跳过', async () => {
     const app = makeApp({
-      '我的/影视/无评.md': '---\ntags: [电影]\n观影日期: 2024-03-11\n---\n',
-      '我的/影视/无日期.md': '---\ntags: [电影]\n影评: 有影评没日期\n---\n',
-      '我的/影视/坏日期.md': '---\ntags: [电影]\n影评: x\n观影日期: not-a-date\n---\n',
-      '我的/影视/无fm.md': '只有正文没有 frontmatter\n',
+      '我的/娱乐/无评.md': '---\ntags: [电影]\n观影日期: 2024-03-11\n---\n',
+      '我的/娱乐/无日期.md': '---\ntags: [电影]\n影评: 有影评没日期\n---\n',
+      '我的/娱乐/坏日期.md': '---\ntags: [电影]\n影评: x\n观影日期: not-a-date\n---\n',
+      '我的/娱乐/无fm.md': '只有正文没有 frontmatter\n',
     });
-    expect(await parseMovieFile(srcFile('我的/影视/无评.md'), app)).toBeNull();
-    expect(await parseMovieFile(srcFile('我的/影视/无日期.md'), app)).toBeNull();
-    expect(await parseMovieFile(srcFile('我的/影视/坏日期.md'), app)).toBeNull();
-    expect(await parseMovieFile(srcFile('我的/影视/无fm.md'), app)).toBeNull();
+    expect(await parseMovieFile(srcFile('我的/娱乐/无评.md'), app)).toBeNull();
+    expect(await parseMovieFile(srcFile('我的/娱乐/无日期.md'), app)).toBeNull();
+    expect(await parseMovieFile(srcFile('我的/娱乐/坏日期.md'), app)).toBeNull();
+    expect(await parseMovieFile(srcFile('我的/娱乐/无fm.md'), app)).toBeNull();
   });
 
   it('信：正文去 frontmatter，tag=信，content 含标题 + 正文', async () => {
@@ -576,7 +576,7 @@ describe('loadWallEntries 聚合四类（日记+影视+信+书）', () => {
       // 日记（条目文件，一目一文件）
       '我的/日记/2403100800.md': entry('2024-03-10', '08:00', ['日记'], '春游\n![[day.jpg]]'),
       // 影视（frontmatter 影评+观影日期+海报）
-      '我的/影视/海边的曼彻斯特.md':
+      '我的/娱乐/海边的曼彻斯特.md':
         '---\ntags: [电影]\n影评: 很压抑但真实\n观影日期: 2024-03-11\n海报: poster.jpg\n---\n',
       // 信（frontmatter date；readonly 的信应跳过）
       '我的/信/给未来.md': '---\ndate: 2024-03-09 20:00\n---\n你好，未来的我\n',
@@ -603,7 +603,7 @@ describe('loadWallEntries 聚合四类（日记+影视+信+书）', () => {
     expect(entries[0].media).toEqual([{ name: 'CONFIG/BOOK/来自新世界/cover.jpeg', kind: 'img' }]);
     expect(entries[0].text).toBe('**《来自新世界》**\n\n神作'); // text 去掉 ![[cover]]
     // 影视：海报提取 + filename 完整路径 + 影评保留
-    expect(entries[1]).toMatchObject({ tags: ['电影'], kind: 'movie', filename: '我的/影视/海边的曼彻斯特.md' });
+    expect(entries[1]).toMatchObject({ tags: ['电影'], kind: 'movie', filename: '我的/娱乐/海边的曼彻斯特.md' });
     expect(entries[1].media).toEqual([{ name: 'poster.jpg', kind: 'img' }]);
     expect(entries[1].content).toContain('很压抑但真实');
     // 信：readonly 草稿被跳过
@@ -723,7 +723,7 @@ describe('② 墙数据缓存（预热用，按 app 键控 + domain-bus 事件�
   it('① 四目录并行：各类目录聚合结果与串行版一致（并行不改变合并/排序）', async () => {
     const app = makeApp({
       '我的/日记/2403100800.md': entry('2024-03-10', '08:00', ['日记'], '春游'),
-      '我的/影视/片子.md': '---\ntags: [电影]\n影评: 好\n观影日期: 2024-03-11\n---\n',
+      '我的/娱乐/片子.md': '---\ntags: [电影]\n影评: 好\n观影日期: 2024-03-11\n---\n',
       '我的/信/信一.md': '---\ndate: 2024-03-09 20:00\n---\n正文\n',
       '书库/书一.md': '---\ntitle: 书一\ncompletionDate: 2024-03-12\nbookReview: 神作\n---\n',
     });
@@ -784,7 +784,7 @@ describe('② 窗口读：一册只读一窗，翻到册尾再续读（diaryPage
     const app = makeApp({
       '我的/日记/2403100800.md': entry('2024-03-10', '08:00', ['日记'], '日记一'),
       '我的/日记/2403080800.md': entry('2024-03-08', '08:00', ['日记'], '日记二'),
-      '我的/影视/片子.md': '---\ntags: [电影]\n影评: 好\n观影日期: 2024-03-11\n---\n',
+      '我的/娱乐/片子.md': '---\ntags: [电影]\n影评: 好\n观影日期: 2024-03-11\n---\n',
       '我的/信/信一.md': '---\ndate: 2024-03-09 20:00\n---\n见字如面\n',
       '书库/书一.md': '---\ntitle: 书一\ncompletionDate: 2024-03-12\nbookReview: 神作\n---\n',
     });

@@ -1,6 +1,6 @@
 /**
  * 影院（cinema）入口/目录回落 + 事件补发测试（ADR-0087 接管旧 movie 域）
- * - ensureCinema：cinemaFolderPath 显式配置生效；缺省回落「我的/影视」
+ * - ensureCinema：cinemaFolderPath 显式配置生效；缺省回落「我的/娱乐」
  * - quickAddWant：发 movie:created(want) 域事件（smartcat 行为流依赖）+ 建笔记 + 入抓取队列
  * - runAIRecommend / 快速状态窗 / 删除等事件补发由 ui.test / recommend.test 覆盖
  */
@@ -36,11 +36,11 @@ describe('cinema ensureCinema 目录回落（ADR-0087）', () => {
     setSettingsProvider(() => ({} as any));
   });
 
-  it('未配置 cinemaFolderPath → 回落默认「我的/影视」', () => {
+  it('未配置 cinemaFolderPath → 回落默认「我的/娱乐」', () => {
     setSettingsProvider(() => ({} as any));
     const vault = new MockVault();
     ensureCinema(makeApp(vault));
-    expect(M.folderPath).toBe('我的/影视');
+    expect(M.folderPath).toBe('我的/娱乐');
   });
 
   it('显式配置 cinemaFolderPath → 使用该目录', () => {
@@ -54,7 +54,7 @@ describe('cinema ensureCinema 目录回落（ADR-0087）', () => {
     setSettingsProvider(() => ({ cinemaFolderPath: '   ' } as any));
     const vault = new MockVault();
     ensureCinema(makeApp(vault));
-    expect(M.folderPath).toBe('我的/影视');
+    expect(M.folderPath).toBe('我的/娱乐');
   });
 
   it('G6 回归：会话内改「影视文件夹」→ 下次 ensureCinema 即同步（不再缓存首次值）', () => {
@@ -70,7 +70,7 @@ describe('cinema ensureCinema 目录回落（ADR-0087）', () => {
     // 清空配置 → 回落默认（resolveCinemaFolderPath 唯一单源）
     setSettingsProvider(() => ({} as any));
     ensureCinema(app);
-    expect(M.folderPath).toBe('我的/影视');
+    expect(M.folderPath).toBe('我的/娱乐');
   });
 });
 
@@ -113,7 +113,7 @@ describe('cinema quickAddWant 事件补发（movie:created want）', () => {
     resetCinemaState();
     clearDomainEvents();
     document.body.innerHTML = '';
-    M.folderPath = '我的/影视';
+    M.folderPath = '我的/娱乐';
   });
 
   it('加入想看 → 建笔记 + 发 movie:created(want) 事件（抓取走队列，进度零通知）', async () => {
@@ -125,7 +125,7 @@ describe('cinema quickAddWant 事件补发（movie:created want）', () => {
 
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ kind: 'created', name: '新片', status: 'want', rating: null });
-    expect((vault.files as any).get('我的/影视/《新片》.md')).toContain('状态: 想看');
+    expect((vault.files as any).get('我的/娱乐/《新片》.md')).toContain('状态: 想看');
     // 进度零通知（ADR-0113）：反馈只在卡片 loading，未配置 CLI 时队列静默禁用
     expect(document.querySelector('.bz-notice--progress')).toBeNull();
     off();
@@ -140,8 +140,8 @@ describe('cinema 打开面板触发豆瓣抓取队列（ADR-0113）', () => {
     shutdownDoubanQueue();
     document.body.innerHTML = '';
     // 本块验「已配置影视目录」的抓取入队语义；目录缺省留空后须显式补上（ADR-0274 未配置走引导态）
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视' }) as any);
-    M.folderPath = '我的/影视';
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐' }) as any);
+    M.folderPath = '我的/娱乐';
   });
   afterEach(() => {
     unloadCinema();
@@ -161,10 +161,10 @@ describe('cinema 打开面板触发豆瓣抓取队列（ADR-0113）', () => {
   }
 
   it('openCinema → 有海报缺链接的笔记入队抓取并清 pending（静默无通知）', async () => {
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视' }) as any);
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐' }) as any);
     const vault = new MockVault();
     vault.files.set(
-      '我的/影视/《缺信息》.md',
+      '我的/娱乐/《缺信息》.md',
       '---\ntags: [电影]\n评分: 8\n海报: CONFIG/MOVIE POSTER/a.jpg\n---',
     );
     const app = makeApp(vault);
@@ -174,7 +174,7 @@ describe('cinema 打开面板触发豆瓣抓取队列（ADR-0113）', () => {
     await new Promise((r) => setTimeout(r, 25));
     expect(fetched).toHaveLength(1);
     expect(fetched[0]).toContain('《缺信息》');
-    expect(isFetching('我的/影视/《缺信息》.md')).toBe(false);
+    expect(isFetching('我的/娱乐/《缺信息》.md')).toBe(false);
     // 完全静默（ADR-0113 拍板）：抓取不发任何通知
     expect(getNoticeMessages()).toEqual([]);
   });
@@ -182,10 +182,10 @@ describe('cinema 打开面板触发豆瓣抓取队列（ADR-0113）', () => {
   // 观影分析（覆盖影院面板的一层，ADR-0175）语义：只看不抓——面板没开就先开面板（层得有落脚处），
   // 但**不**走 openCinema 的扫尾入队；补抓只由 openCinema（打开影院）那条路径负责（上一条用例钉着）。
   it('openCinemaAnalysis（覆盖层）：面板没开先开面板再盖层，不触发抓取入队，影片照常渲染', async () => {
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视' }) as any);
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐' }) as any);
     const vault = new MockVault();
     vault.files.set(
-      '我的/影视/《缺信息》.md',
+      '我的/娱乐/《缺信息》.md',
       '---\ntags: [电影]\n评分: 8\n海报: CONFIG/MOVIE POSTER/a.jpg\n---',
     );
     const app = makeApp(vault);
@@ -211,7 +211,7 @@ describe('cinema 卸载清理（unloadCinema，审查批 C 补断言）', () => 
     shutdownDoubanQueue();
     unregisterPanelEsc('bz-cinema'); // 清前序用例可能残留的 ESC 层，保证断言从净态出发
     document.body.innerHTML = '';
-    M.folderPath = '我的/影视';
+    M.folderPath = '我的/娱乐';
   });
   afterEach(() => {
     unloadCinema();
@@ -222,7 +222,7 @@ describe('cinema 卸载清理（unloadCinema，审查批 C 补断言）', () => 
 
   it('卸载三态：overlay 摘除 / renderFn 置空 / 队列与去重集清空', () => {
     const vault = new MockVault();
-    vault.files.set('我的/影视/《卸载片》.md', '---\ntags: [电影]\n状态: 想看\n---');
+    vault.files.set('我的/娱乐/《卸载片》.md', '---\ntags: [电影]\n状态: 想看\n---');
     const app = makeApp(vault);
     const overlay = document.createElement('div');
     M.currentOverlay = overlay;

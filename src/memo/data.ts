@@ -87,7 +87,7 @@ export const MemoData = {
   memoFilePath: '',
   scenarios: [] as string[],
   _store: null as ReturnType<typeof jsonStore> | null,
-  cinemaFolderPath: '我的/影视',
+  cinemaFolderPath: '我的/娱乐',
   /** 公开课笔记会话级缓存（memo2-efficiency 新-3）：每次开编辑弹窗都全 vault 扫一遍纯空耗，
    *  结果在弹窗生命周期内不变；init（场景/目录设置变更）时失效。 */
   _courseNotesCache: null as { name: string; path: string }[] | null,
@@ -98,7 +98,7 @@ export const MemoData = {
     this._store = jsonStore(this.memoFilePath);
     // 场景：设置可编辑（逗号分隔），空则内置默认（与旧 memo 共用 memoScenarios 键）
     this.scenarios = parseScenarios(settings.memoScenarios);
-    this.cinemaFolderPath = settings.cinemaFolderPath || '我的/影视';
+    this.cinemaFolderPath = settings.cinemaFolderPath || '我的/娱乐';
     this._courseNotesCache = null; // 目录设置可能变更，公开课笔记缓存失效
   },
 

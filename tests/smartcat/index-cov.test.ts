@@ -404,8 +404,8 @@ describe('vault 活动路由（diary/note/clipping/短路）', () => {
     const { app, vault } = makeApp();
     await ensureSmartCat(app);
     const before = __getSmartcatInternals().data.memory.memoryStream.length;
-    vault.files.set('我的/影视/肖申克.md', '---\nstatus: watched\n---\n经典');
-    vault.emit('modify', vault.file('我的/影视/肖申克.md'));
+    vault.files.set('我的/娱乐/肖申克.md', '---\nstatus: watched\n---\n经典');
+    vault.emit('modify', vault.file('我的/娱乐/肖申克.md'));
     vault.files.set('书库/三体.md', '阅读中');
     vault.emit('modify', vault.file('书库/三体.md'));
     vault.files.set(`${settings.storagePath}/pomodoro.json`, '[]');

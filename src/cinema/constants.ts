@@ -65,21 +65,56 @@ export const ILLEGAL_NAME_RE_GLOBAL = new RegExp(`[${ILLEGAL_NAME_CHARS}]`, 'g')
 /** 类型分组：组 → 细分 tag 清单 */
 export const TYPE_GROUPS: Record<string, string[]> = {
   电影: ['电影'],
-  剧集: ['国产剧', '美剧', '英剧', '德剧', '日剧', '韩剧', '哥伦比亚剧'],
+  剧集: ['电视剧', '国产剧', '美剧', '英剧', '德剧', '日剧', '韩剧', '哥伦比亚剧'],
+  短剧: ['短剧'],
+  书籍: ['书籍', '小说'], // 2026-11-05 自 bz fork 融合；旧「小说」tag 读侧归一「书籍」
   动漫: ['日漫', '国漫', '美漫'],
   纪录片: ['纪录片'],
   公开课: ['公开课'],
 };
 
+/** 旧 tag 归一（读侧映射，fm 不改写）：「小说」→「书籍」、「剧集」→「电视剧」 */
+export const LEGACY_TAG_MAP: Record<string, string> = {
+  小说: '书籍',
+};
+
+/** 归一化 tag（读侧：旧 tag → 新 tag；无映射原样返回） */
+export function normalizeTag(tag: string): string {
+  return LEGACY_TAG_MAP[tag] ?? tag;
+}
+
+/** 集数类型（电视剧/短剧）：表单「集数」行仅这些类型 + 在看态可见 */
+export function isEpisodeType(tag: string): boolean {
+  return getGroupSafe(tag) === '剧集' || tag === '短剧';
+}
+
+/** 章节类型（书籍）：表单「章节」行仅书籍 + 在看态可见 */
+export function isChapterType(tag: string): boolean {
+  return normalizeTag(tag) === '书籍';
+}
+
+/** 豆瓣自动抓取适用类型（仅电影/电视剧走影踤链路；书籍走书库 bookshelf 链路） */
+export function isDoubanEligibleType(tag: string): boolean {
+  const t = normalizeTag(tag);
+  const g = getGroupSafe(tag); return g === '电影' || g === '剧集';
+}
+
+/** 是否书籍类型（分流豆瓣抓取到书库链路） */
+export function isBookType(tag: string): boolean {
+  return normalizeTag(tag) === '书籍';
+}
+
 export const ALL_TAGS: string[] = Object.values(TYPE_GROUPS).flat();
 
 /** 组展示顺序（左栏/移动端分类条） */
-export const GROUP_ORDER: string[] = ['电影', '剧集', '动漫', '纪录片', '公开课', '其他'];
+export const GROUP_ORDER: string[] = ['电影', '剧集', '短剧', '书籍', '动漫', '纪录片', '公开课', '其他'];
 
 /** 类型色（功能色，双主题一致；与原型一比一） */
 export const TYPE_COLORS: Record<string, string> = {
   电影: '#e6951d',
   剧集: '#3d7bd6',
+  短剧: '#5b9bd5',
+  书籍: '#c4834f',
   动漫: '#d64d8f',
   纪录片: '#45a35c',
   公开课: '#9b6dd4',

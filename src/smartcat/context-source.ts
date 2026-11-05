@@ -35,7 +35,7 @@ export function classifyPath(path: string | null | undefined): ActivityKind {
   if (p.startsWith(diaryDir + '/') || p.startsWith('我的/日记/')) return 'diary';
   if (p.startsWith(FLASH_DIR + '/')) return 'flash';
   if (p.startsWith('归档/网页剪藏')) return 'clipping';
-  if (p.startsWith('我的/影视')) return 'movie';
+  if (p.startsWith('我的/娱乐')) return 'movie';
   if (p.startsWith('书库')) return 'reading';
   if (p.startsWith('我的/现代诗')) return 'poem';
   if (p.startsWith('我的/信')) return 'letter';

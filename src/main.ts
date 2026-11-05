@@ -67,6 +67,8 @@ import { unloadReadingReport } from './reading-report';
 // 影院（cinema 域，ADR-0087 起接管影视；旧 movie 域已退役。ADR-0090：openCinemaAnalysis
 // 直达影院面板分析页，独立报告窗退役）
 import { openCinema, addCinemaItem, openCinemaAnalysis, pickRandomCinema, unloadCinema } from './cinema';
+import { migrateCinemaFolder } from './cinema/migrate';
+import { openCinemaExport, openCinemaDedupe } from './cinema';
 // 游戏库（gameshelf 域，issue 368：Steam 直连自动拉库，我的/游戏/*.md 一作一笔记）
 import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf, unloadGameshelf } from './gameshelf';
 // 书架墙（bookshelf 域，新域与书库并存；不修改旧书库代码；读书报告内嵌为面板内视图）
@@ -185,6 +187,9 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-cinema-add', name: '加影视', icon: 'plus-circle', callback: () => addCinemaItem(getApp()) },
   // 随机抽一部（2026-09-11 首页入口菜单）：想看池随机 → 直开详情
   { id: 'bz-cinema-random-pick', name: '随机抽一部', icon: 'shuffle', callback: () => pickRandomCinema(getApp()) },
+  // 影院融合批（自 bz fork 移植 2026-11-05）
+  { id: 'bz-cinema-export', name: '导出感想', icon: 'file-output', callback: () => openCinemaExport(getApp()) },
+  { id: 'bz-cinema-dedupe', name: '影院条目查重', icon: 'copy-x', callback: () => openCinemaDedupe(getApp()) },
   // 游戏库（gameshelf 域，issue 368）
   { id: 'bz-gameshelf-open', name: '游戏库', icon: DOMAIN_ICONS.gameshelf, callback: () => openGameshelf(getApp()) },
   // 立即同步（2026-09-17 首页入口菜单）：不开面板直接拉库（即时类，首页菜单里 keepHome）
@@ -604,6 +609,8 @@ export default class BzPlugin extends Plugin {
       // 日记本后台预热（②）：延迟一拍到空闲只读数据填缓存、不建 DOM（ADR-0003 兼容），
       // 首开日记本命中缓存秒开；四目录任一 md 变更经 domain-bus 事件自动失效。禁用插件时不预热（C13）。
       prewarmDiary(this.app, () => this.unloaded);
+      // 影院目录迁移：我的/影视 → 我的/娱乐（2026-11-05 融合，失败下次重试）
+      void migrateCinemaFolder(this.app);
       // 编辑器右键「打开今日日记」（自 bz fork 移植；registerEvent 保证卸载自动清理）
       ensureDiaryEditorMenu(this);
       // 编辑器右键「加入/移出/批量加入复习计划」（自 bz fork 移植，票 321 同款挂点）

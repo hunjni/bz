@@ -80,7 +80,7 @@ export const FOLDER_PLANS: Record<FolderDomainId, FolderPlan> = {
     title: '影院还没定文件夹',
     desc: '影视条目一部一条，存在影视目录里。',
     fields: [
-      { key: 'cinemaFolderPath', label: '影视目录', reco: '我的/影视' },
+      { key: 'cinemaFolderPath', label: '影视目录', reco: '我的/娱乐' },
       { key: 'cinemaPosterFolder', label: '海报文件夹', reco: '', image: true, imageBaseKey: 'cinemaFolderPath' },
     ],
   },

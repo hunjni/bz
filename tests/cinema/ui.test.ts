@@ -141,7 +141,7 @@ describe('cinema 风格化面板（issue 236）', () => {
     expect(root.dataset.cinemaRoot).toBe('midnight');
     // 左栏：品牌 + 类型行（全部 + 6 组）+ 状态行（3）+ foot 工具 2
     expect(root.querySelector('.rail-brand h1')?.textContent).toBe('影院');
-    expect(root.querySelectorAll('.j-groups [data-g]').length).toBe(7);
+    expect(root.querySelectorAll('.j-groups [data-g]').length).toBe(9);
     expect(root.querySelectorAll('.j-status [data-s]').length).toBe(3);
     expect(root.querySelectorAll('.rail-foot .j-tool').length).toBe(2);
     // 「全部」行默认选中，计数 4
@@ -1056,7 +1056,7 @@ tags: [电影]
     expect(root).toBeTruthy();
     expect(root.querySelectorAll('.m-acts .m-tool').length).toBe(5); // 导入/我账号的/AI/分析/关闭（设置钮退役，添加钮为 .add）
     expect(root.querySelector('.j-mclose')).toBeTruthy(); // 落域适配：移动关闭钮
-    expect(root.querySelectorAll('.m-chips .chip').length).toBe(10);
+    expect(root.querySelectorAll('.m-chips .chip').length).toBe(12);
     expect(root.querySelectorAll('.m-grid .pcard').length).toBe(4);
     expect(root.querySelector('.j-mtitle')?.textContent).toBe('全部');
     expect(root.querySelector('.j-mcnt')?.textContent).toBe('· 4');
@@ -2678,7 +2678,7 @@ describe('cinema 滑动高亮：侧栏与排序钮（issue 397）', () => {
     const root = document.querySelector('[data-cinema-root]') as HTMLElement;
     const rail = root.querySelector('.d-rail') as HTMLElement;
     const items = pinList(rail, '.rail-item', 90); // 类型 7 + 状态 3 + 底部工具 2（AI 荐片/观影分析）
-    expect(items.length).toBe(12);
+    expect(items.length).toBe(14);
     resync(rail);
     const at = (el: HTMLElement): string => `translate(0px, ${90 + items.indexOf(el) * 30}px)`;
     const pill = rail.querySelector(':scope > .bz-slide-pill') as HTMLElement;
