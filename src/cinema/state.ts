@@ -8,7 +8,9 @@ import type { App, TFile } from 'obsidian';
 import { tryGetSettings } from '../core/settings-provider';
 
 /** 影视目录默认值（cinemaFolderPath 未配置时回落；旧 movieFolderPath 键已退役） */
-export const DEFAULT_FOLDER = '我的/影视';
+export const DEFAULT_FOLDER = '我的/娱乐';
+/** 旧默认目录（启动整目录迁移用，2026-11-05 自 bz fork ADR-0127 融合） */
+export const OLD_DEFAULT_FOLDER = '我的/影视';
 
 /** 影视目录解析（目录唯一真理跨域化，ADR-0115）：cinemaFolderPath 显式配置优先，缺省回落默认。
  *  日记本域经此函数读取影视目录（不再有独立的 movieDirectory 设置键），设置访问器未注入时回落默认。 */
@@ -78,6 +80,25 @@ export interface CinemaItem {
   seasonText: string | null;
   /** 豆瓣热门短评原文（frontmatter「热门短评」；451/687 抓到，中位 39 字、最长 465） */
   hotComment: string | null;
+  // ===== 书籍字段（2026-11-05 自 bz fork 融合）=====
+  /** 书籍总章节数（仅书籍类型写入） */
+  totalChapters?: number | null;
+  /** 书籍当前阅读章节（仅书籍类型 + 在看态） */
+  currentChapter?: number | null;
+  /** 书籍封面路径（海报兜底拾取：海报 || 封面） */
+  coverPath?: string | null;
+  /** 书籍作者 */
+  author?: string | null;
+  /** 书籍出版社 */
+  publisher?: string | null;
+  /** 书籍出版年 */
+  publishYear?: string | null;
+  /** 书籍译者 */
+  translator?: string | null;
+  /** 书籍 ISBN */
+  isbn?: string | null;
+  /** 书籍页数 */
+  pageCount?: number | null;
 }
 
 /** 排序模式：date=最近观看（默认）/ created=按创建 / rating=按评分 */

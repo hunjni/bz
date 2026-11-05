@@ -32,24 +32,24 @@ function md(content: string): string {
 /** 四条夹具：已看（星际穿越）/ 想看（想看片，观影日期=建档日期）/ 剧集两季（合并卡，第二季带季集原文） */
 function seedVault(): { vault: MockVault; app: ReturnType<typeof mockAppWithVault> } {
   const vault = new MockVault();
-  vault.files.set('我的/影视/《星际穿越》.md', md(`---
+  vault.files.set('我的/娱乐/《星际穿越》.md', md(`---
 tags: [电影]
 评分: 9.6
 观影日期: 2026-08-01
 已看日期: 2026-08-01
 ---`));
-  vault.files.set('我的/影视/《想看片》.md', md(`---
+  vault.files.set('我的/娱乐/《想看片》.md', md(`---
 tags: [电影]
 状态: 想看
 观影日期: 2026-05-01
 ---`));
-  vault.files.set('我的/影视/《老友记 第一季》.md', md(`---
+  vault.files.set('我的/娱乐/《老友记 第一季》.md', md(`---
 tags: [美剧]
 评分: 9
 观影日期: 2026-07-01
 已看日期: 2026-07-01
 ---`));
-  vault.files.set('我的/影视/《老友记 第二季》.md', md(`---
+  vault.files.set('我的/娱乐/《老友记 第二季》.md', md(`---
 tags: [美剧]
 评分: 9.5
 观影日期: 2026-08-15
@@ -81,7 +81,7 @@ describe('cinema 深审批 B #5：日期类统计已看守卫', () => {
     resetObsidianMocks();
     resetCinemaState();
     clearDomainEvents();
-    M.folderPath = '我的/影视';
+    M.folderPath = '我的/娱乐';
   });
 
   it('想看条目的建档日期不计入年份/月份/星期（已看 3 条、想看 1 条夹具）', () => {
@@ -108,8 +108,8 @@ describe('cinema 深审批 B #1/#2/#3/#4/#6/#7/#8：视图层', () => {
     resetCinemaState();
     clearDomainEvents();
     // 目录缺省留空（ADR-0274）：本块验「已配好影视目录」的视图层语义，须显式补上目录
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视', cinemaMergeSeasons: true }) as any); // 合并开：老友记两季合一张卡
-    M.folderPath = '我的/影视';
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐', cinemaMergeSeasons: true }) as any); // 合并开：老友记两季合一张卡
+    M.folderPath = '我的/娱乐';
     document.body.innerHTML = '';
   });
   afterEach(() => {
@@ -267,8 +267,8 @@ describe('cinema 深审批 B #1/#2/#3/#4/#6/#7/#8：视图层', () => {
     const root = mobRoot();
     // 移动头行六钮（.add + .m-tool×5：导入/我账号的/AI/分析/关闭）全挂 core 修饰类（触屏 ::after 外扩，视觉零改动）
     expect(root.querySelectorAll('.m-acts .bz-touch-target.bz-touch-target--lg').length).toBe(6);
-    // chips 横条全挂修饰类（全部 + 6 组 + 3 状态）
-    expect(root.querySelectorAll('.chip.bz-touch-target--lg').length).toBe(10);
+    // chips 横条全挂修饰类（全部 + 8 组 + 3 状态；2026-11-05 +短剧+书籍）
+    expect(root.querySelectorAll('.chip.bz-touch-target--lg').length).toBe(12);
     expect((root.querySelector('.j-mq') as HTMLInputElement).placeholder).toBe(SEARCH_PH);
     // desk 同一占位口径
     closeOverlay();

@@ -2,7 +2,7 @@
  * 影院（cinema）域数据层：扫描笔记 → 条目；排序（观影日期倒序）；筛选
  */
 import type { App, TFile } from 'obsidian';
-import { ALL_TAGS, getGroupSafe, REWATCH_SHELF, avgRating, type Rewatch } from './constants';
+import { ALL_TAGS, getGroupSafe, REWATCH_SHELF, avgRating, normalizeTag, type Rewatch } from './constants';
 import { extractMovieName } from './douban-fetcher';
 import { statusNum } from './shared';
 import type { CinemaItem } from './state';
@@ -75,15 +75,17 @@ export function parseMovieFile(file: TFile, app: App): CinemaItem | null {
   // 归一化走单源 normalizeTags（兼容数组/单字符串/缺失，与 UI/判定命令同口径）
   const tags = normalizeTags(fm.tags);
   let typeTag: string | null = null;
+  // 归一化旧 tag（「小说」→「书籍」、「剧集」→「电视剧」，fm 不改写）
+  const normTags = tags.map((t) => normalizeTag(t));
   for (const t of ALL_TAGS) {
-    if (tags.includes(t)) {
+    if (normTags.includes(t)) {
       typeTag = t;
       break;
     }
   }
   if (!typeTag) {
-    if (tags.length === 0) return null;
-    typeTag = tags[0];
+    if (normTags.length === 0) return null;
+    typeTag = normTags[0];
   }
 
   const watchDate = fm['观影日期']?.toString() ?? null;
@@ -118,7 +120,7 @@ export function parseMovieFile(file: TFile, app: App): CinemaItem | null {
     lists: normalizeLists(fm['片单']),
     shelvedOnly: fm['片单收纳'] === true,
     mergeInto: fm['合集']?.toString().trim() || null,
-    poster: fm['海报']?.toString() ?? null,
+    poster: fm['海报']?.toString() ?? fm['封面']?.toString() ?? null, // 书籍：封面兜底
     review: fm['影评']?.toString() ?? null,
     genre: fm['类型']?.toString() ?? null,
     director: fm['导演']?.toString() ?? null,
@@ -133,6 +135,16 @@ export function parseMovieFile(file: TFile, app: App): CinemaItem | null {
     duration: fm['片长']?.toString() ?? null,
     seasonText: fm['季集']?.toString() ?? null,
     hotComment: fm['热门短评']?.toString() ?? null,
+    // 书籍字段（2026-11-05 自 bz fork 融合）
+    totalChapters: fm['总章节数'] != null ? Number(fm['总章节数']) || null : null,
+    currentChapter: fm['正在看章节'] != null ? Number(fm['正在看章节']) || null : null,
+    coverPath: fm['封面']?.toString() ?? null,
+    author: fm['作者']?.toString() ?? null,
+    publisher: fm['出版社']?.toString() ?? null,
+    publishYear: fm['出版年']?.toString() ?? null,
+    translator: fm['译者']?.toString() ?? null,
+    isbn: fm['ISBN']?.toString() ?? null,
+    pageCount: fm['页数'] != null ? Number(fm['页数']) || null : null,
   };
 }
 

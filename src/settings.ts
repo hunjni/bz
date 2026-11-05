@@ -237,7 +237,7 @@ export default interface BzSettings {
   bookshelfLayout: string;
 
   // ===== 🎬 影院（cinema 域；ADR-0087 起接管旧影视域）=====
-  /** 📁 影视文件夹（影院域数据源；缺省回落「我的/影视」。目录唯一真理跨域化（ADR-0115）：
+  /** 📁 影视文件夹（影院域数据源；缺省回落「我的/娱乐」（2026-11-05 融合起改）。目录唯一真理跨域化（ADR-0115）：
    *  日记本域的影视目录经 resolveCinemaFolderPath 实时读本键，两域同源联动 */
   cinemaFolderPath: string;
   /** 🎬 影院：默认排序（date=最近观看/created=按创建/rating=按评分；打开面板时选中态，

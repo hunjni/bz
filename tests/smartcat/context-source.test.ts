@@ -21,7 +21,7 @@ describe('classifyPath（笔记库接入分类，2026-08-23 扩展 8 类源）',
     expect(classifyPath('我的/日记/2026-08-23.md')).toBe('diary');
     expect(classifyPath('卡片盒/TDD.md')).toBe('flash');
     expect(classifyPath('归档/网页剪藏/xxx.md')).toBe('clipping');
-    expect(classifyPath('我的/影视/《楚门的世界》观后感.md')).toBe('movie');
+    expect(classifyPath('我的/娱乐/《楚门的世界》观后感.md')).toBe('movie');
     expect(classifyPath('书库/1984.md')).toBe('reading');
     expect(classifyPath('我的/现代诗/夜航.md')).toBe('poem');
     expect(classifyPath('我的/信/给未来的自己.md')).toBe('letter');

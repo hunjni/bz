@@ -103,7 +103,7 @@ describe('applyDirectories 设置应用', () => {
     expect(bookDirectory()).toBe('书架新家');
     // 回落：空值/空白回默认目录
     setSettingsProvider(() => ({ cinemaFolderPath: '  ' }) as any);
-    expect(movieDirectory()).toBe('我的/影视');
+    expect(movieDirectory()).toBe('我的/娱乐');
     setSettingsProvider(() => {
       throw new Error('设置未注入');
     });

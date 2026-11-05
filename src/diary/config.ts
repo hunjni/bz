@@ -22,7 +22,7 @@ export let LETTER_DIRECTORY = '我的/信';
  * 每次读取实时 resolve，与 applyDirectories 注释「实时读对域设置」的既有契约对齐。
  */
 export function movieDirectory(): string {
-  return safeResolve(resolveCinemaFolderPath, '我的/影视');
+  return safeResolve(resolveCinemaFolderPath, '我的/娱乐');
 }
 export function bookDirectory(): string {
   return safeResolve(resolveBookshelfFolderPath, '书库');

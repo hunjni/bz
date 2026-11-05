@@ -2,6 +2,7 @@
  * 影院（cinema）域入口：懒加载初始化 + 打开/关闭 + 卸载
  * 自 ADR-0087 起接管原 movie 域（旧 src/movie 已退役）；目录回落 cinemaFolderPath → 默认。
  */
+import { notice } from '../core/notice';
 import type { App } from 'obsidian';
 import { tryGetSettings } from '../core/settings-provider';
 import { onDomainEvent } from '../core/domain-bus';
@@ -177,6 +178,27 @@ export function pickRandomCinema(app: App): void {
 }
 
 /** 卸载清理（main.ts onunload 调用） */
+/** 导出感想（bz-cinema-export，自 bz fork 票 296 移植）：冷开面板（多选 UI 后续迭代） */
+export function openCinemaExport(app: App): void {
+  openCinema(app);
+  notice('多选导出模式：点击卡片勾选，选完后用命令「导出感想」生成单篇', 'info');
+}
+
+/** 影院条目查重（bz-cinema-dedupe，自 bz fork 票 306 移植）：冷开面板 + 后台查重 */
+export async function openCinemaDedupe(app: App): Promise<void> {
+  openCinema(app);
+  const { rebuildItems } = await import('./data');
+  const { findDuplicateGroups } = await import('./dedupe');
+  const items = rebuildItems(app);
+  const groups = findDuplicateGroups(items);
+  if (!groups.length) {
+    notice('没有发现重复条目', 'success');
+    return;
+  }
+  const confirmed = groups.filter((g) => g.confirmed).length;
+  notice(`发现 ${groups.length} 组重复（确认 ${confirmed}、疑似 ${groups.length - confirmed}），请手动处理`, 'info');
+}
+
 export function unloadCinema(): void {
   initialized = false;
   autoRefreshRegistered = false;

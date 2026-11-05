@@ -22,8 +22,8 @@ function md(content: string): string {
 
 function seedVault(): ReturnType<typeof mockAppWithVault> {
   const vault = new MockVault();
-  vault.files.set('我的/影视/《星际穿越》.md', md('---\ntags: [电影]\n评分: 9.6\n观影日期: 2026-08-01\n---'));
-  vault.files.set('我的/影视/《奥本海默》.md', md('---\ntags: [电影]\n评分: 9\n观影日期: 2026-09-01\n---'));
+  vault.files.set('我的/娱乐/《星际穿越》.md', md('---\ntags: [电影]\n评分: 9.6\n观影日期: 2026-08-01\n---'));
+  vault.files.set('我的/娱乐/《奥本海默》.md', md('---\ntags: [电影]\n评分: 9\n观影日期: 2026-09-01\n---'));
   const app = mockAppWithVault(vault);
   setApp(app);
   ensureCinema(app);
@@ -34,10 +34,10 @@ function seedVault(): ReturnType<typeof mockAppWithVault> {
 /** 老友记三季（已看/在看/想看）+ 一部电影，开合并出季圆点（同 ui.test.ts seedSeasons 口径） */
 function seedSeasons(): ReturnType<typeof mockAppWithVault> {
   const vault = new MockVault();
-  vault.files.set('我的/影视/《老友记 第一季》.md', md('---\ntags: [美剧]\n评分: 9.2\n观影日期: 2026-06-18\n---'));
-  vault.files.set('我的/影视/《老友记 第二季》.md', md('---\ntags: [美剧]\n状态: 在看\n观影日期: 2026-08-18\n---'));
-  vault.files.set('我的/影视/《老友记 第三季》.md', md('---\ntags: [美剧]\n状态: 想看\n观影日期:\n---'));
-  vault.files.set('我的/影视/《奥本海默》.md', md('---\ntags: [电影]\n评分: 9\n观影日期: 2026-09-01\n---'));
+  vault.files.set('我的/娱乐/《老友记 第一季》.md', md('---\ntags: [美剧]\n评分: 9.2\n观影日期: 2026-06-18\n---'));
+  vault.files.set('我的/娱乐/《老友记 第二季》.md', md('---\ntags: [美剧]\n状态: 在看\n观影日期: 2026-08-18\n---'));
+  vault.files.set('我的/娱乐/《老友记 第三季》.md', md('---\ntags: [美剧]\n状态: 想看\n观影日期:\n---'));
+  vault.files.set('我的/娱乐/《奥本海默》.md', md('---\ntags: [电影]\n评分: 9\n观影日期: 2026-09-01\n---'));
   const app = mockAppWithVault(vault);
   setApp(app);
   ensureCinema(app);
@@ -48,10 +48,10 @@ function seedSeasons(): ReturnType<typeof mockAppWithVault> {
 beforeEach(() => {
   resetObsidianMocks();
   resetCinemaState();
-  M.folderPath = '我的/影视';
+  M.folderPath = '我的/娱乐';
   document.body.innerHTML = '';
   // 目录缺省留空（ADR-0274）：本文件验「已配好影视目录」的表单/季圆点，须显式补上目录
-  setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视' }) as any);
+  setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐' }) as any);
 });
 
 afterEach(() => {
@@ -113,7 +113,7 @@ describe('呈报#14（C3）：季圆点等效热区（外观不动，落点取�
   });
 
   it('落点在容器衬底/间隙：取几何最近圆点换脸（修复前 mousemove 无监听，不换脸）', () => {
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视', cinemaMergeSeasons: true } as any));
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐', cinemaMergeSeasons: true } as any));
     stubHoverCapable(true);
     const app = seedSeasons();
     createOverlay(app);
@@ -146,7 +146,7 @@ describe('呈报#14（C3）：季圆点等效热区（外观不动，落点取�
   });
 
   it('圆点本体直击与容器内滑动不误换季：近处圆点优先且不打回静息态', () => {
-    setSettingsProvider(() => ({ cinemaFolderPath: '我的/影视', cinemaMergeSeasons: true } as any));
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐', cinemaMergeSeasons: true } as any));
     stubHoverCapable(true);
     const app = seedSeasons();
     createOverlay(app);
