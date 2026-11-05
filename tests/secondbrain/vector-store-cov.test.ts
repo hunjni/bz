@@ -120,7 +120,7 @@ describe('VectorStore 补测（load 异常分支）', () => {
     setApp(app as any);
     const vs = new VectorStore(app as any);
     await vs.load();
-    expect(vs.meta.version).toBe(9);
+    expect(vs.meta.version).toBe(10);
     expect(vs.meta.notes).toEqual({});
     expect(vs.dim).toBe(0);
   });
