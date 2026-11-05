@@ -201,7 +201,7 @@ export const reviewApp = {
     return dailyLimit > 0 ? sorted.slice(0, dailyLimit) : sorted;
   },
 
-  async markReview(filePath: string, selectedDifficulty: Rating, opts?: { autoPending?: boolean }): Promise<void> {
+  async markReview(filePath: string, selectedDifficulty: Rating, opts?: { autoPending?: boolean; force?: boolean }): Promise<void> {
     const app = getApp();
     this.ensure(app);
     const dm = this.dataManager!;
@@ -243,10 +243,11 @@ export const reviewApp = {
     // F8：时间门禁移入 RMW 队列内基于磁盘现值复判——并发双评级时后写者在队内读到已刷新的
     // 排期即拒（抛 ReviewGateRejected 由外层转人话 notice），不再双写历史。
     // G1 放行口径不变：R 阈值提前（isEarlyDue）/ 今日到期（isDueToday）均放行，仅未来日历日才拒。
+    // force（2026-11-05 自 bz 移植，按数量复习用）：会话会选到未来排期篇目，越过门禁直评。
     try {
       await dm.updateItem(filePath, (it) => {
         const nextReview = it.nextReviewDate ? new Date(it.nextReviewDate) : new Date(0);
-        if (now < nextReview) {
+        if (now < nextReview && !opts?.force) {
           const rThreshold = Number((getSettings() as any).reviewRThreshold) || DEFAULT_R_THRESHOLD;
           if (!isEarlyDue(it, rThreshold, this.currentW()) && !isDueToday(it)) {
             throw new ReviewGateRejected(Math.ceil((nextReview.getTime() - now.getTime()) / 60000));

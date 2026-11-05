@@ -237,6 +237,40 @@ export class ReviewDataManager {
     }).then(() => undefined);
   }
 
+  /** 批量移出并返回被移除条目（2026-11-05 自 bz 移植，批量移出票用）：单趟 RMW 一次落盘；
+   *  返回**按计划序**的被移除条目快照（供撤销原序插回）；未命中路径跳过；运行时字段原样带回（插回时剥离）。 */
+  removeItemsForUndo(paths: string[]): Promise<ReviewItem[]> {
+    const set = new Set(paths);
+    return this.mutate((items) => {
+      const removed: ReviewItem[] = [];
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (set.has(items[i].filePath)) removed.unshift(items[i]);
+      }
+      for (let i = items.length - 1; i >= 0; i--) {
+        if (set.has(items[i].filePath)) items.splice(i, 1);
+      }
+      return removed;
+    });
+  }
+
+  /** 批量撤销插回（与 restoreItem 同语义的单趟版）：按传入序原样插回（进度字段不重置），
+   *  同路径已存在跳过，一次落盘。 */
+  restoreItems(list: ReviewItem[]): Promise<void> {
+    return this.mutate((items) => {
+      const have = new Set(items.map((i) => i.filePath));
+      for (const item of list) {
+        if (have.has(item.filePath)) continue;
+        const {
+          file: _file, isCompleted: _isCompleted, isOverdue: _isOverdue, isMissing: _isMissing,
+          currentStage: _currentStage, totalStages: _totalStages,
+          ...rest
+        } = item;
+        items.push(rest as ReviewItem);
+        have.add(item.filePath);
+      }
+    }).then(() => undefined);
+  }
+
   getOverdueCount(items: ReviewItem[]): number {
     return items.filter((i) => i.isOverdue && !i.isCompleted).length;
   }

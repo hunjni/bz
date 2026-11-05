@@ -72,7 +72,7 @@ import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf,
 // 书架墙（bookshelf 域，新域与书库并存；不修改旧书库代码；读书报告内嵌为面板内视图）
 import { openBookshelf, openBookshelfReport, continueReading, unloadBookshelf } from './bookshelf';
 // 影视分析报告独立域已退役（ADR-0090：报告窗并入影院内嵌分析页，命令直达 bz-cinema-analysis）
-import { openReviewPanel, openReviewReport, openReviewAnalysis, openQuizPractice, reviewAddCurrent, reviewRemoveCurrent, reviewJumpOverdue, reviewMarkDialog, reviewMarkRating, reviewStart, ensureReview, unloadReview } from './review';
+import { openReviewPanel, openReviewReport, openReviewAnalysis, openQuizPractice, reviewAddCurrent, reviewRemoveCurrent, reviewJumpOverdue, reviewMarkDialog, reviewMarkRating, reviewStart, reviewCountStart, openTodayReviewed, openReviewBatchRemove, reviewAddCurrentWithLinks, ensureReview, ensureReviewEditorMenu, unloadReview } from './review';
 import {
   openSecondBrainPanel,
   openSecondBrainReference,
@@ -218,6 +218,11 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-review-hard', name: '复习评级：困难', icon: 'trending-up', callback: () => reviewMarkRating(getApp(), 'hard') },
   { id: 'bz-review-good', name: '复习评级：一般', icon: 'check', callback: () => reviewMarkRating(getApp(), 'good') },
   { id: 'bz-review-easy', name: '复习评级：简单', icon: 'sparkles', callback: () => reviewMarkRating(getApp(), 'easy') },
+  // 日常五件之外的四条（自 bz fork 移植 2026-11-05）：按数量复习主流程 / 今日已复习 / 批量移出 / 批量加入
+  { id: 'bz-review-count', name: '今日复习（按数量）', icon: 'list-todo', callback: () => reviewCountStart(getApp()) },
+  { id: 'bz-review-today', name: '今日已复习', icon: 'history', callback: () => void openTodayReviewed(getApp()) },
+  { id: 'bz-review-batch-remove', name: '批量移出复习计划', icon: 'square-minus', callback: () => void openReviewBatchRemove(getApp()) },
+  { id: 'bz-review-add-with-links', name: '批量加入复习计划', icon: 'link', callback: () => void reviewAddCurrentWithLinks(getApp()) },
   // 第二大脑（ticket 103：原闪念正名接管，主面板为统一入口）
   { id: 'bz-secondbrain-panel', name: '第二大脑面板', icon: DOMAIN_ICONS.secondbrain, callback: () => openSecondBrainPanel(getApp()) },
   // f7：与「第二大脑面板」区分——本命令打开参考侧边栏（右侧窄窗/移动端抽屉参考 tab）
@@ -601,6 +606,8 @@ export default class BzPlugin extends Plugin {
       prewarmDiary(this.app, () => this.unloaded);
       // 编辑器右键「打开今日日记」（自 bz fork 移植；registerEvent 保证卸载自动清理）
       ensureDiaryEditorMenu(this);
+      // 编辑器右键「加入/移出/批量加入复习计划」（自 bz fork 移植，票 321 同款挂点）
+      ensureReviewEditorMenu(this);
       // 工具坞调度（ADR-0236）：就绪后延迟首跑、之后轮询兜到点触发；只在桌面端起。
       // 传卸载旗标进去 —— 插件禁用后到点的定时器必须短路，不能幽灵运行（同 C13）。
       startDockScheduler(this.app, () => this.unloaded);

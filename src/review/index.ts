@@ -4,12 +4,13 @@
  */
 import { stripMdExt } from '../core/utils';
 import type { App } from 'obsidian';
-import { notice, notifyUndo, notifySaveError, notifyActionError } from '../core/notice';
+import { notice, notifyActionError } from '../core/notice';
 import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { ReviewDataManager } from './data';
 import { ReviewWatcher } from './watch';
 import { UIManager } from './ui';
 import { reviewApp } from './app';
+import { collectOutgoingLinks } from './links';
 import { openQuizPanel, unloadQuizPanel } from './quiz-panel';
 import { resetQuiz } from './quiz-core';
 import { closeStatsModal } from './stats-ui';
@@ -64,6 +65,8 @@ export function ensureReview(app: App): void {
     firstCheckTimer = null;
     reviewApp.checkOverdueAndNotify();
     checkInterval = setInterval(() => reviewApp.checkOverdueAndNotify(), 60000);
+    // ADR-0115 挪动兜底（自 bz 移植 2026-11-05）：启动收敛——上次会话被挪动（rename 丢失）的挂起条目按同名唯一接回
+    void reviewWatcher?.relinkMissingByBasename();
   }, 2000);
 
   // 事件监听（metadataCache resolved / vault modify / workspace quit 保持原生订阅；
@@ -124,58 +127,129 @@ export function openQuizPractice(app: App): void {
   void openQuizPanel(app);
 }
 
-/** 加入复习计划（review-add-current） */
-export async function reviewAddCurrent(app: App): Promise<void> {
+/** 加入复习计划（review-add-current）：默认取当前打开笔记；编辑器右键路径传入右键所在文件 */
+export async function reviewAddCurrent(app: App, file?: { path: string; basename: string; extension: string } | null): Promise<void> {
   ensureReview(app);
-  const file = app.workspace.getActiveFile();
-  if (!file) {
+  const target = file ?? app.workspace.getActiveFile();
+  if (!target) {
     notice('请先打开一个笔记');
     return;
   }
   try {
-    await reviewApp.addCurrentToReview(file);
+    await reviewApp.addCurrentToReview(target as any);
     await uiManager!.refreshPanel();
     await reviewApp.applyReviewStyles(app);
   } catch (e: any) {
     // C9：动作失败提示走 notifyActionError 单源（白拿 onRetry 挂「重试」出口，效率整改 8）
-    notifyActionError(e, '加入复习计划', { onRetry: () => void reviewAddCurrent(app) });
+    notifyActionError(e, '加入复习计划', { onRetry: () => void reviewAddCurrent(app, file) });
   }
 }
 
-/** 移出复习计划（review-remove-current）：A12/E1/C1——免前置确认直达 notifyUndo
- *  （效率整改 5 定稿口径：接了 notifyUndo 的删除不再二次确认，restoreItem 撤销链兜底误删）；
- *  写盘/刷新链包 try/catch + notifySaveError（对齐抽屉同动作口径，写失败不再零反馈） */
-export async function reviewRemoveCurrent(app: App): Promise<void> {
+/** 移出复习计划（review-remove-current）：A12/E1/C1——免前置确认直达 notifyUndo（效率整改 5）。
+ *  2026-11-05 对齐 bz 票 321：统一走 remove.ts 的 removeItemWithUndo（排除名单联动 + 原样插回撤销）；
+ *  不在计划中仅提示不动数据。命令/编辑器右键共用（file 传入右键所在文件）。 */
+export async function reviewRemoveCurrent(app: App, file?: { path: string } | null): Promise<void> {
   ensureReview(app);
-  const file = app.workspace.getActiveFile();
-  if (!file) {
+  const target = file ?? app.workspace.getActiveFile();
+  if (!target) {
     notice('请先打开一个笔记');
     return;
   }
   const items = await dataManager!.loadItems();
-  const target = items.find((i) => i.filePath === file.path);
-  if (!target) {
+  const item = items.find((i) => i.filePath === target.path);
+  if (!item) {
     notice('该笔记不在复习计划中');
     return;
   }
+  const { removeItemWithUndo } = await import('./remove');
+  await removeItemWithUndo(app, dataManager!, item, () => {
+    void uiManager?.refreshPanel();
+  });
+  // 行为流（issue 261）：移出复习计划入小橘行为流（review:removed）
+  emitDomainEvent('review', { kind: 'removed', title: item.name });
+}
+
+/** 批量加入复习计划（bz-review-add-with-links，自 bz 移植 2026-11-05，ticket 170）：
+ *  当前文档及其一级出链（正文 + frontmatter 链接）逐篇查重加入；已在计划中的跳过不动排期；
+ *  当前文档已在计划中不中止（计入跳过）、出链照常处理；非 .md 整单拒绝；结束给一条汇总通知。 */
+export async function reviewAddCurrentWithLinks(app: App, file?: { path: string; basename: string; extension: string } | null): Promise<void> {
+  ensureReview(app);
+  const target = file ?? app.workspace.getActiveFile();
+  if (!target) {
+    notice('请先打开一个笔记');
+    return;
+  }
+  if (target.extension !== 'md') {
+    notice('仅支持 Markdown 笔记加入复习计划', 'error');
+    return;
+  }
+  const cache = (app.metadataCache as any)?.getFileCache?.(target) ?? null;
+  const outgoing = collectOutgoingLinks(cache, target.path, (lp: string, from: string) =>
+    (app.metadataCache as any).getFirstLinkpathDest(lp, from)
+  );
+  // 目标集合整体按路径去重（出链指回当前文档/互相重复时不重复计数）
+  const seen = new Set<string>();
+  const targets = [target, ...outgoing].filter((t) => !seen.has(t.path) && seen.add(t.path));
+  const items = await dataManager!.loadItems();
+  const existing = new Set(items.map((i) => i.filePath));
+  const fresh = targets.filter((t) => !existing.has(t.path));
+  const skipped = targets.length - fresh.length;
+  let added = 0;
+  if (fresh.length) {
+    const r = await dataManager!.addItems(fresh.map((t) => ({ filePath: t.path, fileName: t.basename })));
+    added = r.added;
+  }
+  notice(
+    added > 0 ? `已加入 ${added} 篇${skipped > 0 ? `，${skipped} 篇已在计划中跳过` : ''}` : `共 ${targets.length} 篇，均已在复习计划中`,
+    added > 0 ? 'success' : 'info'
+  );
+  await uiManager!.refreshPanel();
+  await reviewApp.applyReviewStyles(app);
+}
+
+/** 今日复习·按数量（bz-review-count，自 bz 移植 2026-11-05）：篇数弹窗 → 自动安排 → 逐篇做题 */
+export function reviewCountStart(app: App): void {
+  ensureReview(app);
+  if (!dataManager) return;
+  void import('./count-flow').then((m) => m.openCountReviewModal(app, dataManager!));
+}
+
+/** 今日已复习（bz-review-today，自 bz 移植 2026-11-05，ticket 276）：只读清单，点击强制阅读模式开原文 */
+export async function openTodayReviewed(app: App): Promise<void> {
+  ensureReview(app);
+  const { showTodayReviewed } = await import('./today');
+  await showTodayReviewed(app, dataManager!);
+}
+
+/** 批量移出复习计划（bz-review-batch-remove，自 bz 移植 2026-11-05，票 320）：勾选清单弹窗 */
+export async function openReviewBatchRemove(app: App): Promise<void> {
+  ensureReview(app);
+  const mod = await import('./batch-ui');
+  await mod.openReviewBatchRemove(app, dataManager!);
+}
+
+/** 编辑器右键菜单入口（自 bz 移植 2026-11-05，票 321 同款挂点；main.ts onload 调用，
+ *  registerEvent 保证卸载自动清理）：右键所在文件直达 加入/移出/批量加入。 */
+export function ensureReviewEditorMenu(plugin: any): void {
   try {
-    await dataManager!.removeItem(file.path);
-    // 行为流（issue 261）：移出复习计划入小橘行为流（review:removed）
-    emitDomainEvent('review', { kind: 'removed', title: file.basename });
-    notifyUndo(`已移出「${file.basename}」`, () => {
-      void (async () => {
-        try {
-          await dataManager!.restoreItem(target);
-          await uiManager!.refreshPanel();
-        } catch (e) {
-          notifySaveError(e, '恢复复习条目');
-        }
-      })();
-    });
-    await uiManager!.refreshPanel();
-    await reviewApp.applyReviewStyles(app);
-  } catch (e) {
-    notifySaveError(e, '移出复习条目');
+    plugin.registerEvent(
+      (plugin.app as any).workspace.on('editor-menu', (menu: any, _editor: any, info: any) => {
+        const file = info?.file;
+        if (!file || file.extension !== 'md') return;
+        const app = plugin.app as App;
+        menu.addItem((item: any) =>
+          item.setTitle('加入复习计划').setIcon('book-plus').onClick(() => void reviewAddCurrent(app, file))
+        );
+        menu.addItem((item: any) =>
+          item.setTitle('移出复习计划').setIcon('book-minus').onClick(() => void reviewRemoveCurrent(app, file))
+        );
+        menu.addItem((item: any) =>
+          item.setTitle('批量加入复习计划（含一级出链）').setIcon('link').onClick(() => void reviewAddCurrentWithLinks(app, file))
+        );
+      })
+    );
+  } catch {
+    /* 注册失败静默（不影响命令入口） */
   }
 }
 

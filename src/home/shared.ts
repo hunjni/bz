@@ -283,9 +283,14 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
     { label: '随机抽一部', commandId: 'bz-cinema-random-pick', icon: 'shuffle' },
   ],
   review: [
+    // 今日复习·按数量（自 bz 移植 2026-11-05）与今日已复习置前——每日主循环入口
+    { label: '今日复习（按数量）', commandId: 'bz-review-count', icon: 'list-todo' },
+    { label: '今日已复习', commandId: 'bz-review-today', icon: 'history' },
     { label: '开始复习', commandId: 'bz-review-start', icon: 'play' },
     { label: '加入复习计划', commandId: 'bz-review-add', icon: 'plus' },
     { label: '复习计划分析报告', commandId: 'bz-review-report', icon: 'bar-chart-3' },
+    // 批量移出（自 bz 移植，票 322）：点开的是勾选弹窗而非立即执行，不标 danger 不 keepHome
+    { label: '批量移出复习计划', commandId: 'bz-review-batch-remove', icon: 'square-minus' },
   ],
   // 番茄钟：**相位敏感的单个动作**（见 pomodoroMenuAction）——静态项只是 idle 兜底，
   // 挂菜单时整条按实时相位替换（文案/命令/图标），四相位互斥、一次只出一条。

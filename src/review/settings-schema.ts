@@ -83,6 +83,32 @@ export function reviewSettingsSchema(deps: { app: App; dataManager: ReviewDataMa
         ],
       },
       {
+        icon: 'list-todo',
+        name: '按数量复习',
+        rows: [
+          // 自 bz 移植 2026-11-05（ticket 01/02）：「今日复习（按数量）」的选篇范围与配比。
+          // reviewCountLastInput 是运行记忆（上次输入篇数），不进设置 UI。
+          {
+            type: 'path',
+            mode: 'single',
+            name: '候选文件夹',
+            desc: '按数量复习从这里选篇',
+            binding: { key: 'reviewCountFolder' },
+            pickerTitle: '选择按数量复习的候选文件夹',
+            pickerDesc: '该文件夹（含子文件夹）里的笔记参与按数量复习',
+          },
+          { type: 'number', name: '默认篇数', desc: '篇数弹窗的预填值', binding: { key: 'reviewCountDefault' }, min: 1, max: 99 },
+          {
+            type: 'number',
+            name: '历史配比',
+            desc: '剩余名额里已入计划笔记占的百分比，其余给新文件',
+            binding: { key: 'reviewCountHistoryRatio' },
+            min: 0,
+            max: 100,
+          },
+        ],
+      },
+      {
         icon: 'timer',
         name: '复习节奏',
         rows: [
