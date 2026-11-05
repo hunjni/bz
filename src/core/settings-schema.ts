@@ -314,6 +314,13 @@ interface ListRow extends RowBase {
   /** 布局变体（通用组件 .bz-setlist 修饰类，两渲染器同口径；缺省 = chips 流式胶囊，2026-09-12 拍板）：
    *  rows = 全宽行列表 / grid = 卡片网格 / dense = 紧密分隔行 */
   variant?: 'rows' | 'grid' | 'chips' | 'dense';
+  /** 批量模式（2026-11-05）：条目改复选 + 全选半选 + 底部动作钮（实时计数、0 禁用）；动作触发
+   *  onChange 传回剩余键集（与逐条移除同一契约）。首用：复习排除名单批量解除。 */
+  batch?: {
+    selectAllLabel?: string;
+    actionLabel?: (n: number) => string;
+    actionTone?: 'primary' | 'danger';
+  };
   onChange?: (keys: string[], ctx: SettingsRowContext) => void;
 }
 
@@ -1063,6 +1070,26 @@ export function renderSettingsInto(container: HTMLElement, schema: SettingsSchem
             variant: row.variant,
             removeLabel: row.removeLabel,
             emptyText: row.emptyText,
+            batch: row.batch
+              ? {
+                  selectAllLabel: row.batch.selectAllLabel,
+                  actionLabel: row.batch.actionLabel,
+                  actionTone: row.batch.actionTone,
+                  onBatchRemove: (keys) => {
+                    void (async () => {
+                      const remaining = readItems().map((x) => x.key).filter((k) => !keys.includes(k));
+                      try {
+                        await row.onChange?.(remaining, ctx);
+                      } catch (e) {
+                        // C10 同口径：批量回调抛错 → 人话提示 + 重读重建（不停在已删假象）
+                        notifySaveError(e, row.name || '列表项');
+                      } finally {
+                        reevaluate();
+                      }
+                    })();
+                  },
+                }
+              : undefined,
             onRemove: (key) => {
               void (async () => {
                 const remaining = readItems().map((x) => x.key).filter((k) => k !== key);

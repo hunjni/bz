@@ -98,6 +98,32 @@ describe('两渲染器同构锁（core / 面板同调 uiSetlist）', () => {
     expect(coreEmpty.querySelector('.bz-setlist')!.outerHTML).toBe(panelEmpty.querySelector('.bz-setlist')!.outerHTML);
     expect(coreEmpty.querySelector('.bz-setlist-empty')!.textContent).toBe('空名单');
   });
+
+  it('batch 行同构：两渲染器结构逐字一致；批量动作经 onChange 收剩余键集', async () => {
+    const schema: SettingsSchema = {
+      groups: [{
+        name: '组', rows: [{
+          type: 'list', name: '名单',
+          items: () => state.notes.map((n: string) => ({ key: n, label: n })),
+          batch: { selectAllLabel: '全选', actionLabel: (n: number) => `解除 ${n} 条`, actionTone: 'danger' },
+          onChange: (keys) => { state.notes = keys; },
+        }],
+      }],
+    };
+    const coreEl = document.createElement('div');
+    renderSettingsInto(coreEl, schema);
+    const panelEl = document.createElement('div');
+    renderPanelSchema(panelEl, schema);
+    expect(coreEl.querySelector('.bz-setlist--batch')).toBeTruthy();
+    expect(coreEl.querySelector('.bz-setlist')!.outerHTML).toBe(panelEl.querySelector('.bz-setlist')!.outerHTML);
+    // 功能（面板侧）：勾首条 → 动作 → onChange 收到剩余键集
+    const boxes = [...panelEl.querySelectorAll<HTMLInputElement>('.bz-setlist-batch-check')];
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new Event('change'));
+    (panelEl.querySelector('.bz-setlist-batch-ok') as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(state.notes).toEqual(['b.md']);
+  });
 });
 
 describe('列表行动态更新（增删后即时重建，无需重开弹窗）', () => {
@@ -148,5 +174,57 @@ describe('列表行动态更新（增删后即时重建，无需重开弹窗）'
     setting.controls.find((c: any) => c.inputEl).trigger('c');
     setting.controls.find((c: any) => c.text === '添加').trigger();
     await vi.waitFor(() => expect(coreEl.querySelectorAll('.bz-setlist-item')).toHaveLength(2));
+  });
+});
+
+describe('uiSetlist 批量模式（.bz-setlist--batch，2026-11-05）', () => {
+  beforeEach(() => {
+    resetObsidianMocks();
+    document.body.innerHTML = '';
+  });
+
+  const items = [
+    { key: 'p1', label: '卡片盒/a.md' },
+    { key: 'p2', label: '卡片盒/b.md' },
+    { key: 'p3', label: '卡片盒/c.md' },
+  ];
+
+  it('复选条目 + 全选半选 + 动作钮实时计数（0 禁用）；动作回调收选中键集', () => {
+    const got: string[][] = [];
+    const box = uiSetlist({
+      items,
+      batch: {
+        selectAllLabel: '全选',
+        actionLabel: (n) => `解除 ${n} 条`,
+        actionTone: 'danger',
+        onBatchRemove: (k) => got.push(k),
+      },
+    });
+    expect(box.className).toContain('bz-setlist--batch');
+    const boxes = [...box.querySelectorAll<HTMLInputElement>('.bz-setlist-batch-check')];
+    const all = box.querySelector<HTMLInputElement>('.bz-setlist-batch-all')!;
+    const btn = box.querySelector<HTMLButtonElement>('.bz-setlist-batch-ok')!;
+    expect(boxes).toHaveLength(3);
+    expect(box.querySelector('.bz-setlist-remove')).toBeNull(); // 批量态无逐条移除钮
+    expect(btn.disabled).toBe(true);
+    expect((btn.querySelector('span') || btn).textContent).toBe('解除 0 条');
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new Event('change'));
+    expect(btn.disabled).toBe(false);
+    expect((btn.querySelector('span') || btn).textContent).toBe('解除 1 条');
+    expect(all.checked).toBe(false);
+    expect(all.indeterminate).toBe(true);
+    all.checked = true;
+    all.dispatchEvent(new Event('change'));
+    expect(boxes.every((b) => b.checked)).toBe(true);
+    expect((btn.querySelector('span') || btn).textContent).toBe('解除 3 条');
+    btn.click();
+    expect(got).toEqual([['p1', 'p2', 'p3']]);
+  });
+
+  it('批量态空列表仍走 emptyText 空态', () => {
+    const box = uiSetlist({ items: [], emptyText: '暂无排除笔记', batch: { onBatchRemove: () => {} } });
+    expect(box.querySelector('.bz-setlist-empty')!.textContent).toBe('暂无排除笔记');
+    expect(box.querySelector('.bz-setlist-batch-all')).toBeNull();
   });
 });

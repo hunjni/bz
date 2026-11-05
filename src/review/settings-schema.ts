@@ -223,6 +223,8 @@ export function reviewSettingsSchema(deps: { app: App; dataManager: ReviewDataMa
             items: () => ((getSettings() as any).reviewExcludedNotes || []).map((path: string) => ({ key: path, label: path })),
             emptyText: '暂无排除笔记',
             removeLabel: '解除',
+            // 批量解除（2026-11-05 用户需求）：复选 + 全选半选 + 「解除 N 条」（0 禁用，danger）
+            batch: { selectAllLabel: '全选', actionLabel: (n: number) => `解除 ${n} 条`, actionTone: 'danger' },
             onChange: (keys) => {
               void (async () => {
                 const prev: string[] = (getSettings() as any).reviewExcludedNotes || [];
@@ -231,7 +233,7 @@ export function reviewSettingsSchema(deps: { app: App; dataManager: ReviewDataMa
                 const { ReviewWatcher } = await import('./watch');
                 const watcher = new ReviewWatcher(deps.app, deps.dataManager);
                 for (const path of removed) await watcher.removeExcludedNote(path);
-                notice('已解除排除', 'success');
+                notice(`已解除 ${removed.length} 条排除`, 'success');
               })();
             },
           },
