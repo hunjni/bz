@@ -47,9 +47,13 @@ const tagUsageCount = new Map<string, number>();
 onDomainEvent<{ tags?: string[] }>('diary:entry-added', (evt) => {
   for (const t of evt?.tags ?? []) tagUsageCount.set(t, (tagUsageCount.get(t) ?? 0) + 1);
 });
+// 2026-11-04 起写作内页落笔走小节落盘（section-write），发 diary:section-written——频次同样累计
+onDomainEvent<{ tags?: string[] }>('diary:section-written', (evt) => {
+  for (const t of evt?.tags ?? []) tagUsageCount.set(t, (tagUsageCount.get(t) ?? 0) + 1);
+});
 
-/** 使用频次降序稳定排序（次数相同 / 无历史保持传入原序） */
-function sortTagsByUsage(tags: string[]): string[] {
+/** 使用频次降序稳定排序（次数相同 / 无历史保持传入原序）——写作内页 chips 与本弹窗共用 */
+export function sortTagsByUsage(tags: string[]): string[] {
   return tags
     .map((tag, idx) => ({ tag, idx, count: tagUsageCount.get(tag) ?? 0 }))
     .sort((a, b) => b.count - a.count || a.idx - b.idx)

@@ -219,9 +219,14 @@ async function collectFocusing(): Promise<boolean> {
   }
 }
 
+/** 「一天一文件」日文件名（bz 模型，YYYY-MM-DD.md）：连击判据与小节落盘的写入目标 */
+const DAY_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/;
+
 /** 日记总数（目录前缀 md 数，含子目录）+ 写作连击（今天未写不算断）。
  *  效率 P2-1：一次遍历把条目日期收进 Set 再数连击（原「连击天数 × 全库遍历」——
- *  hasDiaryDay 每天一次 getMarkdownFiles().some，O(连击 × 文件数)）。 */
+ *  hasDiaryDay 每天一次 getMarkdownFiles().some，O(连击 × 文件数)）。
+ *  2026-11-04 起写日记落「一天一文件」（bz 模型），`YYYY-MM-DD.md` 日文件也算写过——
+ *  bz 时期存量日文件因此恢复计入连击。 */
 function collectDiary(now: number, mdFiles: TFile[], c: RiverCounts): RiverStreak {
   const dir = settingDir(['diaryDirectory'], '');
   const dates = new Set<string>();
@@ -231,6 +236,10 @@ function collectDiary(now: number, mdFiles: TFile[], c: RiverCounts): RiverStrea
     total++;
     const d = diaryDateFromEntryPath(f.path);
     if (d) dates.add(d);
+    else {
+      const day = DAY_FILE_RE.exec(f.path.slice(dir.length + 1));
+      if (day) dates.add(day[1]);
+    }
   }
   c.diaryTotal = total;
   const writtenToday = dates.has(dateStrOf(now));

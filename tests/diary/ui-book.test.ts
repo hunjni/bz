@@ -1441,7 +1441,7 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(area));
   });
 
-  it('落笔：正文与贴纸进写层（落盘 + 域事件），内页收起、书翻回最新那页', async () => {
+  it('落笔：正文与贴纸落进当天日文件的 # 随笔 小节（加粗行块），内页收起、书页不插新页', async () => {
     const c = await openBook();
     const area = await openWritePage(c);
     area.value = '今天猫又把杯子推下去了';
@@ -1450,40 +1450,47 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     expect(chip.classList.contains('bz-diary-on')).toBe(true);
 
     const before = new Set(Object.keys(fixtureFiles()));
+    const pagesBefore = lastFlip().items.length;
     q('[data-wact="save"]').click();
     await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(true));
 
+    /* bz 模型（2026-11-04 起）：落「一天一文件」的 # 随笔 小节，块首行 = 加粗行（不被条目
+       解析认出）——书页/时间线/回顾计数都不认它，所以书不插新页 */
     const created = [...vault.files.entries()].filter(([p]) => p.startsWith('我的/日记/') && !before.has(p));
     expect(created.length).toBe(1);
+    expect(created[0][0]).toMatch(/\/\d{4}-\d{2}-\d{2}\.md$/);
+    expect(created[0][1]).toContain('# 随笔');
+    expect(created[0][1]).toMatch(/\*\*📖 \d{2}:\d{2}\*\*/);
     expect(created[0][1]).toContain('今天猫又把杯子推下去了');
-    expect(created[0][1]).toContain('日记');
-    expect(lastFlip().page).toBe(0); // 新条目是最新那篇：落回第 0 页
-    /* ADR-0259 决策 8：当场重排，新写的那篇已经在第 0 页上（不等 400ms 防抖回刷） */
-    expect(q('.bz-diary-page-inner').textContent).toContain('今天猫又把杯子推下去了');
+    expect(lastFlip().items.length).toBe(pagesBefore); // 块不进条目模型：书页数不变
+    expect(q('.bz-diary-toast').textContent).toContain('记下了');
   });
 
-  it('倒写旧日子落笔：落在自己那一页，不回册首（写完得看见自己刚写的那篇）', async () => {
+  it('倒写旧日子落笔：落进那天的日文件，书停在原页（块不进册）', async () => {
     const c = await openBook();
     const area = await openWritePage(c);
     area.value = '补记去年冬天那场雨';
     /* 纸上的日子改到夹具最旧那篇（2025-01-01）之前：这一篇一定不是最新那篇 */
     inner(c).draft = { ...inner(c).draft!, date: '2024-12-31', time: '09:00' };
+    const pageBefore = lastFlip().page;
     q('[data-wact="save"]').click();
     await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(true));
 
-    /* 回册首 = 写完眼前是最新一篇，自己刚写的在另一卷另一页——等于没看见 */
-    expect(lastFlip().page).toBeGreaterThan(0);
-    expect(q('.bz-diary-book').textContent).toContain('补记去年冬天那场雨');
+    expect(vault.files.get('我的/日记/2024-12-31.md')).toContain('**📖 09:00**');
+    expect(vault.files.get('我的/日记/2024-12-31.md')).toContain('补记去年冬天那场雨');
+    expect(lastFlip().page).toBe(pageBefore); // 书不动（bz 行为：块不进册）
   });
 
-  it('空纸落笔 → 「一个字都没写呢」，不落盘、内页不关（字还在纸上等着）', async () => {
+  it('空正文落笔也落盘（bz 语义：块只剩标题行），纸收起', async () => {
     const c = await openBook();
     await openWritePage(c);
-    const before = vault.files.size;
+    const before = new Set(Object.keys(fixtureFiles()));
     q('[data-wact="save"]').click();
-    await vi.waitFor(() => expect(q('.bz-diary-toast').textContent).toContain('一个字都没写呢'));
-    expect(vault.files.size).toBe(before);
-    expect(q('.bz-diary-wsp').hidden).toBe(false);
+    await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(true));
+
+    const created = [...vault.files.entries()].filter(([p]) => p.startsWith('我的/日记/') && !before.has(p));
+    expect(created.length).toBe(1);
+    expect(created[0][1]).toMatch(/\*\*📖 \d{2}:\d{2}\*\*/); // 无贴纸兜底「日记」，正文空 → 只有块首行
   });
 
   it('写了一半点「揉掉」：先在纸条层问一句，确认了才收纸', async () => {

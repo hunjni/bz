@@ -262,7 +262,15 @@ export function pomodoroMenuAction(phase: PomodoroPhase): DomainMenuAction {
  * 直达该域设置页；本表（DOMAIN_MENU_RAW）仍只声明域自己的动作。
  */
 const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
-  diary: [{ label: '写日记', commandId: 'bz-diary-write', icon: 'pen-line' }],
+  // 日常时间记录（自 bz fork v2.0.0 移植，2026-11-04；任务打勾为 BZG 侧补的可达入口）
+  diary: [
+    { label: '今日日记', commandId: 'bz-diary-open-today', icon: 'file-text' },
+    { label: '写日记', commandId: 'bz-diary-write', icon: 'pen-line' },
+    { label: '日程规划', commandId: 'bz-diary-plan', icon: 'calendar-plus' },
+    { label: '每日触动点记录', commandId: 'bz-diary-review', icon: 'notebook-pen' },
+    { label: '日常行为记录', commandId: 'bz-diary-activity-capture', icon: 'footprints' },
+    { label: '当天任务完成情况', commandId: 'bz-diary-task-check', icon: 'list-checks' },
+  ],
   memo: [
     { label: '写备忘', commandId: 'bz-memo-add', icon: 'clipboard-list' },
     // 打开备忘录编辑器并把**当前打开的笔记**绑定为关联（定位 chip 预置），不弹添加窗再手点定位
