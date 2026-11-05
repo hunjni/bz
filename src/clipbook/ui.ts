@@ -64,6 +64,7 @@ import {
 import { readNewsAndSidecar } from './loader';
 import { readNewsData } from './news-data';
 import { writeClipNote } from './save';
+import { placeSelBarRect } from './selbar-place';
 import { getKnowledgeBoxes } from '../core/knowledge-boxes';
 import { applyBodyTransforms, applyClipContentTransforms, addArticleMark, addPendingSourceNote, clearArticleTracking, linkAliasText, type ClipMark } from './anchor';
 import { saveClipImage, fetchImageDataUrl, clipbookImageDir } from './image-save';
@@ -2068,29 +2069,19 @@ function armSelBarEsc(): void {
   });
 }
 
-/** 浮框定位：默认光标上方 8px；`preferBelow`（移动端文字工具框）改选区下方 8px 优先，
- *  放不下翻上方，视口内钳制（jsdom 零尺寸走估算兜底）。
+/** 浮框定位接线：读视口与浮框实尺寸后委托 selbar-place 纯函数（算式单源，测试直接打算式）。
  *  方位沿革：issue 329 曾给移动端让位 48px（躲系统选择菜单）→ issue 341 contextmenu 拦截
  *  「真机验收生效」后撤销 → 2026-09-30 真机复验推翻该结论：Android 选择 ActionMode 不认
  *  preventDefault，系统菜单仍在选区上方弹出与工具框叠位（与 weave 阅读器同结论——系统菜单
  *  与选区手柄同源，压不下去）。改为下方优先：系统菜单恒在上方，下方天然让开，零让位常量。 */
 function placeSelBar(rect: { top: number; left: number; bottom: number; right: number }, preferBelow = false): void {
   const bar = selBarEl!;
-  const w = bar.offsetWidth || 240;
-  const h = bar.offsetHeight || 36;
-  const vw = window.innerWidth || document.documentElement.clientWidth || 0;
-  const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-  let left = rect.left;
-  let top: number;
-  if (preferBelow) {
-    top = (rect.bottom || rect.top) + 8;
-    if (vh && top + h > vh - 8) top = rect.top - h - 8;
-  } else {
-    top = rect.top - h - 8;
-    if (top < 8) top = (rect.bottom || rect.top) + 8;
-  }
-  if (vw) left = Math.min(Math.max(left, 8), Math.max(8, vw - w - 8));
-  if (vh) top = Math.min(Math.max(top, 8), Math.max(8, vh - h - 8));
+  const { left, top } = placeSelBarRect(
+    rect,
+    preferBelow,
+    { w: window.innerWidth || document.documentElement.clientWidth || 0, h: window.innerHeight || document.documentElement.clientHeight || 0 },
+    { w: bar.offsetWidth || 240, h: bar.offsetHeight || 36 },
+  );
   bar.style.left = `${left}px`;
   bar.style.top = `${top}px`;
 }
