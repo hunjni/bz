@@ -13,12 +13,15 @@ import { uiModal } from '../core/ui/modal';
 import { uiInput } from '../core/ui/field';
 import { uiDialogActions } from '../core/ui/button';
 import { ACTIVITY_HEADING, buildActivityLine, captureToDiarySection, sanitizeCaptureText } from './section-write';
+import { diaryTemplateSeed } from './daily';
 
-/** 落盘 + 通知（成功文案区分小节命中 / 文末追加） */
+/** 落盘 + 通知（成功文案区分小节命中 / 文末追加；缺日文件按模板建档） */
 async function submitCapture(line: string): Promise<void> {
   const today = moment().format('YYYY-MM-DD');
   try {
-    const res = await captureToDiarySection(getApp(), today, ACTIVITY_HEADING, line);
+    const res = await captureToDiarySection(getApp(), today, ACTIVITY_HEADING, line, {
+      seedWhenMissing: diaryTemplateSeed(today),
+    });
     notice(
       res.placed === 'section'
         ? `已记录到 ${today} 日记${res.created ? '（已新建）' : ''}`

@@ -250,13 +250,15 @@ export async function ensureDiaryFolder(app: any): Promise<void> {
 /**
  * 日记小节写入薄壳（单行 / 多行块共用）：确保目录 → 同路径串行队列内
  * 「读原文 → 纯函数变换 → modify/create」。transform 收到磁盘原文（文件缺失时为空串，
- * 除非给了 seedWhenMissing——建档初稿，./daily.ts 模板链用）。队列键 = 日文件路径。
+ * 除非给了 seedWhenMissing——建档初稿：字面量或异步供给器，./daily.ts 模板链用）。
+ * 2026-11-05 修订（用户实测反馈）：写日记等入口缺日文件时**按模板铺骨架再插块**，
+ * 不再沿用 bz 原版的「标记 + 块」裸建。队列键 = 日文件路径。
  */
 export async function writeDiarySection(
   app: any,
   dateStr: string,
   transform: (existing: string) => { content: string; placed: SectionBlockPlaced },
-  opts: { seedWhenMissing?: string } = {}
+  opts: { seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryCaptureResult> {
   await ensureDiaryFolder(app);
   const path = `${DIARY_DIRECTORY}/${dateStr}.md`;
@@ -270,11 +272,15 @@ export async function writeDiarySection(
         existing = null;
       }
     }
-    const created = existing === null;
-    const next = transform(existing ?? opts.seedWhenMissing ?? '');
+    let base = existing;
+    if (base === null) {
+      const seed = opts.seedWhenMissing;
+      base = typeof seed === 'function' ? await seed() : seed ?? '';
+    }
+    const next = transform(base);
     if (f) await app.vault.modify(f, next.content);
     else await app.vault.create(path, next.content);
-    return { path, created, placed: next.placed };
+    return { path, created: existing === null, placed: next.placed };
   });
 }
 
@@ -283,9 +289,10 @@ export async function captureToDiarySection(
   app: any,
   dateStr: string,
   heading: string,
-  line: string
+  line: string,
+  opts: { seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryCaptureResult> {
-  return writeDiarySection(app, dateStr, (existing) => insertIntoSection(existing, heading, line));
+  return writeDiarySection(app, dateStr, (existing) => insertIntoSection(existing, heading, line), opts);
 }
 
 /** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节） */
@@ -294,10 +301,14 @@ export async function writeBlockToDiarySection(
   dateStr: string,
   heading: string,
   block: string,
-  opts: { createIfNotFound?: boolean } = {}
+  opts: { createIfNotFound?: boolean; seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryCaptureResult> {
-  return writeDiarySection(app, dateStr, (existing) =>
-    insertBlockIntoSection(existing, heading, block, opts)
+  const { createIfNotFound, seedWhenMissing } = opts;
+  return writeDiarySection(
+    app,
+    dateStr,
+    (existing) => insertBlockIntoSection(existing, heading, block, { createIfNotFound }),
+    { seedWhenMissing }
   );
 }
 
@@ -306,9 +317,13 @@ export interface DiaryEntryWriteResult extends DiaryCaptureResult {
   section: string;
 }
 
+/** 建档种子：字面量初稿，或异步供给器（读模板链）——只在日文件缺失时求值 */
+export type SectionSeed = string | (() => Promise<string>);
+
 /**
  * 写入一条日记内容到指定小节（写日记 / 触动点记录共用，无通知——调用方按自己的 UI 提示）。
- * 落点是否建节由 sectionCreatesIfMissing(section) 决定。
+ * 落点是否建节由 sectionCreatesIfMissing(section) 决定；seedWhenMissing = 缺日文件时的
+ * 建档初稿（写日记/触动点/行为记录统一传 diaryTemplateSeed 按模板铺骨架）。
  */
 export async function writeDiaryEntry(
   app: any,
@@ -316,11 +331,13 @@ export async function writeDiaryEntry(
   section: string,
   tags: string[],
   time: string,
-  content: string
+  content: string,
+  opts: { seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryEntryWriteResult> {
   const block = buildEntryBlock(section, tags, time, content);
   const res = await writeBlockToDiarySection(app, dateStr, section, block, {
     createIfNotFound: sectionCreatesIfMissing(section),
+    seedWhenMissing: opts.seedWhenMissing,
   });
   return { ...res, section };
 }
