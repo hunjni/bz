@@ -215,13 +215,51 @@ export function reviewSettingsSchema(deps: { app: App; dataManager: ReviewDataMa
               })();
             },
           },
-          // 排除名单（通用 list 行，chips 自绘 DOM 已退役）：单条解除 = 移除按钮，逐条清理
+          // 手动添加排除文件夹（2026-11-05 用户需求）：vault 文件夹选择器多选，整夹不被自动收编；
+          // 排除单文件走编辑器右键「加入复习排除名单」（右键所在文件）
+          {
+            type: 'button',
+            name: '添加排除',
+            desc: '手动把文件夹拉进排除名单，其下笔记不再被自动加入',
+            buttonText: '添加排除文件夹…',
+            onClick: () => {
+              void import('../core/path-picker').then(({ openPathPicker }) => {
+                openPathPicker({
+                  title: '选择要排除的文件夹',
+                  desc: '这些文件夹里的笔记不会被监听文件夹自动加入复习计划',
+                  mode: 'multi',
+                  selected: ((getSettings() as any).reviewExcludedNotes || []).filter((p: string) => !p.endsWith('.md')),
+                  onConfirm: (list) => {
+                    return (async (): Promise<string[]> => {
+                      const picked = list.filter((p: string) => {
+                        if (p) return true;
+                        notice('暂不支持排除库根目录', 'warning');
+                        return false;
+                      });
+                      if (!picked.length) return (getSettings() as any).reviewExcludedNotes || [];
+                      const { ReviewWatcher } = await import('./watch');
+                      const watcher = new ReviewWatcher(deps.app, deps.dataManager);
+                      await watcher.excludePaths(picked);
+                      notice(`已排除 ${picked.length} 个文件夹`, 'success');
+                      return (getSettings() as any).reviewExcludedNotes || [];
+                    })();
+                  },
+                });
+              });
+            },
+          },
+          // 排除名单（通用 list 行）：条目可为文件或文件夹（文件夹条目带「文件夹」标记）；
+          // 批量解除（复选 + 全选半选 + 「解除 N 条」）；单条解除 = 移除按钮
           {
             type: 'list',
             name: '排除名单',
-            desc: '自动加入的排除名单',
-            items: () => ((getSettings() as any).reviewExcludedNotes || []).map((path: string) => ({ key: path, label: path })),
-            emptyText: '暂无排除笔记',
+            desc: '不被自动加入复习的文件与文件夹',
+            items: () =>
+              ((getSettings() as any).reviewExcludedNotes || []).map((path: string) => ({
+                key: path,
+                label: path.endsWith('.md') ? path : `${path} · 文件夹`,
+              })),
+            emptyText: '暂无排除条目',
             removeLabel: '解除',
             // 批量解除（2026-11-05 用户需求）：复选 + 全选半选 + 「解除 N 条」（0 禁用，danger）
             batch: { selectAllLabel: '全选', actionLabel: (n: number) => `解除 ${n} 条`, actionTone: 'danger' },

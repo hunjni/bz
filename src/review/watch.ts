@@ -70,8 +70,10 @@ export class ReviewWatcher {
     return this.watchedFolders.some((f) => isUnderFolder(f, path));
   }
 
+  /** 2026-11-05：排除条目可以是**文件或文件夹**（手动添加排除文件夹起）——
+   *  精确命中，或位于某条排除文件夹之下（isUnderFolder 前缀语义），都算被排除。 */
   isExcluded(path: string): boolean {
-    return this.excludedNotes.includes(path);
+    return this.excludedNotes.some((e) => path === e || isUnderFolder(e, path));
   }
 
   /** 追加排除名单（去重 + 落盘；手动/确认四类表态共用） */
