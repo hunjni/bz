@@ -246,11 +246,31 @@ export function ensureReviewEditorMenu(plugin: any): void {
         menu.addItem((item: any) =>
           item.setTitle('批量加入复习计划（含一级出链）').setIcon('link').onClick(() => void reviewAddCurrentWithLinks(app, file))
         );
+        // 2026-11-05：手动排除入口（文件）——右键所在文件不再被监听文件夹自动收编
+        menu.addItem((item: any) =>
+          item
+            .setTitle('加入复习排除名单')
+            .setIcon('shield-off')
+            .onClick(() => void reviewExcludeFile(app, file.path, file.basename))
+        );
       })
     );
   } catch {
     /* 注册失败静默（不影响命令入口） */
   }
+}
+
+/** 手动把文件加入复习排除名单（编辑器右键入口）：已在名单（含位于排除文件夹下）仅提示。 */
+export async function reviewExcludeFile(app: App, path: string, name?: string): Promise<void> {
+  ensureReview(app);
+  const watcher = reviewWatcher;
+  if (!watcher) return;
+  if (watcher.isExcluded(path)) {
+    notice('该文件已在排除名单中');
+    return;
+  }
+  await watcher.excludePaths([path]);
+  notice(`已加入排除名单：${name || path}`, 'success');
 }
 
 /** 跳转逾期复习（bz-review-overdue；R12 动宾式更名前为「复习（跳转逾期）」） */
