@@ -22,6 +22,10 @@
  * PE3 空闲态跳过禁用 / disposed 旗标统一卸载竞态护栏 / recoveryNotified 恢复通知单发（PA-2）/
  * issues/144 拍板执行项：专注中重置需确认——2026-09-24 改为**按钮内二次确认**（原走 core
  * flow-dialog，那层通用壳不吃番茄钟皮肤，风格化不一致）。
+ * 票 323 护眼模式：durations/options 接管（用眼分钟/远眺秒、恒自动流转、无长休）、阶段文案
+ * 「远眺/护眼」、循环内 toast 静默（声音保留）、圆点行隐藏、设置三键、命令 toggleEyeMode。
+ * 票 323 续：面板模式分段钮（选护眼即开跑）、到点单提示音（无倒数滴答/收工钟叠音）、
+ * 关闭番茄钟完整休眠（命令 + 面板「关闭」钮，按钮内二次确认；遮罩/ESC 仍只是收面板后台继续）。
  */
 import type { App } from 'obsidian';
 import { setIcon } from 'obsidian';
@@ -66,7 +70,7 @@ import {
   motionTimeTick,
   motionTodayBlip,
 } from './motion';
-import { syncPomodoroStatusBar } from './statusbar';
+import { syncPomodoroStatusBar, remountPomodoroStatusBar, unmountPomodoroStatusBar } from './statusbar';
 import { todayCount, todayMinutes, last7Days, lastNMonths, TREND_MONTHS } from './stats';
 import { PRESETS, CUSTOM_PRESET_ID } from './config';
 import type { PomodoroState, HistoryEntry, ArchivedWeek, Durations, PomodoroOptions, Phase, PomodoroAction, PomodoroEvent } from './state';
@@ -128,7 +132,14 @@ function applySkinClass(): void {
   popup.classList.add(want);
 }
 
-/** 时长：按设置预设解析（T31）；自定义/非法值回退默认（经典 25/5/15、N=4） */
+/** 护眼模式开？（票 323）：文案/渲染分支统一读这里；计时接管落在 durations/options */
+function eyeMode(): boolean {
+  return !!tryGetSettings().pomodoroEyeMode;
+}
+
+/** 时长：按设置预设解析（T31）；自定义/非法值回退默认（经典 25/5/15、N=4）。
+ *  护眼模式（票 323）接管：workMin=用眼分钟、shortBreakSec=远眺秒（short-break 相位改秒级）；
+ *  预设/长休字段原值保留在形状里（不被消费，退出护眼即恢复原节奏）。 */
 function durations(): Durations {
   const s = tryGetSettings();
   const num = (v: string | undefined, def: number): number => {
@@ -136,35 +147,44 @@ function durations(): Durations {
     return Number.isFinite(n) && n > 0 ? n : def;
   };
   const preset = s.pomodoroPreset && s.pomodoroPreset !== CUSTOM_PRESET_ID ? PRESETS[s.pomodoroPreset] : null;
-  return {
+  const base: Durations = {
     workMin: preset ? preset.workMin : num(s.pomodoroWorkMin, 25),
     shortBreakMin: preset ? preset.shortBreakMin : num(s.pomodoroShortBreakMin, 5),
     longBreakMin: preset ? preset.longBreakMin : num(s.pomodoroLongBreakMin, 15),
     longBreakInterval: num(s.pomodoroLongBreakInterval, 4),
   };
+  if (!s.pomodoroEyeMode) return base;
+  const restSec = num(s.pomodoroEyeRestSec, 20);
+  return {
+    ...base,
+    workMin: num(s.pomodoroEyeWorkMin, 20),
+    shortBreakSec: Math.min(120, Math.max(5, restSec)),
+  };
 }
 
-/** 选项：读设置（四开关，缺省全关） */
+/** 选项：读设置（五开关，缺省全关；eyeMode 见票 323） */
 function options(): PomodoroOptions {
   const s = tryGetSettings();
   return {
     forceFocus: !!s.pomodoroForceFocus,
     autoCycle: !!s.pomodoroAutoCycle,
     autoSkipBreak: !!s.pomodoroAutoSkipBreak,
+    eyeMode: !!s.pomodoroEyeMode,
   };
 }
 
-/** 弹窗阶段短文案（专注不带 N/M——循环位置由圆点行表达；空闲配 lucide timer 图标，不用 emoji） */
+/** 弹窗阶段短文案（专注不带 N/M——循环位置由圆点行表达；空闲配 lucide timer 图标，不用 emoji）。
+ *  护眼模式（票 323）：休息相位叫「远眺」（行动提示），空闲叫「护眼」；正常模式文案不变。 */
 function phaseLabel(phase: Phase): string {
   if (phase === 'focus') return '专注';
-  if (phase === 'short-break') return '短休息';
+  if (phase === 'short-break') return eyeMode() ? '远眺' : '短休息';
   if (phase === 'long-break') return '长休息';
-  return '番茄钟';
+  return eyeMode() ? '护眼' : '番茄钟';
 }
 
-/** 通知/恢复用阶段文案（带循环位置，如「专注 2/4」） */
+/** 通知/恢复用阶段文案（带循环位置，如「专注 2/4」；护眼模式无循环位置语义，不带 N/M） */
 function phaseText(phase: Phase, count: number, d: Durations): string {
-  if (phase === 'focus') return `专注 ${count + 1}/${d.longBreakInterval}`;
+  if (phase === 'focus') return eyeMode() ? '专注' : `专注 ${count + 1}/${d.longBreakInterval}`;
   return phaseLabel(phase);
 }
 
@@ -187,13 +207,15 @@ function playCeremonySound(): void {
   playSound('ceremony', pomodoroVolume());
 }
 
-/** 阶段开始（手动开始/继续）：toast + 提示音 */
+/** 阶段开始（手动开始/继续）：toast + 提示音（护眼模式短休为秒级远眺，文案按秒说） */
 function notifyPhaseStarted(phase: Phase): void {
   const d = durations();
   if (phase === 'focus') {
     notice('专注开始', 'success');
   } else if (phase === 'long-break') {
     notice(`长休息开始：${d.longBreakMin} 分钟`, 'success');
+  } else if (d.shortBreakSec != null) {
+    notice(`远眺开始：${d.shortBreakSec} 秒`, 'success');
   } else {
     notice(`休息开始：${d.shortBreakMin} 分钟`, 'success');
   }
@@ -228,6 +250,14 @@ function forceFocusHint(paused = false): string {
  */
 function notifyPhaseComplete(e: Extract<PomodoroEvent, { type: 'phase-completed' }>): void {
   const d = durations();
+  // 护眼循环（票 323 拍板修订）：只要到点提示音——新阶段起音一记（不叠收工钟、不垫下扫过渡层），
+  // 循环内不弹 toast、无倒数滴答（用户 2026-10-27：不需要提前 10 秒通知，零手动操作）
+  if (eyeMode()) {
+    if (tryGetSettings().pomodoroSound !== false) {
+      playSound(e.nextPhase === 'focus' ? 'focus-start' : 'short-break-start', pomodoroVolume());
+    }
+    return;
+  }
   // 收工钟：专注完成才敲（休息结束不敲，见 playCeremonySound 注）
   if (e.completedPhase === 'focus') playCeremonySound();
   // 声音 = 新阶段开始提示（听声即知状态，无需打开弹窗）
@@ -499,9 +529,10 @@ function render(): void {
     motionTimeTick(timeEl, remain, state.endTime !== null); // 动效层：大跳揭新 / 整分脉冲
   }
   syncTimeReels(remain); // 翻牌机：滚动位跟随（文本层不动，仍是读屏与断言的锚点）
-  tickBeep(remain, state.endTime !== null); // 倒数滴答：最后十秒每秒一记（随声音总开关）
+  tickBeep(remain, state.endTime !== null && !eyeMode()); // 倒数滴答：最后十秒每秒一记（随声音总开关；护眼循环只要到点提示音，票 323）
   renderStats();
   updateButtons();
+  syncModeSelector(); // 模式分段钮可视态随设置走（票 323）
   applySkinClass(); // 面板主题随设置走（设置面板改主题后下一次 render 即生效）
   // 动效层：相位氛围单点（专注呼吸 / 休息渐暗 / 暂停凝滞 / 待发亮息；签名变更才动）
   motionPhaseSync(document.getElementById('pomodoro-popup'), state.phase, state.endTime !== null, state.paused);
@@ -516,10 +547,16 @@ function render(): void {
   );
 }
 
-/** 本轮循环位置：N 个 6px 方点，已完成填 accent 色（替代旧「专注 2/4」文字小字） */
+/** 本轮循环位置：N 个 6px 方点，已完成填 accent 色（替代旧「专注 2/4」文字小字）。
+ *  护眼模式（票 323）无长休语义 → 圆点行整行隐藏（正常模式不变）。 */
 function renderCycleDots(d: Durations): void {
   const cycleEl = document.getElementById('pomodoro-cycle');
   if (!cycleEl) return;
+  if (eyeMode()) {
+    if (!cycleEl.hidden) cycleEl.hidden = true; // 深审 PE1：同值不重写
+    return;
+  }
+  if (cycleEl.hidden) cycleEl.hidden = false;
   const total = Math.max(1, d.longBreakInterval);
   if (cycleEl.childElementCount !== total) {
     cycleEl.innerHTML = '';
@@ -549,6 +586,16 @@ function renderTaskLine(): void {
     if (taskEl.hasAttribute('title')) taskEl.removeAttribute('title');
   }
   motionTaskLine(taskEl, !!state.task); // 动效层：任务名落名轻揭
+}
+
+/** 模式分段钮可视态（票 323）：当前模式亮 accent（番茄/护眼互斥；render 每秒跑，toggle 同值零开销） */
+function syncModeSelector(): void {
+  const on = eyeMode();
+  const tomato = document.getElementById('pomodoro-mode-tomato');
+  const eye = document.getElementById('pomodoro-mode-eye');
+  if (!tomato || !eye) return;
+  tomato.classList.toggle('pomodoro-mode-btn-on', !on);
+  eye.classList.toggle('pomodoro-mode-btn-on', on);
 }
 
 /** 按钮态渲染（render 内部抽取） */
@@ -584,6 +631,17 @@ function updateButtons(): void {
     if (skipBtn.textContent !== want) skipBtn.textContent = want;
     skipBtn.classList.toggle('pomodoro-btn-armed', armed);
     skipBtn.title = armed ? '再点一次即跳过本阶段（不计入历史）' : '跳过本阶段';
+  }
+  // 关闭钮（票 323 续）：完整休眠入口（同命令「关闭番茄钟」）——作废运行中会话，同危险动作走按钮内二次确认
+  const closeBtn = document.getElementById('pomodoro-btn-close') as HTMLButtonElement | null;
+  if (closeBtn) {
+    const armed = armedBtn === 'close';
+    const want = armed ? ARM_LABEL : '关闭';
+    if (closeBtn.textContent !== want) closeBtn.textContent = want;
+    closeBtn.classList.toggle('pomodoro-btn-armed', armed);
+    closeBtn.title = armed
+      ? '再点一次即关闭番茄钟（完整休眠：停循环、收状态栏）'
+      : '关闭番茄钟（完整休眠：停循环、收状态栏；命令「番茄钟」可再开）。收起面板请点遮罩或 ESC';
   }
 }
 
@@ -802,6 +860,29 @@ export function pomodoroSettingsSchema(): SettingsSchema {
             onChange: () => render(),
           },
           { type: 'number', name: '长休息间隔', desc: '每隔几个专注进入一次长休息', binding: numStrBinding('pomodoroLongBreakInterval', 4), min: 1, max: 20, step: 1, onChange: () => render() },
+          // 护眼两键（票 323）：仅护眼模式开启时显示——秒级远眺是模式内时长，与预设体系并行
+          {
+            type: 'number',
+            name: '护眼用眼分钟数',
+            desc: '护眼模式的用眼阶段分钟数，默认 20 分钟',
+            binding: numStrBinding('pomodoroEyeWorkMin', 20),
+            min: 1,
+            max: 120,
+            step: 1,
+            visibleWhen: (s) => !!s.pomodoroEyeMode,
+            onChange: () => render(),
+          },
+          {
+            type: 'number',
+            name: '护眼休息秒数',
+            desc: '护眼模式的远眺休息秒数',
+            binding: numStrBinding('pomodoroEyeRestSec', 20),
+            min: 5,
+            max: 120,
+            step: 5,
+            visibleWhen: (s) => !!s.pomodoroEyeMode,
+            onChange: () => render(),
+          },
         ],
       },
       {
@@ -815,6 +896,9 @@ export function pomodoroSettingsSchema(): SettingsSchema {
             binding: { key: 'pomodoroForceFocus' }, onChange: () => render() },
           { type: 'toggle', name: '自动循环', desc: '阶段结束后自动开始下一阶段', binding: { key: 'pomodoroAutoCycle' }, onChange: () => render() },
           { type: 'toggle', name: '自动跳过休息', desc: '专注结束后直接进入下一个专注', binding: { key: 'pomodoroAutoSkipBreak' }, onChange: () => render() },
+          // 护眼模式（票 323）：开启即接管时长（用眼分钟/远眺秒）与流转（恒自动、无长休），
+          // 蕴含自动循环不需另开；强制专注正交照常生效；设置键为唯一真源，命令 bz-pomodoro-eye-toggle 是快捷面
+          { type: 'toggle', name: '护眼模式', desc: '用眼与远眺自动循环，不进长休息，直到手动停止', binding: { key: 'pomodoroEyeMode' }, onChange: () => render() },
           { type: 'toggle', name: '声音提醒', desc: '阶段切换时播放提示音', binding: soundToggle, onChange: () => render() },
           { type: 'toggle', name: '倒数滴答', desc: '倒计时最后十秒的轻响', binding: tickToggle, onChange: () => render() },
           // 提示音音量 + 「试听」：行内附加按钮（actions，渲染器统一实现——custom 插槽已退役）
@@ -854,9 +938,14 @@ function bindEvents(): void {
     if (state.phase === 'idle') return;
     skipWithConfirm();
   });
+  // 关闭钮（票 323 续）：完整休眠（同命令「关闭番茄钟」），按钮内二次确认防误触
+  document.getElementById('pomodoro-btn-close')!.addEventListener('click', () => closeWithConfirm());
   // 统计两档切换（issue 357）：近 7 天明细 / 近 6 月趋势
   document.getElementById('pomodoro-stat-tab-week')?.addEventListener('click', () => setStatMode('week'));
   document.getElementById('pomodoro-stat-tab-month')?.addEventListener('click', () => setStatMode('month'));
+  // 模式分段钮（票 323）：选护眼即开跑循环，切回番茄即停——面板可见的一等选择面
+  document.getElementById('pomodoro-mode-tomato')?.addEventListener('click', () => void setEyeMode(false));
+  document.getElementById('pomodoro-mode-eye')?.addEventListener('click', () => void setEyeMode(true));
   const popup = document.getElementById('pomodoro-popup')!;
   // 深审 PE2：点内容区（环形图/时间等无 tabindex 子元素）焦点落 body → Space 静默失效；
   // 点击即把焦点收回面板。按钮自身点击不抢焦点（保留按钮聚焦的原生键盘激活语义，防 Space 双触发口径被绕开）
@@ -886,7 +975,7 @@ function bindEvents(): void {
  */
 
 /** 已 armed 的按钮（null = 无）；一次只可能有一个在等确认 */
-let armedBtn: 'reset' | 'skip' | null = null;
+let armedBtn: 'reset' | 'skip' | 'close' | null = null;
 /** armed 期间的「点别处即解除」监听（捕获阶段；句柄留存便于精确摘除） */
 let armedOutside: ((e: MouseEvent) => void) | null = null;
 /** 确认态文案：短疑问句 + 警示色（用户 2026-09-24 拍板：不要倒计时自毁） */
@@ -899,12 +988,14 @@ function disarmConfirm(): void {
 }
 
 /** 第一次点 → 按钮变「确认？」；再点 → 执行；点别处 → 解除。一律先问，不看有无进度 */
-function confirmOrRun(kind: 'reset' | 'skip', run: () => void): void {
+function confirmOrRun(kind: 'reset' | 'skip' | 'close', run: () => void): void {
   if (armedBtn === kind) { disarmConfirm(); run(); return; }
   if (armedBtn !== null) disarmConfirm(); // 改点另一个按钮：前一个确认态作废
   armedBtn = kind;
   updateButtons();
-  const btn = document.getElementById(kind === 'reset' ? 'pomodoro-btn-reset' : 'pomodoro-btn-skip');
+  const btn = document.getElementById(
+    kind === 'reset' ? 'pomodoro-btn-reset' : kind === 'skip' ? 'pomodoro-btn-skip' : 'pomodoro-btn-close'
+  );
   armedOutside = (e: MouseEvent) => {
     const t = e.target as Node | null;
     if (btn && t && btn.contains(t)) return; // 点自己 = 执行（由按钮自身的 click 处理）
@@ -919,6 +1010,10 @@ function resetWithConfirm(): void {
 
 function skipWithConfirm(): void {
   confirmOrRun('skip', () => applyAction('skip'));
+}
+
+function closeWithConfirm(): void {
+  confirmOrRun('close', () => shutdownPomodoro());
 }
 
 function buildDOM(): void {
@@ -966,6 +1061,7 @@ let openInflight: Promise<void> | null = null;
 export async function openPomodoro(app: App): Promise<void> {
   appRef = app;
   disposed = false; // 深审 UI P3-2：入口清位（卸载后再打开 = 新会话）
+  remountPomodoroStatusBar(app); // 完整休眠后再开面板：状态栏图标一并复活（票 323；仅显式开面板重挂，首页兜底读不复活）
   if (!dataManager) dataManager = new PomodoroDataManager(app);
   if (!maskEl) {
     openInflight ??= (async () => {
@@ -1171,6 +1267,70 @@ export async function togglePause(app: App): Promise<void> {
   const before = state;
   applyAction(state.paused ? 'resume' : 'pause');
   if (state === before) notice(forceFocusHint(), 'warning');
+}
+
+/**
+ * 护眼模式切换本体（票 323）：面板分段钮（选「护眼」/切回「番茄」）与命令 bz-pomodoro-eye-toggle 共用；
+ * 设置键 pomodoroEyeMode 为唯一真源。同模式幂等（点已选中档不动）。
+ * - 切到开：空闲（无计时、未暂停）→ 直接开始第一轮用眼（选中即开跑，循环零操作）；
+ *   已有会话（计时/暂停）→ 只切开关不重启会话，提示下一阶段起按护眼节奏（运行中改时长由进度环钳制兜底）。
+ * - 切到关：进行中会话收敛回空闲——休息相位先静默跳过（skip 不记历史不弹 toast），
+ *   用眼相位走重置（不记历史）；forceFocus 锁重置时提示不改状态（与 toggleFocus 同款守卫）。
+ */
+async function setEyeMode(on: boolean): Promise<void> {
+  const s = getSettings();
+  if (!!s.pomodoroEyeMode === on) return;
+  s.pomodoroEyeMode = on;
+  await saveSettings();
+  if (on) {
+    notice('护眼模式已开启');
+    if (state.endTime === null && !state.paused) {
+      applyAction('start'); // 空闲 → 直接开始第一轮用眼（内含通知/落盘/tick 生命周期/渲染）
+    } else {
+      render(); // 已有会话（计时/暂停）→ 只切模式，面板文案/圆点行随新模式刷新
+      notice('当前会话继续，下一阶段起按护眼节奏', 'warning');
+    }
+    return;
+  }
+  // 切到关：进行中会话收敛（用眼走重置；休息相位先静默跳过落回空闲专注）
+  if (state.endTime !== null || state.paused) {
+    if (state.phase === 'focus') {
+      const before = state;
+      applyAction('reset'); // 内含渲染；forceFocus 拦下时返回同引用
+      if (state === before) {
+        notice(forceFocusHint(), 'warning');
+        render(); // 模式标签已变（护眼/番茄钟空闲文案），补一次刷新
+        return;
+      }
+    } else {
+      state = transition(state, 'skip', Date.now(), durations(), options()).state;
+      void save();
+      ensureTick(); // skip 后 endTime 落空，tick 轮询该停
+      render();
+    }
+    notice('护眼模式已关闭，计时已停止');
+  } else {
+    render(); // 空闲切换：阶段文案随模式换（护眼/番茄钟）
+    notice('护眼模式已关闭');
+  }
+}
+
+/** 护眼模式开关（命令 bz-pomodoro-eye-toggle，票 323）：语义见 setEyeMode；面板分段钮同走此路 */
+export async function toggleEyeMode(app: App): Promise<void> {
+  await ensurePomodoro(app);
+  if (!loaded) return; // 深审 PF5：加载失败（ensurePomodoro 已报错）→ 不在空内存态上继续
+  await setEyeMode(!tryGetSettings().pomodoroEyeMode);
+}
+
+/**
+ * 完整休眠（命令「关闭番茄钟」，票 323）：整个番茄钟从界面消失——停掉循环/计时（运行中会话作废，
+ * 与「不补算」同口径不记史）、关面板、收状态栏图标。设置偏好（含护眼模式）与历史数据都在盘上不动；
+ * 再点「番茄钟」命令即满血复活（openPomodoro 重初始化 + 状态栏重挂）。
+ * 等效 = 卸载路径（unloadPomodoro）+ 状态栏收起（unmountPomodoroStatusBar），组合成用户可见的「关程序」。
+ */
+export function shutdownPomodoro(): void {
+  unloadPomodoro();
+  unmountPomodoroStatusBar();
 }
 
 /** 卸载清理（T32 接入 onunload；测试重置） */

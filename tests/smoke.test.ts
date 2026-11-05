@@ -121,6 +121,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-pomodoro-focus-toggle',
   // 跳过休息 / 暂停·继续（2026-09-11 首页入口菜单；相位派发的单动作，见 core/pomodoro-phase）
   'bz-pomodoro-skip', 'bz-pomodoro-pause',
+  // 护眼模式开关 / 完整休眠（票 323，bz 线移植：分段钮与命令共用 setEyeMode；完整休眠=停循环+关面板+收状态栏）
+  'bz-pomodoro-eye-toggle', 'bz-pomodoro-close',
   'bz-knowledge-open', 'bz-knowledge-note-term',
   // 视频生成文献笔记（2026-09-10：首页入口菜单联动）
   'bz-knowledge-note-video',
