@@ -42,7 +42,9 @@ const CORRUPT = 'CONFIG/.CORRUPT';
 /** memo 条目全字段样本（14 字段齐全 = 无缺失漂移） */
 function fullMemoItem(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    id: 'item-1', title: '买牛奶', scene: '生活', priority: 'minor', created: '2026-01-01 00:00:00',
+    id: 'item-1', title: '买牛奶', scene: '生活', priority: 'minor',
+    category: 'must',
+    urgency: 'not', created: '2026-01-01 00:00:00',
     completed: null, due: null, notePath: null, notePosition: null, scriptName: null,
     courseName: null, coursePath: null, linkedNote: null, url: null, ...over,
   };
@@ -328,7 +330,7 @@ describe('检查二：字段漂移', () => {
   });
 
   it('漂移字段常量与域 normalize 契约一致（14/15/3）', () => {
-    expect(MEMO_ITEM_FIELDS).toHaveLength(14);
+    expect(MEMO_ITEM_FIELDS).toHaveLength(16);
     expect(FAVORITES_ITEM_FIELDS).toHaveLength(15);
     expect(POMODORO_HISTORY_FIELDS).toEqual(['ts', 'duration', 'task']);
   });
@@ -512,8 +514,10 @@ describe('检查四：同源一致性', () => {
   it('P2-5 方案 b：字段级归一分叉报红（normalizeItem 语义漂移检测，超出现有数据可造的分叉）', () => {
     // 快照 vs 活函数逐键 Object.is：人为制造归一差异验证判定与呈现
     const a = { id: 'x', priority: 'high' };
-    const b = { id: 'x', priority: 'minor', url: 'https://y' };
-    expect(divergedKeysOf(a, b)).toEqual(['priority', 'url']);
+    const b = { id: 'x', priority: 'minor',
+    category: 'must',
+    urgency: 'not', url: 'https://y' };
+    expect(divergedKeysOf(a, b)).toEqual(['category', 'priority', 'urgency', 'url']); // 2026-11-05：category/urgency 加入契约后也是分叉键
     expect(divergedKeysOf({ a: null }, { a: undefined })).toEqual(['a']); // Object.is 严格区分 null/undefined
     expect(divergedKeysOf(a, a)).toEqual([]);
 

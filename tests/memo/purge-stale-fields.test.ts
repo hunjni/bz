@@ -30,6 +30,8 @@ function staleFixture(overrides: Record<string, any> = {}) {
     title: '周期条目',
     scene: '工作',
     priority: 'important',
+    category: 'must',
+    urgency: 'not',
     created: '2026-08-01 10:00:00',
     completed: null,
     due: '2026-09-25 18:00:00',
@@ -183,7 +185,7 @@ describe('保存回写消毒（写盘路径不得再产出两键）', () => {
     const out = normalizeItem(staleFixture()) as unknown as Record<string, unknown>;
     expect([...Object.keys(out)].sort()).toEqual([...MEMO_ITEM_FIELDS].sort());
     expectNoStaleKeys(out);
-    expect(MEMO_ITEM_FIELDS).toHaveLength(14);
+    expect(MEMO_ITEM_FIELDS).toHaveLength(16);
     expect(MEMO_ITEM_FIELDS).not.toContain('recur');
     expect(MEMO_ITEM_FIELDS).not.toContain('checklist');
   });

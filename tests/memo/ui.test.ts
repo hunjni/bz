@@ -314,35 +314,31 @@ describe('memo 面板', () => {
     expect(document.querySelectorAll('.bz-memo-card')[0].textContent).toContain('ffmpeg 转写参数整理');
   });
 
-  it('排序 = 桌面三档平铺（分段钮 + 滑动底片）：切换写回设置、底片跟着走', async () => {
+  it('排序/分类 = 桌面单枚下拉（11 项：全部 + 8 组合 + 按到期/按创建）：切换写回设置', async () => {
     const { app, settings, saveSpy } = seedVault();
     openMemoPanel(app);
     await vi.waitFor(() => {
-      expect(document.querySelector('[data-memo-sort] .bz-segmented')).toBeTruthy();
+      expect(document.querySelector('[data-memo-sort] .bz-select')).toBeTruthy();
     });
-    const seg = document.querySelector('[data-memo-sort] .bz-segmented') as HTMLElement;
-    const btns = [...seg.querySelectorAll('.bz-segmented-btn')] as HTMLElement[];
-    // 三档平铺（2026-09-22 用户拍板，对齐影院排序钮）：文案全在、当前档 is-on
-    expect(btns.map((b) => b.textContent)).toEqual(['紧急优先', '仅按到期', '按创建']);
-    expect(seg.querySelector('.bz-segmented-btn.is-on')?.textContent).toBe('紧急优先');
-    // 每档带稳定键：滑动底片按键解析当前项（渲染后重解析也不认错）
-    expect(btns.map((b) => b.dataset.value)).toEqual(['priority', 'due', 'created']);
-    // 桌面走平铺，不再有下拉
-    expect(document.querySelector('[data-memo-sort] .bz-select')).toBeNull();
-    // 底片挂在钮组上（core/ui/slide-pill 按选中项矩形落位）
-    // 底片挂在钮组上（core/ui/slide-pill 按选中项矩形落位）——首次渲染在 await loadData 之后，
-    // 分段钮是同步注入的，所以这里必须等底片而不是等钮组
-    await vi.waitFor(() => {
-      expect(seg.querySelector(':scope > .bz-slide-pill'), '底片应随首次渲染落位').toBeTruthy();
-    });
-    // 点「按创建」→ 写回 memoSortMode（与 memo 共用键）+ 落盘 + 选中跟随
-    btns.find((b) => b.textContent === '按创建')!.click();
+    const sel = document.querySelector('[data-memo-sort] .bz-select') as HTMLElement;
+    // 2026-11-05 三维分类融合：桌面也放下拉（分段钮撑不下 11 项）；收起态默认「全部」
+    expect(sel.querySelector('.bz-select-val')?.textContent).toBe('全部');
+    sel.click();
+    const menu = sel.querySelector('.bz-select-menu') as HTMLElement;
+    expect(menu).toBeTruthy();
+    const items = [...menu.querySelectorAll('.bz-select-item')] as HTMLElement[];
+    // 11 项 = 全部 + 8 组合 + 按到期 + 按创建
+    expect(items.length).toBe(11);
+    expect(items[0]?.textContent).toContain('全部');
+    expect(items[1]?.textContent).toContain('必须');
+    expect(items[9]?.textContent).toContain('按到期');
+    // 点「按创建」→ 写回 memoSortMode（纯排序键持久化）
+    items.find((b) => b.textContent?.includes('按创建'))!.click();
     expect(settings.memoSortMode).toBe('created');
     await vi.waitFor(() => {
       expect(saveSpy).toHaveBeenCalled();
     });
     expect(M.sortMode).toBe('created');
-    expect(document.querySelector('[data-memo-sort] .bz-segmented-btn.is-on')?.textContent).toBe('按创建');
   });
 
   it('排序 = 移动端仍走组件库下拉（issue 268 的窄屏判据）：三档在菜单里、切换写回设置', async () => {
@@ -356,15 +352,15 @@ describe('memo 面板', () => {
     // 移动端不建平铺分段钮（窄屏三档占宽会把搜索框挤没）
     expect(document.querySelector('[data-memo-sort] .bz-segmented')).toBeNull();
     // 收起态：只亮当前档文案 + 箭头
-    expect(sel.querySelector('.bz-select-val')?.textContent).toBe('紧急优先');
+    expect(sel.querySelector('.bz-select-val')?.textContent).toBe('全部'); // 2026-11-05：首项从紧急优先改为全部（三维分类融合）
     expect(sel.querySelector('.bz-select-car')).toBeTruthy();
     // 点触发器展开菜单：三档 + 当前档选中
     sel.click();
     const menu = sel.querySelector('.bz-select-menu') as HTMLElement;
     expect(menu).toBeTruthy();
     const items = [...menu.querySelectorAll('.bz-select-item')] as HTMLElement[];
-    expect(items.map((b) => b.textContent)).toEqual(['紧急优先', '仅按到期', '按创建']);
-    expect(menu.querySelector('.bz-select-item.is-on')?.textContent).toBe('紧急优先');
+    expect(items.length).toBe(11); // 2026-11-05：全部 + 8 组合 + 按到期 + 按创建
+    expect(menu.querySelector('.bz-select-item.is-on')?.textContent).toBe('全部'); // 2026-11-05：首项从紧急优先改为全部
     // 点「按创建」→ 写回 memoSortMode + 落盘 + 菜单收起 + 收起态文案跟随
     items.find((b) => b.textContent === '按创建')!.click();
     expect(settings.memoSortMode).toBe('created');
@@ -456,8 +452,8 @@ describe('memo 编辑器', () => {
     });
     const editor = document.querySelector('.bz-memo-editor') as HTMLElement;
     // 场景 + 优先级两组浮岛 segmented（各含 1 枚白卡指示器节点）
-    expect(editor.querySelectorAll('.bz-choice--float').length).toBe(2);
-    expect(editor.querySelectorAll('.bz-choice--float > .bz-choice-seg').length).toBe(2);
+    expect(editor.querySelectorAll('.bz-choice--float').length).toBe(4); // 2026-11-05：+类别+时间 = 4 个浮岛（场景/优先级/类别/时间）
+    expect(editor.querySelectorAll('.bz-choice--float > .bz-choice-seg').length).toBe(4); // 同上 4 组
     // 定位钮 = 组件库 chip 档：.bz-btn--chip > .bz-btn-chip 内 pin 图标 + 独立文字 span
     const posBtn = editor.querySelector('.bz-btn--chip') as HTMLElement;
     expect(posBtn).toBeTruthy();

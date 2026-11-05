@@ -28,6 +28,8 @@ function memoNormalize(item: Record<string, unknown>): Record<string, unknown> {
     title,
     scene,
     priority: item.priority || 'minor',
+    category: item.category === 'want' ? 'want' : 'must',
+    urgency: item.urgency === 'urgent' ? 'urgent' : 'not',
     created,
     completed: item.completed || null,
     due: item.due || null,

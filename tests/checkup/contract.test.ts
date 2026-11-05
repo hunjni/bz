@@ -95,10 +95,10 @@ describe('段级契约：SEGMENT_FIELDS × 域写侧形状', () => {
 
 /** 条目级契约：字段集 × 域归一函数恒等（升格原「仅长度断言」为逐键） */
 describe('条目级契约：字段集 × 域归一产物', () => {
-  it('MEMO_ITEM_FIELDS = normalizeItem 产物键集（14 字段逐键；CONTEXT「14→16 已同步」失真随回滚后以此为真值锚）', () => {
+  it('MEMO_ITEM_FIELDS = normalizeItem 产物键集（16 字段逐键；CONTEXT「14→16 已同步」失真随回滚后以此为真值锚）', () => {
     const normalized = normalizeItem({ id: 'x' }) as unknown as Record<string, unknown>;
     expect(sorted(Object.keys(normalized))).toEqual(sorted(MEMO_ITEM_FIELDS));
-    expect(MEMO_ITEM_FIELDS).toHaveLength(14);
+    expect(MEMO_ITEM_FIELDS).toHaveLength(16);
   });
 
   it('FAVORITES_ITEM_FIELDS ⊇ normalizeItems 产物键集（透传语义：样本全字段时不允许多键少键）', () => {

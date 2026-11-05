@@ -26,6 +26,9 @@ export const ESSAY_HEADING = '# 随笔';
 /** 每日触动点记录落点小节（不在骨架里；缺失则写时文末新建，已有按时间顺序追加） */
 export const REVIEW_HEADING = '# 当日触动点';
 
+/** 待办事项小节标记（bz fork ADR-0122 备忘录日记投影用，层级同 bz） */
+export const TODO_HEADING = '## 代办事项';
+
 /** 日常行为记录小节标记（QuickAdd 宏 insertAfter.after 同名，层级上提一级） */
 export const ACTIVITY_HEADING = '# 日常行为记录';
 

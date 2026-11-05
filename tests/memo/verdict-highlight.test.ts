@@ -12,6 +12,8 @@ import type { MemoItem } from '../../src/memo/types';
 
 const item = (extra: Partial<MemoItem> = {}): MemoItem => ({
   id: 't1', title: '写周报', scene: '工作', priority: 'minor', created: '2026-09-10 09:00:00',
+    category: 'must',
+    urgency: 'not',
   completed: null, due: null, notePath: null, notePosition: null, scriptName: null,
   courseName: null, coursePath: null, linkedNote: null, url: null, ...extra,
 });

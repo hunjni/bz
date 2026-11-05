@@ -141,6 +141,12 @@ export function memoSettingsSchema(): SettingsSchema {
           },
           {
             type: 'toggle',
+            name: '日记同步',
+            desc: '未完成备忘自动投影到今天日记的代办事项，两边勾选与删除互相同步',
+            binding: { key: 'memoDiarySync' },
+          },
+          {
+            type: 'toggle',
             name: '打开笔记自动提醒',
             desc: '打开笔记时弹出备忘录面板并定位',
             binding: {

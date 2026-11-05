@@ -53,6 +53,8 @@ import {
   generateId, extractUrlAndDisplay, escapeHtml, fetchPageTitle, openExternalUrl,
 } from '../core/utils';
 import { MemoData, DEFAULT_SCENARIOS } from './data';
+import { CLASSIFY_COMBO_KEYS, comboLabel, matchesCombo, CATEGORY_LABELS, URGENCY_LABELS } from './classify';
+import { syncItemAdded, syncItemChecked, syncItemTitle, syncItemDeleted, syncItemReAdded } from './diary-sync';
 import { getDueStatus, formatDueText } from './due';
 import {
   MEMO_ICONS as ICON, iconSpan, sceneDot, sceneLabel, mainCountHtml,
@@ -278,6 +280,8 @@ function getVisibleItems(): MemoItem[] {
       // 跨场景聚合 star 标记条目（已完成重要项同样放行进 done 折叠区）
       if (it.priority !== 'important') return false;
     } else if (M.activeScene !== '全部' && it.scene !== M.activeScene) return false;
+    // 三维分类组合筛选（2026-11-05）：非组合键（全部/按到期/按创建）不过滤
+    if (!matchesCombo(it, M.sortMode)) return false;
     // 搜索（内容/场景/笔记名/脚本/课程/网址——呈报#7 7A：卡片渲染了链接域名，
     // 「记得那条里有个链接」按网址却搜不到，hay 补 url 字段）
     if (kw) {
@@ -298,7 +302,7 @@ function getVisibleItems(): MemoItem[] {
     if (ac !== bc) return ac ? 1 : -1;
     const dr = dueRank(a) - dueRank(b);
     if (dr !== 0) return dr;
-    if (M.sortMode === 'priority') {
+    if (M.sortMode === 'priority' || M.sortMode.includes('-')) {
       const pa = a.priority === 'important' ? 0 : 1;
       const pb = b.priority === 'important' ? 0 : 1;
       if (pa !== pb) return pa - pb;
@@ -435,14 +439,16 @@ export function openMemoPanel(app: App, opts?: { notePath?: string }): void {
     sortEl.appendChild(sortSelect.el);
     sortSelectDetach = sortSelect.detach;
   } else {
-    const sortSeg = uiSegmented<string>({
+    // 2026-11-05 三维分类融合：11 项单枚下拉（桌面也放下拉——分段钮撑不下 11 项；
+    // bz fork 同款形态）。打开面板时组合键回落「全部」
+    const sortSelect = uiSelect<string>({
       options: SORT_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
-      value: M.sortMode,
-      label: '排序方式',
-      className: 'bz-memo-sortseg',
+      value: SORT_OPTIONS.some((o) => o.value === M.sortMode) ? M.sortMode : 'priority',
+      className: 'bz-memo-sortsel',
       onChange: applySortMode,
     });
-    sortEl.appendChild(sortSeg.el);
+    sortEl.appendChild(sortSelect.el);
+    sortSelectDetach = sortSelect.detach;
   }
 
   // 桌面拖动缩放（ADR-0084；移动端真全屏/常规卡都由 CSS 撑满视口，不挂）。
@@ -772,11 +778,14 @@ let doneJustOpened = false;
 function touchViewEpoch(): void { viewEpoch++; }
 
 /** 排序三档：桌面分段钮与移动端下拉取同一份源（值域与 memoSortMode 设置键共用） */
-const SORT_OPTIONS = [
-  { value: 'priority', label: '紧急优先' },
-  { value: 'due', label: '仅按到期' },
+/** 分类下拉 11 项（2026-11-05 三维分类融合）：全部 + 8 组合（类别×优先级×紧急度）+ 按到期/按创建。
+ *  选组合 = 三维等值筛选（排序仍按 priority 口径）；末两项 = 纯排序。持久化只存纯排序键。 */
+const SORT_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
+  { value: 'priority', label: '全部' },
+  ...CLASSIFY_COMBO_KEYS.map((k) => ({ value: k, label: comboLabel(k) })),
+  { value: 'due', label: '按到期' },
   { value: 'created', label: '按创建' },
-] as const;
+];
 
 /** 滑动底片的两处挂载点（core/ui/slide-pill）：侧栏场景（键=data-memo-scene、选中类=on）
  *  与排序三档（键=data-value，core 分段钮自带）。
@@ -799,13 +808,14 @@ function syncMemoPills(): void {
 function applySortMode(v: string): void {
   if (v === M.sortMode) return;
   M.sortMode = v;
-  // 同步写入默认排序（与 memo 共用 memoSortMode 键）
-  // memo2-func #13 / memo2-consistency 旧-13：设置写盘收编——高频低价值写走 quiet
-  // 兜底（失败仅 console，不弹错误 toast 刷屏；此前 void 裸奔 + unhandled rejection）
+  // 纯排序键（priority/due/created）持久化到 memoSortMode；组合键是会话级筛选不落盘
+  const persist = v === 'priority' || v === 'due' || v === 'created';
+  if (persist) {
+    getSettings().memoSortMode = v;
+    void saveSettings().catch((e) => console.error('[memo] 排序设置保存失败', e));
+  }
   touchViewEpoch();
   nextFlipSpin = 2.6; // 「重新发牌」：补位时顺手抛起一点旋转，落地过冲回弹
-  getSettings().memoSortMode = v;
-  void saveSettings().catch((e) => console.error('[memo] 排序设置保存失败', e));
   renderAll();
 }
 
@@ -1431,6 +1441,7 @@ async function completeItem(it: MemoItem): Promise<void> {
   rollAway(it.id, true); // 先起卷（卡片开始卷成纸卷），落盘与它并行
   try {
     await MemoData.completeItem(it.id);
+    void syncItemChecked(it, true);
     emitDomainEvent('memo', { kind: 'completed', title: it.title });
   } catch (e) {
     notifySaveError(e, '标记完成');
@@ -1448,6 +1459,7 @@ async function restoreItem(it: MemoItem): Promise<void> {
   rollAway(it.id, false); // 整张卡飞出已完成区、回主列表（飞完才重建为未完成态）
   try {
     await MemoData.updateItem(it.id, { completed: null });
+    void syncItemChecked(it, false);
     emitDomainEvent('memo', { kind: 'restored', title: it.title });
   } catch (e) {
     notifySaveError(e, '恢复未完成');
@@ -1516,6 +1528,7 @@ async function deleteItemWithUndo(it: MemoItem): Promise<void> {
   // 写设置串影响面大，且其无撤销链，口径区分见旧-2）。
   try {
     const idx = await MemoData.deleteItem(it.id);
+    void syncItemDeleted(it);
     // memo2-func #11：条目已在盘上不存在（外部同步/双端同库先行删除、面板未刷新）——
     // 此前照发 deleted 事件 + notifyUndo「已删除」，点撤销把陈旧快照插回头部复活外部刚删
     // 的数据。idx=-1 跳过事件与撤销，提示并刷新。
@@ -1528,7 +1541,8 @@ async function deleteItemWithUndo(it: MemoItem): Promise<void> {
     notifyUndo(`已删除备忘录「${it.title}」`, () => {
       void (async () => {
         try {
-          await MemoData.restoreItem(it, idx); // 插回删除前的原位置
+          await MemoData.restoreItem(it, idx);
+          void syncItemReAdded(it); // 撤销 = 两边都恢复
           // 撤销是「多了一条」→ 让卡片自下长出（与新建同口径）；不排的话它是凭空出现的
           touchViewEpoch();
           nextEnterFrom = 'bottom';
@@ -1672,6 +1686,8 @@ function addFromComposer(): void {
       // 设置 desc 承诺「新建备忘录时默认选中的优先级」对 composer 完全失效，两入口口径分裂；
       // 「重要」聚合与启动提醒判定随之漏报）
       priority: tryGetSettings().memoDefaultPriority === 'important' ? 'important' : 'minor',
+      category: 'must',
+      urgency: 'not',
       created: moment().format('YYYY-MM-DD HH:mm:ss'),
       completed: null,
       due: null,
@@ -1685,6 +1701,7 @@ function addFromComposer(): void {
     };
     try {
       await MemoData.addItem(it);
+      void syncItemAdded(it);
       emitDomainEvent('memo', { kind: 'added', title: it.title, scene: it.scene, priority: it.priority, due: it.due });
       M.pinnedNewId = it.id; // 录入当场可见：伪场景过滤放行这条新目
       // 补全半径：toast 挂「补全」按钮直开该条编辑器
@@ -1899,6 +1916,40 @@ export function openEditor(
   prioField.appendChild(prioChoice.el);
   form.appendChild(prioField);
 
+  // 类别平铺单选（三维分类，2026-11-05 自 bz fork 票 298 移植：必须/想要，缺省必须）
+  const catField = document.createElement('div');
+  catField.className = 'bz-field';
+  const catLabel = document.createElement('span');
+  catLabel.className = 'bz-field-label';
+  catLabel.textContent = '类别';
+  catField.appendChild(catLabel);
+  const catChoice = uiChoice<string>({
+    options: Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
+    value: editing ? (CATEGORY_LABELS[editing.category] ? editing.category : 'must') : 'must',
+    float: true,
+    label: '类别',
+    onChange: () => {},
+  });
+  catField.appendChild(catChoice.el);
+  form.appendChild(catField);
+
+  // 时间平铺单选（三维分类：紧急/不紧急，缺省不紧急，与 due 正交）
+  const urgField = document.createElement('div');
+  urgField.className = 'bz-field';
+  const urgLabel = document.createElement('span');
+  urgLabel.className = 'bz-field-label';
+  urgLabel.textContent = '时间';
+  urgField.appendChild(urgLabel);
+  const urgChoice = uiChoice<string>({
+    options: Object.entries(URGENCY_LABELS).map(([value, label]) => ({ value, label })),
+    value: editing ? (URGENCY_LABELS[editing.urgency] ? editing.urgency : 'not') : 'not',
+    float: true,
+    label: '时间',
+    onChange: () => {},
+  });
+  urgField.appendChild(urgChoice.el);
+  form.appendChild(urgField);
+
   // 建议（从已有条目收集脚本名/课程名 + 公开课笔记）
   const knownScripts = [...new Set(M.items.map((i) => i.scriptName).filter((n): n is string => !!n))].sort();
   const knownCourses = [...new Set(M.items.map((i) => i.courseName).filter((n): n is string => !!n))].sort();
@@ -2019,6 +2070,14 @@ export function openEditor(
     const on = prioChoice.el.querySelector('.is-on') as HTMLElement | null;
     return (on?.dataset.value as string) || 'minor';
   };
+  const readCat = (): string => {
+    const on = catChoice.el.querySelector('.is-on') as HTMLElement | null;
+    return (on?.dataset.value as string) || 'must';
+  };
+  const readUrg = (): string => {
+    const on = urgChoice.el.querySelector('.is-on') as HTMLElement | null;
+    return (on?.dataset.value as string) || 'not';
+  };
   const doSave = () => {
     if (editorBusy) return;
     let content = contentInput.value.trim();
@@ -2060,11 +2119,16 @@ export function openEditor(
     editorBusy = true;
     void (async () => {
       try {
+        const category = readCat();
+        const urgency = readUrg();
         if (isEdit && editing) {
+          const oldTitle = editing.title;
           await MemoData.updateItem(editing.id, {
             title: finalTitle,
             scene,
             priority,
+            category,
+            urgency,
             due,
             notePath: posState.notePath,
             notePosition: posState.notePosition,
@@ -2077,6 +2141,7 @@ export function openEditor(
             // 无 URL 的形态防丢链）
             url: scene === '剪藏' ? (url ?? editing.url) : url,
           });
+          void syncItemTitle(oldTitle, finalTitle, editing.created);
           emitDomainEvent('memo', { kind: 'edited', old: { title: editing.title }, next: { title: finalTitle, scene, priority, due } });
         } else {
           const it: MemoItem = {
@@ -2084,6 +2149,8 @@ export function openEditor(
             title: finalTitle,
             scene,
             priority,
+            category,
+            urgency,
             created: moment().format('YYYY-MM-DD HH:mm:ss'),
             completed: null,
             due,
@@ -2096,6 +2163,7 @@ export function openEditor(
             url,
           };
           await MemoData.addItem(it);
+          void syncItemAdded(it);
           emitDomainEvent('memo', { kind: 'added', title: finalTitle, scene, priority, due });
           M.pinnedNewId = it.id; // 录入当场可见：伪场景过滤放行这条新目
         }

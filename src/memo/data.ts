@@ -53,6 +53,8 @@ export function normalizeItem(item: any): MemoItem {
     title: item.title == null ? '' : String(item.title),
     scene: item.scene == null ? '' : String(item.scene),
     priority: item.priority || 'minor',
+    category: item.category === 'want' ? 'want' : 'must',
+    urgency: item.urgency === 'urgent' ? 'urgent' : 'not',
     created: item.created,
     completed: item.completed || null,
     due: due && !/^NaN/i.test(due) ? due : null,
