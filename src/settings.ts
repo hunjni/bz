@@ -387,6 +387,9 @@ export default interface BzSettings {
   secondBrainMaxHistory: string;
   /** 远程 Ollama URL（移动端探活/降级链；空 = 未配置远程——移动端回落本地 URL，不探任何远程） */
   secondBrainRemoteOllamaUrl: string;
+  /** 文件浏览器「已入脑」角标（源出 bz 线票 305/ADR-0133，融合吸收）：已向量化入索引的笔记
+   *  在文件列表挂绿点——派生标记不写笔记文件，缺省开 */
+  secondBrainExplorerBadge: boolean;
   /** 上次由插件自动填入的远程地址（issue 424/ADR-0184 自动跟随的判据：与当前值相同 = 该值归插件管，
    *  本机 IP 变了就跟着刷新；不同 = 用户手改过，一律不动。空 = 从没自动填过） */
   secondBrainRemoteOllamaAuto: string;
@@ -1217,6 +1220,7 @@ export const DEFAULT_SETTINGS: BzSettings = {
   reviewSkinTheme: 'sage',
   secondbrainSkin: 'default',
   secondbrainSkinTheme: 'graphite',
+  secondBrainExplorerBadge: true, // 「已入脑」角标缺省开（派生标记，不写笔记）
   knowledgeSkin: 'default',
   knowledgeSkinTheme: 'manila',
   pomodoroSkin: 'default',

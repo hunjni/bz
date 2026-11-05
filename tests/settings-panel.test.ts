@@ -593,7 +593,9 @@ describe('设置面板（settings-panel）', () => {
       if (schema.groups[0] !== look) {
         expect(schema.groups[0].name, `${name} 只允许「关于」组置顶`).toBe('关于');
       }
-      expect(look.rows, `${name} 外观组应两行`).toHaveLength(2);
+      // 第二大脑外观组第三行 = 「已入脑角标」（源出 bz 线票 305，融合吸收）：布局/主题两行契约之上
+      // 的功能行，不影响 layoutKey 契约本身
+      expect(look.rows, `${name} 外观组应两行`).toHaveLength(name === '第二大脑' ? 3 : 2);
       const [layout, theme] = look.rows as any[];
       expect(layout.type, `${name} 布局行`).toBe('choiceCards');
       expect(layout.binding.key).toBe(layoutKey);

@@ -34,6 +34,9 @@ vi.mock('../../src/secondbrain/vector-store', () => {
     needsModelRebuild(): boolean {
       return false;
     }
+    onIndexUpdated(): () => void {
+      return () => {};
+    }
     async load(): Promise<void> {}
     async initMobile(): Promise<string> {
       return '';
