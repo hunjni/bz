@@ -13355,6 +13355,88 @@ input.bz-people-supp-qts.bz-people-supp-qts { font-size: var(--f-mid); }
 .bz-rv-sweep { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; z-index: 5; }
 .bz-rv-sweep u { position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent); }
 .bz-rv-failflash { position: absolute; inset: 0; pointer-events: none; z-index: 6; background: radial-gradient(ellipse at center, transparent 40%, color-mix(in srgb, var(--bz-danger) 36%, transparent) 100%); }
+
+/* ==================== 复习融合批（自 bz fork 移植 2026-11-05） ====================
+   批量移出勾选清单 / 今日已复习清单 / 按数量复习（篇数弹窗·结果卡·汇总页）/ 笔记预览。
+   弹窗壳（遮罩/圆角/焦点圈闭）由 core uiModal 单源承载，此处只补域内布局。 */
+
+/* ---- 批量移出（bz-review-batch-pop） ---- */
+.bz-review-batch { display: grid; gap: 10px; }
+.bz-review-batch-sum { font-size: 12px; opacity: .8; }
+.bz-review-batch-head {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--bz-border);
+}
+.bz-review-batch-list { max-height: 46vh; overflow-y: auto; display: grid; gap: 2px; }
+.bz-review-batch-row {
+  display: flex; align-items: center; gap: 8px; padding: 5px 2px;
+  font-size: 13px; cursor: pointer; border-radius: 4px;
+}
+@media (hover: hover) {
+  .bz-review-batch-row:hover { background: var(--bz-surface-hover); }
+}
+.bz-review-batch-row.is-missing { opacity: .55; text-decoration: line-through; }
+.bz-review-batch-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* ---- 今日已复习（bz-review-today-pop） ---- */
+.bz-review-today { display: grid; gap: 8px; }
+.bz-review-today-empty { font-size: 13px; opacity: .7; padding: 8px 0; }
+.bz-review-today-list { display: grid; gap: 2px; max-height: 52vh; overflow-y: auto; }
+.bz-review-today-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 7px 6px; border-radius: 4px; cursor: pointer; font-size: 13px;
+}
+@media (hover: hover) {
+  .bz-review-today-row:hover { background: var(--bz-surface-hover); }
+}
+.bz-review-today-row.is-missing { opacity: .55; }
+.bz-review-today-row.is-missing .bz-review-today-name { text-decoration: line-through; }
+.bz-review-today-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-review-today-meta { display: flex; align-items: center; gap: 10px; flex-shrink: 0; opacity: .85; }
+
+/* ---- 按数量复习：篇数弹窗（bz-review-count-pop） ---- */
+.bz-review-count { display: grid; gap: 12px; }
+.bz-review-count-info { margin: 0; font-size: 13px; opacity: .8; }
+.bz-review-count-empty { margin: 0; font-size: 13px; opacity: .7; }
+.bz-review-count-input { width: 100%; box-sizing: border-box; }
+
+/* ---- 按数量复习：单篇结果卡（bz-review-count-card-pop） ---- */
+.bz-review-count-card { display: grid; gap: 8px; text-align: center; padding-top: 2px; }
+.bz-review-count-card-name { font-size: 15px; font-weight: 600; }
+.bz-review-count-card-tag { font-size: 12px; opacity: .75; }
+.bz-review-count-card-score { font-size: 34px; font-weight: 700; line-height: 1.2; }
+.bz-review-count-card-detail { font-size: 13px; opacity: .8; }
+.bz-review-count-card-pill {
+  justify-self: center; padding: 5px 14px; border-radius: 999px;
+  font-size: 13px; font-weight: 500; background: var(--bz-surface-hover);
+}
+.bz-review-count-card-actions { display: grid; gap: 8px; margin-top: 8px; }
+
+/* ---- 按数量复习：汇总页（bz-review-count-summary-pop） ---- */
+.bz-review-count-summary { display: grid; gap: 12px; }
+.bz-review-count-summary-head { text-align: center; }
+.bz-review-count-summary-acc { font-size: 32px; font-weight: 700; line-height: 1.2; }
+.bz-review-count-summary-sub { font-size: 12px; opacity: .75; }
+.bz-review-count-summary-list { display: grid; gap: 2px; max-height: 44vh; overflow-y: auto; }
+.bz-review-count-summary-row {
+  display: flex; align-items: center; gap: 8px; padding: 8px 2px;
+  border-bottom: 1px solid var(--bz-border); font-size: 13px;
+}
+.bz-review-count-summary-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bz-review-count-summary-stat { flex-shrink: 0; opacity: .8; }
+.bz-review-count-summary-status { flex-shrink: 0; color: var(--bz-success); }
+.bz-review-count-summary-status.is-failed { color: var(--bz-danger); }
+.bz-review-count-summary-skip { flex-shrink: 0; opacity: .6; }
+.bz-review-count-summary-actions { display: grid; margin-top: 4px; }
+.bz-review-count-summary-actions .bz-btn { width: 100%; }
+
+/* ---- 笔记内嵌预览（bz-review-preview-pop） ---- */
+.bz-review-preview-md { max-height: 60vh; overflow-y: auto; font-size: 14px; }
+.bz-review-preview-plain { max-height: 60vh; overflow-y: auto; white-space: pre-wrap; font-size: 13px; opacity: .9; }
 /* ==================== 记忆分析特刊（analysis/ 全屏逐幕层） ====================
    视觉语言：夜账守火——深青底、细线、磷光青强调；数字 tabular-nums，无衬线。
    颜色只走 --ra-* 变量层（明暗两套），幕内不写死颜色；滚动条不自造（ADR-0122，
