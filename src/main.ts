@@ -46,7 +46,18 @@ import { openClipbook, markAllUnreadRead, openReadingPress, unloadClipbook, ensu
 import { maybeFetchNews, fetchNowNews, notifyManualFetchResult } from './clipbook/news-fetcher';
 // 统一保险库（encrypt 域，ADR-0085）：密码管理已并入 encrypt，旧 password-vault 域已删除
 // 日记本（diary 域，ADR-0115：原回忆墙升格正名，旧编辑域退役；媒体墙 + 写链路单一 UI）
-import { openDiary, openDiaryWrite, prewarmDiary, unloadDiary } from './diary';
+import {
+  openDiary,
+  openDiaryWrite,
+  openDiaryReview,
+  openDiaryPlan,
+  openDiaryActivityCapture,
+  openTodayDiary,
+  runTaskCheck,
+  ensureDiaryEditorMenu,
+  prewarmDiary,
+  unloadDiary,
+} from './diary';
 import { applyDirectories } from './diary/config';
 import { openFavoritesPanel, addFavoriteItem, unloadFavorites } from './favorites';
 // 脸谱（people 域，issue 435/ADR-0191：留痕导出的微信聊天 → AI 提炼脸谱；原文不落盘）
@@ -151,6 +162,12 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   // 日记本（diary 域，ADR-0115：原回忆墙升格正名；媒体墙即日记本唯一 UI）
   { id: 'bz-diary-open', name: '日记本', icon: DOMAIN_ICONS.diary, callback: () => openDiary(getApp()) },
   { id: 'bz-diary-write', name: '写日记', icon: DOMAIN_ICONS.diary, callback: () => openDiaryWrite(getApp()) },
+  // 日常时间记录五件（自 bz fork v2.0.0 移植，2026-11-04：落「一天一文件」小节，引擎 src/diary/section-write）
+  { id: 'bz-diary-open-today', name: '打开今日日记', icon: 'file-text', callback: () => void openTodayDiary() },
+  { id: 'bz-diary-plan', name: '日程规划', icon: 'calendar-plus', callback: () => void openDiaryPlan(getApp()) },
+  { id: 'bz-diary-review', name: '每日触动点记录', icon: 'notebook-pen', callback: () => openDiaryReview(getApp()) },
+  { id: 'bz-diary-activity-capture', name: '日常行为记录', icon: 'footprints', callback: () => openDiaryActivityCapture(getApp()) },
+  { id: 'bz-diary-task-check', name: '当天任务完成情况', icon: 'list-checks', callback: () => void runTaskCheck() },
   // 收藏本
   { id: 'bz-favorites-open', name: '收藏本', icon: DOMAIN_ICONS.favorites, callback: () => openFavoritesPanel(getApp()) },
   { id: 'bz-favorites-add', name: '加收藏', icon: 'bookmark', callback: () => addFavoriteItem(getApp()) },
@@ -582,6 +599,8 @@ export default class BzPlugin extends Plugin {
       // 日记本后台预热（②）：延迟一拍到空闲只读数据填缓存、不建 DOM（ADR-0003 兼容），
       // 首开日记本命中缓存秒开；四目录任一 md 变更经 domain-bus 事件自动失效。禁用插件时不预热（C13）。
       prewarmDiary(this.app, () => this.unloaded);
+      // 编辑器右键「打开今日日记」（自 bz fork 移植；registerEvent 保证卸载自动清理）
+      ensureDiaryEditorMenu(this);
       // 工具坞调度（ADR-0236）：就绪后延迟首跑、之后轮询兜到点触发；只在桌面端起。
       // 传卸载旗标进去 —— 插件禁用后到点的定时器必须短路，不能幽灵运行（同 C13）。
       startDockScheduler(this.app, () => this.unloaded);

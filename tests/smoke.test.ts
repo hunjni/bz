@@ -79,6 +79,8 @@ const EXPECTED_COMMAND_IDS = [
   // 密码本（password-vault 域，ADR-0109 拆回独立域恢复 bz-password-vault-open）
   // 日记本（diary 域，ADR-0115 由回忆墙升格）：日记数据的媒体优先视图 + 写日记入口
   'bz-diary-open', 'bz-diary-write',
+  // 日常时间记录五件（自 bz fork v2.0.0 移植，2026-11-04：落「一天一文件」小节）
+  'bz-diary-open-today', 'bz-diary-plan', 'bz-diary-review', 'bz-diary-activity-capture', 'bz-diary-task-check',
   'bz-favorites-open', 'bz-favorites-add',
   // 脸谱（people 域，issue 435/ADR-0191：微信聊天导入 + AI 生成脸谱）
   'bz-people-open', 'bz-people-import',

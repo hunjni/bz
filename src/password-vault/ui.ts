@@ -1870,7 +1870,10 @@ export class PasswordVaultUIManager {
     //   首设双输入态回车同样走主按钮的「请再次输入」分支，与原 focus input2 收敛为同一步）
   }
   private closeLock() {
-    this.root!.querySelectorAll<HTMLElement>('.bz-password-vault-lock').forEach((l) => {
+    // 拆场（root 已置空）后仍可能收到在途的解锁回调——此刻锁屏已随面板拆掉，无事可关。
+    // 不守卫的话 this.root! 在这里是空指针（并发全量测试下偶发未处理拒绝，卡门禁）。
+    if (!this.root) return;
+    this.root.querySelectorAll<HTMLElement>('.bz-password-vault-lock').forEach((l) => {
       motionLockIdle(l, false); // 动效层：候场辉光必收（长驻循环句柄池摘除）
       l.classList.remove('open');
     });

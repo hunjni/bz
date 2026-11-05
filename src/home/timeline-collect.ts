@@ -142,12 +142,36 @@ function fmValue(raw: string, key: string): string {
 
 /* ---------- 各域采集 ---------- */
 
-/** 日记本：写日记（文件名即时刻）+ 写信（frontmatter date） */
+/** 日记本：写日记（条目文件名即时刻）+ 写信（frontmatter date）；
+ *  另扫「一天一文件」日文件（bz 模型，2026-11-04 起写入目标）里的随笔/触动点块
+ *  （`**emoji HH:mm**` 加粗行 / `## emoji HH:mm` 时间分隔标题），按块内时刻出痕迹。 */
 async function collectDiary(ctx: Ctx): Promise<void> {
   const diaryDir = settingDir(['diaryDirectory'], '');
   const prefix = diaryDir + '/';
+  const dayFileRe = /^(\d{4}-\d{2}-\d{2})\.md$/;
+  const blockHeadRe = /^(?:\*\*[^*\n]+?\s+(\d{1,2}:\d{2})\*\*|##\s+[^\n]*?\s+(\d{1,2}:\d{2}))\s*$/;
   for (const f of ctx.mdFiles) {
     if (!f.path.startsWith(prefix) || f.path.slice(prefix.length).includes('/')) continue;
+    const day = dayFileRe.exec(f.path.slice(prefix.length));
+    if (day) {
+      // 日文件：逐行扫块首行，每块一条「写了日记」痕迹（时刻取块内 HH:mm）
+      let raw = '';
+      try {
+        raw = await ctx.app.vault.cachedRead(f);
+      } catch {
+        continue;
+      }
+      for (const line of raw.split('\n')) {
+        const m = blockHeadRe.exec(line.trim());
+        if (!m) continue;
+        const hm = m[1] || m[2];
+        const [hh, mm] = hm.split(':').map(Number);
+        const ts = new Date(+day[1].slice(0, 4), +day[1].slice(5, 7) - 1, +day[1].slice(8, 10), hh, mm).getTime();
+        if (ts < ctx.since) continue;
+        push(ctx, { domain: 'diary', ts, text: COPY.diary('日记', 0), kind: 'produce' });
+      }
+      continue;
+    }
     const meta = diaryMetaFromEntryPath(f.path);
     if (!meta) continue;
     const [y, m, d] = meta.date.split('-').map(Number);

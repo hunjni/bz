@@ -1,0 +1,326 @@
+/**
+ * 「按标题小节落盘」引擎（自 bz fork v2.0.0 的 daily-write.ts + daily-capture.ts 移植，
+ * 2026-11-04 用户定调：日记写入功能行为完全按 bz——内容落到「一天一文件」的准确小节位置）。
+ *
+ * 目标文件：`{DIARY_DIRECTORY}/{YYYY-MM-DD}.md`（bz 时期存量日文件天然续用）。
+ * 落点小节（标题文字匹配、层级无关——`# 随笔` 与存量 `## 随笔` 都命中，不迁移旧文件）：
+ *  - `# 随笔` 写日记；`# 当日触动点` 触动点记录；`# 日常行为记录` 行为捕获；
+ *    `# 日程规划`（含三段）在 ./daily.ts。
+ *
+ * 块形态（bz 用户裁定，一字不改）：
+ *  - 写日记：`**✍️🌙 20:30**` 加粗行 + 空行 + 正文——**不是标题**，任何条目解析正则
+ *    （书页 / 首页时间线痕迹源 / 回顾计数）都命中不到：小节块只在文件里，不进书；
+ *  - 触动点记录：`## 🪞 21:40` h2 时间分隔标题 + 空行 + 内层模板（小节名占 `#`，时间行占 `##`）；
+ *  - 行为记录：单行 `- HH:mm-活动`（QuickAdd format 逐字形态）。
+ *
+ * 写盘走 core/storage 同路径串行队列（键 = 日文件路径），与条目链路（条目文件路径）、
+ * 日程规划建档（同键）互斥不踩踏。通知不在本层发：调用方（写作内页 / 快录弹窗）按
+ * 自己的 UI 口径提示（书内 toast / notice），`writeNoticeText` 提供落点三分支文案。
+ */
+import { enqueueFileTask } from '../core/storage';
+import { DIARY_DIRECTORY, getTagEmoji } from './config';
+
+/** 写日记落点小节（骨架自带；缺失不建——追加文末并说明，存量文件一字不改） */
+export const ESSAY_HEADING = '# 随笔';
+
+/** 每日触动点记录落点小节（不在骨架里；缺失则写时文末新建，已有按时间顺序追加） */
+export const REVIEW_HEADING = '# 当日触动点';
+
+/** 日常行为记录小节标记（QuickAdd 宏 insertAfter.after 同名，层级上提一级） */
+export const ACTIVITY_HEADING = '# 日常行为记录';
+
+/** 触动点块的时间分隔标题层级：h2（小节名占 h1，故差一级） */
+const REVIEW_TIME_PREFIX = '## ';
+/** 写日记块的标题形态：加粗行（非标题，任何标题正则都不命中） */
+const ESSAY_TIME_WRAP = (emojis: string, time: string): string => `**${emojis} ${time}**`;
+
+// ===== 纯函数层（node 可测，零 vault/DOM） =====
+
+/** 标题的层级（`#` 计数；`# 日常行为记录` → 1，`## 代办事项` → 2） */
+function headingLevel(heading: string): number {
+  const m = heading.match(/^#+/);
+  return m ? m[0].length : 1;
+}
+
+/**
+ * 找小节标记行（精确层级优先，其次兼容旧文件的多一级形态）：
+ * 骨架小节历史上曾是 `##` 级，插行侧按「新层级优先、旧层级兜底」两轮查找。
+ */
+function findMarkerLine(lines: string[], heading: string): number {
+  const exact = lines.findIndex((l) => l.trim() === heading);
+  if (exact !== -1) return exact;
+  const legacy = '#' + heading;
+  return lines.findIndex((l) => l.trim() === legacy);
+}
+
+/** 小节定位结果：标记行号、命中行实际层级、小节结束行（首个同/更高级标题，无线取文末）、插入锚点 */
+interface SectionSpot {
+  markerIdx: number;
+  level: number;
+  sectionEnd: number;
+  insertAt: number;
+}
+
+/**
+ * 定位小节（两个插入入口共用；未命中返回 null）：
+ *  - 小节结束按**命中行的实际层级**判定（旧层级文件的切分口径不变）；
+ *  - 插入锚点 = 小节内最后一个非空行之后（小节尾部空行结构与后继小节不动）。
+ */
+function locateSection(lines: string[], heading: string): SectionSpot | null {
+  const markerIdx = findMarkerLine(lines, heading);
+  if (markerIdx === -1) return null;
+  const level = headingLevel(lines[markerIdx]);
+  let sectionEnd = lines.length;
+  for (let j = markerIdx + 1; j < lines.length; j++) {
+    const m = lines[j].match(/^(#+)\s/);
+    if (m && m[1].length <= level) {
+      sectionEnd = j;
+      break;
+    }
+  }
+  let insertAt = markerIdx + 1;
+  for (let k = markerIdx + 1; k < sectionEnd; k++) {
+    if (lines[k].trim() !== '') insertAt = k + 1;
+  }
+  return { markerIdx, level, sectionEnd, insertAt };
+}
+
+/** 收掉数组尾部空行（追加/建节前的公共步骤） */
+function trimTrailingBlanks(lines: string[]): string[] {
+  const out = [...lines];
+  while (out.length > 0 && out[out.length - 1].trim() === '') out.pop();
+  return out;
+}
+
+/**
+ * 把一行插入指定小节末尾（单行捕获语义，行为记录用）：
+ * 命中 → 插到节内最后一个非空行后；未命中 → 追加文末（不建节）；空文件 → 「标记 + 行」起头。
+ */
+export function insertIntoSection(
+  content: string,
+  heading: string,
+  line: string
+): { content: string; placed: 'section' | 'append-end' } {
+  if (!content.trim()) {
+    return { content: `${heading}\n${line}\n`, placed: 'section' };
+  }
+
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const spot = locateSection(lines, heading);
+
+  if (!spot) {
+    const trimmed = trimTrailingBlanks(lines);
+    trimmed.push(line);
+    return { content: trimmed.join('\n') + '\n', placed: 'append-end' };
+  }
+
+  lines.splice(spot.insertAt, 0, line);
+  return { content: lines.join('\n'), placed: 'section' };
+}
+
+/** 块插入落点：'section' 命中已有小节；'created' 文末现场新建小节；'append-end' 未命中且不许建节 */
+export type SectionBlockPlaced = 'section' | 'created' | 'append-end';
+
+/**
+ * 把多行块插入指定小节末尾（写日记 / 触动点记录落盘用）：
+ *  - 块前恒加空行与上一段分隔；块后仅当小节紧贴后继标题时才补空行（不叠双空行）；
+ *  - 未命中：createIfNotFound 真 → 文末新建「空行 + 小节标题 + 空行 + 块」（触动点用）；
+ *    假 → 整块追加文末（写日记用：存量文件不动）；
+ *  - 空文件：直接「小节标题 + 空行 + 块」起头（不铺模板骨架）。
+ */
+export function insertBlockIntoSection(
+  content: string,
+  heading: string,
+  block: string,
+  opts: { createIfNotFound?: boolean } = {}
+): { content: string; placed: SectionBlockPlaced } {
+  const body = (block || '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  if (!content.trim()) {
+    return { content: `${heading}\n\n${body}\n`, placed: 'section' };
+  }
+
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const spot = locateSection(lines, heading);
+
+  if (spot) {
+    const inserted = ['', ...body.split('\n')];
+    if (spot.sectionEnd < lines.length && lines[spot.sectionEnd - 1].trim() !== '') inserted.push('');
+    lines.splice(spot.insertAt, 0, ...inserted);
+    return { content: lines.join('\n'), placed: 'section' };
+  }
+
+  const trimmed = trimTrailingBlanks(lines);
+  if (opts.createIfNotFound) {
+    trimmed.push('', heading, '', ...body.split('\n'));
+    return { content: trimmed.join('\n') + '\n', placed: 'created' };
+  }
+  trimmed.push('', ...body.split('\n'));
+  return { content: trimmed.join('\n') + '\n', placed: 'append-end' };
+}
+
+/**
+ * 小节行集合变换：小节内全部行交给 fn（null = 无需改动），小节外永远原样保留；
+ * 小节不存在原样返回。与插入版共用 locateSection，兼容口径单源。
+ */
+export function editSectionLines(
+  content: string,
+  heading: string,
+  fn: (sectionLines: string[]) => string[] | null
+): { content: string; changed: boolean } {
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const spot = locateSection(lines, heading);
+  if (!spot) return { content, changed: false };
+  const sectionLines = lines.slice(spot.markerIdx + 1, spot.sectionEnd);
+  const next = fn(sectionLines);
+  if (!next) return { content, changed: false };
+  const rebuilt = [
+    ...lines.slice(0, spot.markerIdx + 1),
+    ...next,
+    ...lines.slice(spot.sectionEnd),
+  ];
+  return { content: rebuilt.join('\n'), changed: true };
+}
+
+// ===== 块构建（纯函数） =====
+
+/** 小节标题的文字部分（通知文案用；`# 当日触动点` → `当日触动点`） */
+export function sectionTitle(section: string): string {
+  return section.replace(/^#{1,6}[ \t]*/, '');
+}
+
+/** 该小节写入是否允许现场建节：只有触动点允许（不在骨架里；随笔缺失 = 存量文件 → 追加文末） */
+export function sectionCreatesIfMissing(section: string): boolean {
+  return section === REVIEW_HEADING;
+}
+
+/** 块首行：写日记 = 加粗行（多类型 emoji 连写）；触动点 = h2 时间分隔标题 */
+export function buildEntryTitle(section: string, tags: string[], time: string): string {
+  const emojis = tags.map((tag) => getTagEmoji(tag)).join('');
+  return section === REVIEW_HEADING ? `${REVIEW_TIME_PREFIX}${emojis} ${time}` : ESSAY_TIME_WRAP(emojis, time);
+}
+
+/** 块正文：标题 + 空行 + 正文；正文为空（含纯空白）时只留标题行（bz 语义：正文可留空） */
+export function buildEntryBlock(section: string, tags: string[], time: string, content: string): string {
+  const title = buildEntryTitle(section, tags, time);
+  const body = (content || '').trim();
+  return body ? `${title}\n\n${body}` : title;
+}
+
+/** 通知文案（纯函数）：落点三分支各自说清楚（调用方决定用什么 UI 呈现） */
+export function writeNoticeText(res: DiaryCaptureResult, dateStr: string, section: string): string {
+  const name = sectionTitle(section);
+  if (res.placed === 'created') return `已保存日记（已在 ${dateStr} 日记末尾新建「${name}」小节）`;
+  if (res.placed === 'append-end') return `已保存日记（${dateStr} 日记里没有「${name}」小节，已追加到文末）`;
+  return res.created ? `已保存日记（${dateStr} 日记不存在，已新建）` : '已保存日记';
+}
+
+/** 捕获行单行语义：输入换行折叠为空格（QuickAdd 单值输入天然单行） */
+export function sanitizeCaptureText(text: string): string {
+  return (text || '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
+}
+
+/** 日常行为记录行：`- HH:mm-活动`（QuickAdd format `- {{DATE:HH:mm}}-{{VALUE}}` 逐字形态） */
+export function buildActivityLine(text: string, time: string): string {
+  return `- ${time}-${sanitizeCaptureText(text)}`;
+}
+
+// ===== 薄壳 IO（本文件内唯一触碰 vault 的一层） =====
+
+/** 小节写入结果（UI 层据此提示）：placed 见 SectionBlockPlaced */
+export interface DiaryCaptureResult {
+  path: string;
+  created: boolean;
+  placed: SectionBlockPlaced;
+}
+
+/** 目标目录缺失逐段创建（写日记 / 建档共用；失败交写入阶段兜底报错） */
+export async function ensureDiaryFolder(app: any): Promise<void> {
+  let cur = '';
+  for (const p of DIARY_DIRECTORY.split('/')) {
+    cur = cur ? `${cur}/${p}` : p;
+    if (app?.vault?.getAbstractFileByPath?.(cur)) continue;
+    try {
+      await app.vault.createFolder(cur);
+    } catch {
+      /* 并发创建/无权限：由写入阶段兜底报错 */
+    }
+  }
+}
+
+/**
+ * 日记小节写入薄壳（单行 / 多行块共用）：确保目录 → 同路径串行队列内
+ * 「读原文 → 纯函数变换 → modify/create」。transform 收到磁盘原文（文件缺失时为空串，
+ * 除非给了 seedWhenMissing——建档初稿，./daily.ts 模板链用）。队列键 = 日文件路径。
+ */
+export async function writeDiarySection(
+  app: any,
+  dateStr: string,
+  transform: (existing: string) => { content: string; placed: SectionBlockPlaced },
+  opts: { seedWhenMissing?: string } = {}
+): Promise<DiaryCaptureResult> {
+  await ensureDiaryFolder(app);
+  const path = `${DIARY_DIRECTORY}/${dateStr}.md`;
+  return enqueueFileTask(path, async () => {
+    const f = app.vault.getAbstractFileByPath(path) ?? null;
+    let existing: string | null = null;
+    if (f) {
+      try {
+        existing = await app.vault.read(f);
+      } catch {
+        existing = null;
+      }
+    }
+    const created = existing === null;
+    const next = transform(existing ?? opts.seedWhenMissing ?? '');
+    if (f) await app.vault.modify(f, next.content);
+    else await app.vault.create(path, next.content);
+    return { path, created, placed: next.placed };
+  });
+}
+
+/** 捕获一行到日记小节末尾（行为记录用；未命中追加文末，不建节） */
+export async function captureToDiarySection(
+  app: any,
+  dateStr: string,
+  heading: string,
+  line: string
+): Promise<DiaryCaptureResult> {
+  return writeDiarySection(app, dateStr, (existing) => insertIntoSection(existing, heading, line));
+}
+
+/** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节） */
+export async function writeBlockToDiarySection(
+  app: any,
+  dateStr: string,
+  heading: string,
+  block: string,
+  opts: { createIfNotFound?: boolean } = {}
+): Promise<DiaryCaptureResult> {
+  return writeDiarySection(app, dateStr, (existing) =>
+    insertBlockIntoSection(existing, heading, block, opts)
+  );
+}
+
+/** 落盘结果（带小节名）：path 供「保存后打开日记文件」使用 */
+export interface DiaryEntryWriteResult extends DiaryCaptureResult {
+  section: string;
+}
+
+/**
+ * 写入一条日记内容到指定小节（写日记 / 触动点记录共用，无通知——调用方按自己的 UI 提示）。
+ * 落点是否建节由 sectionCreatesIfMissing(section) 决定。
+ */
+export async function writeDiaryEntry(
+  app: any,
+  dateStr: string,
+  section: string,
+  tags: string[],
+  time: string,
+  content: string
+): Promise<DiaryEntryWriteResult> {
+  const block = buildEntryBlock(section, tags, time, content);
+  const res = await writeBlockToDiarySection(app, dateStr, section, block, {
+    createIfNotFound: sectionCreatesIfMissing(section),
+  });
+  return { ...res, section };
+}

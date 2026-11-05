@@ -1343,6 +1343,53 @@
   .bz-diary-add-popup .bz-btn--primary:hover { background: linear-gradient(180deg, #c04433, #9c3122); }
 }
 
+/* ==================== 日常行为记录快录（bz-diary-capture-popup，2026-11-04 自 bz fork 移植） ====================
+   同一张纸的皮：与写链路弹窗共用纸/墨/铜材料色（弹窗在 body 上，场景根变量取不到，自带一份）。 */
+.bz-overlay-popup.bz-diary-capture-popup {
+  background: linear-gradient(178deg, #f6efdd, #ece2c8);
+  color: #43392b;
+  border: 1px solid rgba(120, 92, 56, .42);
+  border-radius: 3px;
+  box-shadow: 0 18px 44px rgba(20, 12, 5, .55), inset 0 1px 0 rgba(255, 252, 240, .55);
+}
+.bz-diary-capture-popup .bz-dialog-head {
+  border-bottom: 1px solid rgba(201, 162, 83, .45);
+  padding-bottom: 9px;
+}
+.bz-diary-capture-popup .bz-dialog-title {
+  color: #43392b;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: .06em;
+}
+.bz-diary-capture-popup .bz-dialog-body { color: #43392b; }
+/* 单行输入 + 底部按钮对：竖排一列，间距一张纸的呼吸 */
+.bz-diary-capture-popup .bz-diary-capture {
+  display: grid;
+  gap: 12px;
+  padding-top: 2px;
+}
+.bz-diary-capture-popup input {
+  background: rgba(255, 253, 245, .72);
+  border: 1px solid rgba(120, 92, 56, .34);
+  border-radius: 2px;
+  color: #43392b;
+}
+.bz-diary-capture-popup input::placeholder { color: #9a8d74; }
+.bz-diary-capture-popup .bz-btn:not(.bz-btn--primary):not(.bz-btn--danger) {
+  background: linear-gradient(180deg, #fbf6e8, #efe6cf);
+  border: 1px solid rgba(120, 92, 56, .4);
+  color: #43392b;
+}
+.bz-diary-capture-popup .bz-btn--primary {
+  background: linear-gradient(180deg, #b23a2a, #8d2b1d);
+  border: 1px solid rgba(90, 25, 15, .55);
+  color: #fdf3e2;
+}
+@media (hover: hover) {
+  .bz-diary-capture-popup .bz-btn--primary:hover { background: linear-gradient(180deg, #c04433, #9c3122); }
+}
+
 /* ---- 撕页确认：桌角撕下来的一角纸 ----
    注意：删除是慎重决策（设计手册 §9/§10），主按钮**不得高亮**——
    core 用 `#__shared_confirm_popup__.bz-flow-dialog.bz-flow-dialog--danger #__shared_confirm_ok__`

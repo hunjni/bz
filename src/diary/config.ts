@@ -86,6 +86,8 @@ export function resetTagsConfig() {
 // ===== 默认标签配置 =====
 const DEFAULT_TAGS_CONFIG: Record<string, TagConfig> = {
   日记: { emoji: '📖' },
+  // 每日触动点记录条目标签（daily.ts openDiaryReview 预选；自 bz fork 移植，2026-11-04）
+  触动点: { emoji: '🪞' },
   加密: { emoji: '🔐' },
   念念碎: { emoji: '😶' },
   对谈: { emoji: '🤝' },

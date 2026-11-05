@@ -7,17 +7,19 @@
  *     未配置 AI / 调用失败 / 返回空内容（思考型模型 reasoning 吃光 max_tokens 的既有坑，
  *     对策：createAI 默认 8192 tokens 头寸 + 空内容即降级）→ 纯数字模板总结，不写盘，
  *     由调用方（ui 层）弹通知给「写入日记/复制」动作。
- *  2. writeRecapEntry——把总结作为一条带「今日回顾」标记的日记条目写进当天日记。
- *     全程走 diary 写层 API（listDateEntries/addEntry/removeDiaryEntries，函数级动态 import，
- *     不改 src/diary 任何文件——ADR-0115 正名后写层即回忆墙域的守卫写盘）；替换语义 = 先插新条目再删旧条目
- *     （失败顺序的安全性：插入失败旧内容原样保留；删除失败最多暂时叠条，下次生成自愈，
- *      任意一步失败文件都是条目文件合法形态，不会写坏用户日记）。
+ *  2. writeRecapEntry——把总结作为一段带「今日回顾」标记的条目式块写进**当天日记文件**
+ *     （2026-11-04 用户裁定：今日回顾写到当天的日记文件里，落点文末）。块首行 = bz 条目模型
+ *     同款 `# 📖 HH:mm` 标题；替换语义 = 同队列内先删旧「今日回顾」块再文末追加新块
+ *     （读-改-写一次完成，无踩踏窗口；失败 = 文件保持原样，下次生成自愈）。
+ *     全程走 diary 域 section-write 写壳（函数级动态 import，不改 diary 任何文件——
+ *     依赖方向 ADR-0002：recap ← diary 延迟解析）。
  *
  * 条目标识：正文首行标记「【今日回顾】」做稳定标识（ADR-0130 起正文不参与格式解析，
  * 一级标题行也安全，但标记仍是跨域识别的最稳依据）；写入标签用常规 ['日记']。
  */
 import type { App, TFile } from 'obsidian';
 import { createAI, getAIProvider } from '../core/ai';
+import { getApp } from '../core/app';
 import { diaryDateFromEntryPath, parseDiaryEntryFile } from '../core/diary-format';
 import type { DiaryEntry } from '../diary/types';
 import { fmtHM, localDayStr, settingDir } from './aggregate';
@@ -181,8 +183,8 @@ export async function generateRecapContent(data: RecapData): Promise<RecapGenera
 export type RecapWriteOutcome = 'written' | 'replaced';
 
 /**
- * 查找今天「今日回顾」条目文件路径（ADR-0130 一目一文件；命中返回完整路径，无则 null）。
- * 只读扫描：日期文件名前缀圈定当日条目 → 逐篇读正文首行标记。
+ * 查找今天「今日回顾」所在文件路径（条目文件 ADR-0130 旧路径 + 当天日文件，命中返回完整路径）。
+ * 只读扫描：条目文件按文件名前缀圈定当日 → 逐篇读正文首行标记；日文件直接读正文查标记。
  */
 export async function findRecapEntryPath(app: App, now: number = Date.now()): Promise<string | null> {
   try {
@@ -198,37 +200,81 @@ export async function findRecapEntryPath(app: App, now: number = Date.now()): Pr
       const parsed = parseDiaryEntryFile(await app.vault.read(f));
       if (isRecapMarkedText(parsed.body)) return p;
     }
+    // 当天日文件（bz 模型，2026-11-04 起今日回顾的落点）：标记在回顾块内而非文件首行，
+    // 判定用包含（标记串足够特异）
+    const dayPath = `${dir}/${dateStr}.md`;
+    const dayFile = app.vault.getAbstractFileByPath(dayPath) as TFile | null;
+    if (dayFile && (await app.vault.read(dayFile)).includes(RECAP_MARKER)) return dayPath;
     return null;
   } catch {
     return null;
   }
 }
 
+/** 日文件里条目式块的首行形态（bz 条目模型标题：`# emoji HH:mm`，层级一级） */
+const DAY_ENTRY_HEAD_RE = /^#\s+\S+\s+\d{1,2}:\d{2}\s*$/;
+
 /**
- * 把总结写进当天日记（一条「今日回顾」条目；同日已有 → 替换不叠条）。
- * 安全顺序：先插新条目（失败=旧内容原样保留）→ 再删旧条目（失败=暂时叠条，下次生成自愈）。
+ * 纯函数（node 可测）：把日文件里已有的「今日回顾」块删掉，再在文末追加新块。
+ * 块 = 首行命中 DAY_ENTRY_HEAD_RE 的标题行到下一个一级条目标题/文末；判定旧块的依据
+ * = 块正文（去标记行后仍以标记开头，正文首行即标记）含「今日回顾」标记。空文件 →
+ * 直接以新块起头（不铺骨架——建档铺骨架是日程规划/打开今日日记的职责）。
+ */
+export function replaceRecapBlock(
+  existing: string,
+  block: string
+): { content: string; placed: 'section' | 'created' | 'append-end' } {
+  const lines = existing.replace(/\r\n?/g, '\n').split('\n');
+  const out: string[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (DAY_ENTRY_HEAD_RE.test(lines[i])) {
+      let j = i + 1;
+      while (j < lines.length && !DAY_ENTRY_HEAD_RE.test(lines[j])) j++;
+      const body = lines.slice(i + 1, j).join('\n');
+      if (isRecapMarkedText(body.trimStart())) {
+        i = j; // 旧「今日回顾」块整块跳过 = 删除
+        continue;
+      }
+    }
+    out.push(lines[i]);
+    i++;
+  }
+  while (out.length && out[out.length - 1].trim() === '') out.pop();
+  const body = block.replace(/\s+$/, '');
+  out.push(...(out.length ? ['', ...body.split('\n')] : body.split('\n')));
+  return { content: out.join('\n') + '\n', placed: 'section' };
+}
+
+/**
+ * 把总结写进当天日记文件（文末追加 `# 📖 HH:mm` 条目式块；同日已有 → 替换不叠块）。
+ * 队列内一次「读-改-写」：删旧块与追加新块同任务完成，无中间态。
  *
- * @returns 'replaced' = 替换了已有条目；'written' = 新写入
+ * @returns 'replaced' = 替换了已有块；'written' = 新写入
  */
 export async function writeRecapEntry(content: string, now: number = Date.now()): Promise<RecapWriteOutcome> {
   const dateStr = localDayStr(now);
+  const timeStr = fmtHM(now);
 
   // 函数级动态 import（依赖方向 ADR-0002：recap ← diary 延迟解析；不改 diary 任何文件）
-  const store = await import('../diary/store');
+  const { writeDiarySection } = await import('../diary/section-write');
+  const { getTagEmoji } = await import('../diary/config');
 
-  const timeStr = fmtHM(now);
-  // 探旧（守卫拒读 → 视为无旧条目；后续 addEntry 会在同一守卫上先失败）
-  const hadOld = (await store.listDateEntries(dateStr).catch(() => [] as DiaryEntry[])).some(isRecapEntry);
+  const block = `# ${getTagEmoji('日记')} ${timeStr}\n\n${content.trim()}`;
+  const app = getApp();
+  const hadOld = (await findRecapEntryPath(app as App, now)) !== null;
+  await writeDiarySection(app, dateStr, (existing) => replaceRecapBlock(existing, block));
 
-  // 先插新（diary addEntry：队列内取空闲条目文件名后建文件）
-  await store.addEntry(dateStr, timeStr, ['日记'], content);
-
-  // 再删旧（失败不致命：文件合法，最多暂时叠条；下次生成会再清）。
-  // 旧条目按「今日回顾」标记定位，排除刚插入的新条目（同刻同文）；删除在写层队列内按谓词定位。
+  // 格式切换迁移（2026-11-04）：BZG 旧版曾把回顾写成条目文件——顺手清掉，保住「一天只有一篇回顾」。
+  // 只删带标记的条目文件，普通条目绝不碰；清理失败不致命（下次生成重试）。
   try {
-    await store.removeDiaryEntries(dateStr, (e) => isRecapEntry(e) && !(e.time === timeStr && e.content === content.trim()));
+    const store = await import('../diary/store');
+    const olds = await store.listDateEntries(dateStr).catch(() => [] as DiaryEntry[]);
+    if (olds.some(isRecapEntry)) {
+      await store.removeDiaryEntries(dateStr, isRecapEntry);
+    }
   } catch (e) {
-    console.warn('[recap] 清理旧「今日回顾」条目失败（下次生成会重试清理）:', e);
+    console.warn('[recap] 清理旧版回顾条目文件失败（下次生成会重试）:', e);
   }
   return hadOld ? 'replaced' : 'written';
 }

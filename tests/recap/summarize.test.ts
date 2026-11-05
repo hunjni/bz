@@ -3,9 +3,9 @@
  * 今日回顾 R3 数据层测试：一键生成总结写进日记（ADR-0130 条目文件口径）。
  *  - 纯函数：数字段/数字行/降级模板/AI 提示词/净化（trim）/条目正文组装/标记识别
  *  - generateRecapContent：AI 成功、AI 失败降级模板不写盘、AI 空内容降级、未配置降级、五域全失败
- *  - writeRecapEntry / hasRecapEntry / findRecapEntryPath（真实 diary store 集成）：
- *    新写入（新条目文件）、同日替换不叠条、同分钟替换、叠条遗留清理、
- *    旧格式残留不阻断写入、写盘失败旧内容保留
+ *  - writeRecapEntry / hasRecapEntry / findRecapEntryPath（真实 diary 集成，2026-11-04 起日文件块粒度）：
+ *    新写入（当天日文件文末 `# 📖 HH:mm` 块）、日文件内替换不叠块、
+ *    BZG 旧版条目文件回顾的迁移清理、叠条遗留清理、写盘失败旧内容保留
  * AI 调用一律 mock（core/ai），不真发请求。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -56,8 +56,9 @@ function dayKey(): string {
   const p2 = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
 }
-function recapPath(): string {
-  return diaryEntryPath('我的/日记', dayKey(), '12:00');
+/** 当天日文件路径（bz 模型 YYYY-MM-DD.md，2026-11-04 起今日回顾的落点） */
+function dayPath(): string {
+  return `我的/日记/${dayKey()}.md`;
 }
 
 const EMPTY_FAILED: never[] = [];
@@ -236,13 +237,12 @@ describe('generateRecapContent', () => {
     expect((stub.chat as ReturnType<typeof vi.fn>).mock.calls).toHaveLength(0);
   });
 });
+/* ---------- writeRecapEntry / hasRecapEntry / findRecapEntryPath（日文件块粒度，2026-11-04 起） ---------- */
 
-/* ---------- writeRecapEntry / hasRecapEntry / findRecapEntryPath（真实 diary store 集成） ---------- */
-
-describe('writeRecapEntry（diary 写入 API 集成，条目文件粒度）', () => {
+describe('writeRecapEntry（当天日文件块粒度）', () => {
   let vault: MockVault;
 
-  /** 当天全部条目文件路径（题目日期圈定） */
+  /** 当天全部条目文件路径（题目日期圈定；BZG 旧版回顾的遗留位） */
   function dayFiles(): string[] {
     return [...vault.files.keys()].filter((p) => p.startsWith('我的/日记/') && diaryDateFromEntryPath(p) === dayKey());
   }
@@ -258,72 +258,63 @@ describe('writeRecapEntry（diary 写入 API 集成，条目文件粒度）', ()
     vault = new MockVault();
     setDiaryApp({ vault } as never);
     // 日记目录缺省留空（ADR-0274）：本组断言落在「已配置日记本」口径，显式指到夹具目录，
-    // 否则写链路拿到空串、hasRecapEntry 找不到刚写下的条目
+    // 否则写链路拿到空串、hasRecapEntry 找不到刚写下的块
     setSettingsProvider(() => ({ ...DEFAULT_SETTINGS, diaryDirectory: '我的/日记' }));
   });
 
-  it('当天无日记文件：新写入一条回顾条目文件（frontmatter + 标记 + 正文 + 关键数字行），返回 written', async () => {
+  it('当天无日文件：文末新建回顾块（# 📖 HH:mm + 标记 + 正文 + 数字行），返回 written', async () => {
     const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
     expect(r).toBe('written');
-    const content = vault.files.get(recapPath())!;
-    expect(content).toContain(`date: ${dayKey()} 12:00`);
+    const content = vault.files.get(dayPath())!;
+    expect(content).toContain('# 📖 12:00');
     expect(content).toContain(RECAP_MARKER);
     expect(content).toContain('今天你过得很踏实。');
     expect(content.trimEnd().endsWith('今日数字：日记 2 条 · 影视 1 部 · 读完 1 本 · 完成 1 个备忘录 · 番茄 1 个 25 分钟')).toBe(true);
-    expect(recapFiles()).toHaveLength(1);
     expect(await hasRecapEntry({ vault } as never, NOW_MS)).toBe(true);
-    expect(await findRecapEntryPath({ vault } as never, NOW_MS)).toBe(recapPath());
+    expect(await findRecapEntryPath({ vault } as never, NOW_MS)).toBe(dayPath());
   });
 
-  it('已有普通条目 + 1 条旧回顾：替换不叠条，普通条目原样保留，返回 replaced', async () => {
+  it('日文件已有旧回顾块：替换不叠块，其余内容一字不动，返回 replaced', async () => {
+    vault.files.set(dayPath(), '# 随笔\n\n**✍️ 09:00**\n\n早上写的\n\n# 📖 21:30\n\n【今日回顾】\n昨天生成的旧总结\n');
+    const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
+    expect(r).toBe('replaced');
+    const content = vault.files.get(dayPath())!;
+    expect(content).not.toContain('旧总结');
+    expect(content).not.toContain('21:30');
+    expect(content).toContain('**✍️ 09:00**'); // 普通随笔块无损
+    expect(content).toContain('早上写的');
+    expect(content).toContain('# 📖 12:00');
+    expect((content.match(/# 📖 /g) || []).length).toBe(1);
+  });
+
+  it('BZG 旧版把回顾写成条目文件（格式切换遗留）：写入日文件同时清掉旧回顾条目，普通条目无损', async () => {
     vault.files.set(diaryEntryPath('我的/日记', dayKey(), '09:00'), serializeDiaryEntryFile({ date: dayKey(), time: '09:00' }, ['日记'], '早读了一会儿'));
     vault.files.set(diaryEntryPath('我的/日记', dayKey(), '21:30'), serializeDiaryEntryFile({ date: dayKey(), time: '21:30' }, ['日记'], `${RECAP_MARKER}\n昨天生成的旧总结`));
     const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
     expect(r).toBe('replaced');
-    expect(recapFiles()).toHaveLength(1); // 旧回顾文件已删，只留新写入
+    expect(recapFiles()).toHaveLength(0); // 旧回顾条目文件已删
     expect(vault.files.get(diaryEntryPath('我的/日记', dayKey(), '09:00'))).toContain('早读了一会儿'); // 普通条目无损
-    expect(vault.files.get(recapPath())).toContain('今天你过得很踏实。'); // 新内容
-    expect(vault.files.has(diaryEntryPath('我的/日记', dayKey(), '21:30'))).toBe(false); // 旧条目文件被删
+    expect(vault.files.get(dayPath())).toContain('今天你过得很踏实。');
   });
 
-  it('同分钟重生成（新条目与旧条目同时刻）：仍只留一篇（新条目让位 -2，旧文件删除）', async () => {
-    vault.files.set(recapPath(), serializeDiaryEntryFile({ date: dayKey(), time: '12:00' }, ['日记'], `${RECAP_MARKER}\n昨天生成的旧总结`));
-    const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
-    expect(r).toBe('replaced');
-    expect(recapFiles()).toHaveLength(1);
-    const files = recapFiles();
-    expect(files[0]).toBe(diaryEntryPath('我的/日记', dayKey(), '12:00', 2)); // 撞名让位：新条目落 -2，旧 12-00 已删
-    expect(vault.files.get(files[0])).toContain('今天你过得很踏实。');
-    expect(vault.files.get(files[0])).not.toContain('昨天生成的旧总结');
-    expect(vault.files.has(recapPath())).toBe(false);
-  });
-
-  it('历史叠条遗留（2 篇旧回顾文件）：一次生成全部清掉只留新的一篇', async () => {
+  it('历史叠条遗留（2 篇旧回顾条目文件）：一次生成全部清掉，日文件只留新块', async () => {
     vault.files.set(diaryEntryPath('我的/日记', dayKey(), '08:30'), serializeDiaryEntryFile({ date: dayKey(), time: '08:30' }, ['日记'], `${RECAP_MARKER}\n旧总结一`));
     vault.files.set(diaryEntryPath('我的/日记', dayKey(), '21:30'), serializeDiaryEntryFile({ date: dayKey(), time: '21:30' }, ['日记'], `${RECAP_MARKER}\n旧总结二`));
     const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
     expect(r).toBe('replaced');
-    expect(recapFiles()).toHaveLength(1);
+    expect(recapFiles()).toHaveLength(0);
+    expect(vault.files.get(dayPath())).toContain('今天你过得很踏实。');
   });
 
-  it('旧格式日期文件残留不阻断写入（无未解析行守卫概念，残留交由体检/迁移处理）', async () => {
-    vault.files.set(`我的/日记/${dayKey()}.md`, '# 📖 08:00\n旧格式残留正文\n');
-    const before = vault.files.get(`我的/日记/${dayKey()}.md`);
-    const r = await writeRecapEntry(NEW_CONTENT, NOW_MS);
-    expect(r).toBe('written');
-    expect(vault.files.get(`我的/日记/${dayKey()}.md`)).toBe(before); // 残留文件原样不动
-    expect(recapFiles()).toHaveLength(1);
-  });
-
-  it('写盘失败（addEntry 建文件抛错）：错误上抛，旧回顾条目原样保留（不丢用户内容）', async () => {
-    vault.files.set(diaryEntryPath('我的/日记', dayKey(), '21:30'), serializeDiaryEntryFile({ date: dayKey(), time: '21:30' }, ['日记'], `${RECAP_MARKER}\n昨天生成的旧总结`));
-    const before = vault.files.get(diaryEntryPath('我的/日记', dayKey(), '21:30'));
-    vi.spyOn(vault, 'create').mockRejectedValue(new Error('磁盘已满'));
+  it('写盘失败（vault.modify 抛错）：错误上抛，日文件原样保留（不丢用户内容）', async () => {
+    vault.files.set(dayPath(), '# 随笔\n\n已有内容\n');
+    const before = vault.files.get(dayPath());
+    vi.spyOn(vault, 'modify').mockRejectedValue(new Error('磁盘已满'));
     await expect(writeRecapEntry(NEW_CONTENT, NOW_MS)).rejects.toThrow('磁盘已满');
-    expect(vault.files.get(diaryEntryPath('我的/日记', dayKey(), '21:30'))).toBe(before); // 旧内容原样
+    expect(vault.files.get(dayPath())).toBe(before); // 旧内容原样
   });
 
-  it('当天无文件时 hasRecapEntry=false；探测异常不炸（返回 false）', async () => {
+  it('当天无文件时 hasRecapEntry=false；探测异常不炸（返回 false / null）', async () => {
     expect(await hasRecapEntry({ vault } as never, NOW_MS)).toBe(false);
     expect(await findRecapEntryPath({ vault } as never, NOW_MS)).toBeNull();
   });

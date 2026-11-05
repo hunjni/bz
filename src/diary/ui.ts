@@ -34,7 +34,7 @@ import { topifyZ } from '../core/dom';
 import { uiSetupScreen } from '../core/ui/setup-screen';
 import { notice } from '../core/notice';
 import { getApp } from '../core/app';
-import { onDomainEvent } from '../core/domain-bus';
+import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { escapeHtml, stripMdExt } from '../core/utils';
 import { openFlowDialog } from '../core/flow-dialog';
 import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog } from './config';
@@ -44,7 +44,6 @@ import {
   fillWallEntries,
   wallHasMore,
   wallWindowSize,
-  wallEntryOfDiary,
   invalidateWallCache,
   wallCacheFresh,
   onWallProgress,
@@ -80,7 +79,6 @@ import {
   type RenderCtx,
 } from './render';
 import {
-  addEntry,
   findDiaryEntry,
   removeDiaryEntries,
   updateDiaryTags,
@@ -98,6 +96,8 @@ import {
 } from './encrypt';
 import { copyDiaryLink, showConfirm, jumpToDiaryEntry } from './ui/entry-actions';
 import { buildLocatorPredicateFor } from './ui/locator';
+import { ESSAY_HEADING, writeDiaryEntry, writeNoticeText } from './section-write';
+import { sortTagsByUsage } from './ui/dialogs';
 import { parseFlexibleDateTime } from './parser';
 import { MEDIA_PICK_MAX_MB, PICK_MEDIA_ACCEPT, writePickedMedia } from './media-import';
 /* 纯层只吐 data-lucide 占位（iconSpan），兑现统一在这里做一次：
@@ -378,6 +378,16 @@ export interface WallViewState {
  * 单例 `getInstance()` / `show()` / `hide()` / `cleanup()`。
  * 根容器 `.bz-diary-scene`（position:fixed;inset:0;display:none）挂 body，z-index 走 `topifyZ`。
  */
+/** 写作内页的预填（diary 命令入口用：每日触动点记录 = 预选贴纸 + 预填模板 + 落点路由） */
+export interface WritePreset {
+  /** 预选贴纸（草稿的已选标签） */
+  tags?: string[];
+  /** 正文预填（触动点模板） */
+  content?: string;
+  /** 落点小节（缺省 `# 随笔`；触动点记录传 `# 当日触动点`） */
+  section?: string;
+}
+
 export class DiaryAppController {
   static instance: DiaryAppController | null = null;
 
@@ -514,8 +524,10 @@ export class DiaryAppController {
   /**
    * 写作内页的草稿（ADR-0233）：点「写」时立，落笔/揉掉即销。
    * 只存日子、时辰与已选贴纸——正文以 textarea 的 value 为准（不进状态，免得两份真相）。
+   * section = 落点小节路由（缺省 `# 随笔`；触动点记录等 preset 入口传 `# 当日触动点`）——
+   * 2026-11-04 起落笔走小节落盘（section-write），不再建条目文件。
    */
-  private draft: { date: string; time: string; tags: string[] } | null = null;
+  private draft: { date: string; time: string; tags: string[]; section?: string } | null = null;
   /** 落笔进行中（防连点：写盘慢时双击「落笔」会在同刻落两篇） */
   private saving = false;
   /** 开册进度条的 `uiProgress` 句柄（首次开册建一次就复用，不随层出入栈——基元没有状态） */
@@ -2908,11 +2920,12 @@ export class DiaryAppController {
   /**
    * 摊开写作内页（原型 `.scratch/diary-quill` 的「铅笔写」）。
    *
-   * 新建一篇全在这一页上——日子/时辰、正文、贴纸、落笔，四件都在纸面上，落笔直接进写层
-   * （`store.addEntry` 的守卫 / 串行队列 / 同刻唯一一条都不绕）。旧弹窗那条链（`openAddDialog`
-   * 与「选择类型」标签选择器）已无 UI 入口，只剩 `./ui/dialogs` 里的实现与它的单元测试。
+   * 新建一篇全在这一页上——日子/时辰、正文、贴纸、落笔，四件都在纸面上，落笔直接走
+   * 小节落盘（`section-write` 的串行队列 / 精确插行都不绕；2026-11-04 起按 bz 行为落
+   * 「一天一文件」的对应小节，不再建条目文件）。旧弹窗那条链（`openAddDialog`）无 UI 入口。
+   * preset：命令入口的预填（触动点记录 = 预选贴纸 + 预填模板 + 落点路由）。
    */
-  private startWrite(): void {
+  private startWrite(preset?: WritePreset): void {
     if (this.draft) {
       this.toast('先把这张纸写完，或揉掉');
       this.focusWrite();
@@ -2922,9 +2935,10 @@ export class DiaryAppController {
     this.draft = {
       date: `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`,
       time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
-      tags: [],
+      tags: preset?.tags ? [...preset.tags] : [],
+      section: preset?.section,
     };
-    this.wspAreaEl.value = '';
+    this.wspAreaEl.value = preset?.content ?? '';
     this.renderWspDay();
     this.renderWspTools();
     this.wspEl.hidden = false;
@@ -2949,10 +2963,11 @@ export class DiaryAppController {
   /**
    * 贴纸（标签）chips：口径与写日记弹窗同源（`getSortedTagsForAddDialog`，不含「加密」），
    * 展开过的二级标签在此已是叶子名。选中态走 `bz-diary-on`。
+   * 频次前置（效率#1 同款）：按使用频次降序稳定排序，无历史保持配置原序。
    */
   private renderWspTools(): void {
     const picked = new Set(this.draft?.tags || []);
-    const chips = getSortedTagsForAddDialog()
+    const chips = sortTagsByUsage(getSortedTagsForAddDialog())
       .map(
         (t) =>
           `<span class="bz-diary-wsp-chip${picked.has(t) ? ' bz-diary-on' : ''}" data-tag="${escapeHtml(
@@ -3036,56 +3051,40 @@ export class DiaryAppController {
   }
 
   /**
-   * 落笔：正文、日子时辰、贴纸一并进写层（`store.addEntry`）。返回是否真写进去了。
+   * 落笔：正文、日子时辰、贴纸一并走小节落盘（`section-write`）。返回是否真写进去了。
    *
-   * 落完之后只翻回第 0 页——新条目就是最新那一篇，而 `diary:entry-added` 的域事件会安排
-   * 一次防抖回刷把这一篇排进册子（此处不抢着重排，免得同一拍排两遍整册）。
+   * 落进「一天一文件」的对应小节（bz 行为）：随笔块首行是加粗行，不是标题——书页/
+   * 时间线/回顾计数都不认它，所以落笔后**书页不插新页**（想看刚写的，打开当天日记文件）。
+   * 正文允许留空（bz 语义）：只落块首行，随后直接打开当天日记文件接着写。
+   * 小节缺失（存量文件没有 `# 随笔`）→ 追加文末并用 notice 说明落点。
    *
    * 写盘在途时把纸面锁住（`readOnly` + 「揉掉」让路）：`await` 期间用户接着敲的字，
-   * 会在成功那一刻被 `dropWrite()` 连纸一起清掉——条目已经落盘，那段字却没人收，静默丢。
+   * 会在成功那一刻被 `dropWrite()` 连纸一起清掉——块已经落盘，那段字却没人收，静默丢。
    */
   private async saveWrite(): Promise<boolean> {
     const d = this.draft;
     if (!d || this.saving) return false;
-    const text = this.wspAreaEl.value.trim();
-    if (!text) {
-      this.toast('一个字都没写呢');
-      this.focusWrite();
-      return false;
-    }
+    const text = this.wspAreaEl.value;
     this.saving = true;
     this.wspAreaEl.readOnly = true;
     try {
-      const created = await addEntry(d.date, d.time, d.tags.length ? d.tags : ['日记'], text);
+      const section = d.section ?? ESSAY_HEADING;
+      const tags = d.tags.length ? d.tags : ['日记'];
+      const res = await writeDiaryEntry(getApp(), d.date, section, tags, d.time, text);
       this.dropWrite();
-      /* 立刻回册首、且新内容就在眼前（ADR-0259 决策 8）：这一篇已经落盘，
-         就地转成墙条目插到内存首位、当场重排落第 0 页——不等那次 400ms 防抖回刷
-         （等它跑起来时，人正对着一张旧页面发愣，「刚写的在哪儿」这一问就出来了）。
-         回刷落地时 `loadEntries` 整体替换 `entries`，这一份影子不会留下第二份。 */
-      const entry = wallEntryOfDiary(created);
-      const at = this.entries.findIndex((e) => cmpEntryDesc(entry, e) < 0);
-      if (at < 0) this.entries.push(entry);
-      else this.entries.splice(at, 0, entry);
-      if (this.entries[0] === entry) {
-        this.pendingHome = true;
-        this.relayout({ volume: 1, page: 0 });
-      } else {
-        /* 倒写旧日子：这一篇不在册首，回册首等于写完看不见自己刚写的。
-           落它所在的那一卷那一页，并把事件回刷的「回首页」撤掉（那会把刚落的人带走）。 */
-        this.pendingHome = false;
-        const vols = this.planVolumes();
-        const idx = this.visibleEntries().findIndex((e) => e.id === entry.id);
-        const vol = volumeOf(vols, idx);
-        this.relayout(vol > 0 ? { volume: vol, eid: entry.id } : { volume: 1, page: 0 });
+      emitDomainEvent('diary:section-written', { date: d.date, time: d.time, tags });
+      if (res.placed !== 'section' || res.created) {
+        notice(writeNoticeText(res, d.date, section), res.placed === 'append-end' ? 'warning' : 'success');
+      }
+      if (!text.trim()) {
+        // bz 默认行为（diaryJumpToEditAfterSave）：正文留空 → 落块后打开当天日记文件接着写
+        await (getApp() as any).workspace?.openLinkText?.(stripMdExt(res.path), '', false, { active: true });
       }
       this.toast('记下了，盖个章');
       return true;
     } catch (e) {
-      // 守卫拒写 / 读盘失败的人话通知已由写层发出，这里只兜底其余异常
-      if (!isUnparsedRefusal(e) && !isDiaryReadFailure(e)) {
-        console.error('落笔失败:', e);
-        notice(`落笔没成：${e instanceof Error ? e.message : String(e)}`, 'error');
-      }
+      console.error('落笔失败:', e);
+      notice(`落笔没成：${e instanceof Error ? e.message : String(e)}`, 'error');
       return false;
     } finally {
       this.saving = false;
@@ -3803,19 +3802,20 @@ export class DiaryAppController {
   /**
    * 写一篇（命令面板 `bz-diary-write`）：先把册子摊开，等这一册排好再在书上摆出写作内页。
    * 原先这条命令不拉主窗口（直接开旧弹窗）；写作内页是书里的一张纸，得先有书。
+   * preset：预填（每日触动点记录 = 预选贴纸 + 预填模板 + 落点路由 `# 当日触动点`）。
    */
-  openWrite(): void {
+  openWrite(preset?: WritePreset): void {
     const already = this.root?.style.display === 'flex';
     this.show();
     if (already) {
-      this.startWrite();
+      this.startWrite(preset);
       return;
     }
     /* 等**这一次** show 的读盘 + 成册落地（show() 刚把 loadTask 换成新任务）——
        写作内页是书里的一张纸，书还没排出来就摆上去，读者会看到一张浮在空书壳上的纸 */
     void Promise.resolve(this.loadTask)
       .then(() => {
-        if (this.root?.style.display === 'flex') this.startWrite();
+        if (this.root?.style.display === 'flex') this.startWrite(preset);
       })
       .catch((e) => {
         // 建书/重排抛错时 loadTask 会 reject：命令不能静默失联

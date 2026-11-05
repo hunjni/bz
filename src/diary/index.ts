@@ -17,6 +17,16 @@ import type { App } from 'obsidian';
 import { DiaryAppController } from './ui';
 import { loadWallEntries, invalidateWallCache } from './data';
 import { needsFolderSetup } from '../core/folder-setup';
+import {
+  REVIEW_TAG,
+  REVIEW_TEMPLATE,
+  openPlanPicker,
+  openTodayDiary,
+  runTaskCheck,
+  ensureDiaryEditorMenu,
+} from './daily';
+import { REVIEW_HEADING } from './section-write';
+import { openActivityCapture } from './quick-capture';
 
 let initialized = false;
 let prewarmed = false;
@@ -52,6 +62,34 @@ export function openDiaryWrite(app: App): void {
     getController().openWrite();
   });
 }
+
+/**
+ * 每日触动点记录命令回调（bz-diary-review，自 bz fork 移植 2026-11-04）：
+ * 写作内页 preset——预选「触动点」贴纸 + 预填三段模板，落点路由 `# 当日触动点`
+ * （缺失则写时文末新建；块首行 `## 🪞 HH:mm`，多条按时间往下堆）。
+ */
+export function openDiaryReview(app: App): void {
+  if (needsFolderSetup('diary')) {
+    openDiary(app);
+    return;
+  }
+  void ensureDiary(app).then(() => {
+    getController().openWrite({ tags: [REVIEW_TAG], content: REVIEW_TEMPLATE, section: REVIEW_HEADING });
+  });
+}
+
+/** 日程规划命令回调（bz-diary-plan）：当日/明日流程框 → 按日记模板建档/补规划段 */
+export function openDiaryPlan(_app: App): void {
+  void openPlanPicker();
+}
+
+/** 日常行为记录命令回调（bz-diary-activity-capture）：单行快录 → 今天日记小节插行 */
+export function openDiaryActivityCapture(_app: App): void {
+  openActivityCapture();
+}
+
+// 打开今日日记 / 当天任务完成情况 / 编辑器右键入口：daily.ts 直通（main.ts 命令表用）
+export { openTodayDiary, runTaskCheck, ensureDiaryEditorMenu };
 
 /** 启动后台预热墙数据（②）：仅 loadWallEntries 填数据缓存，不建 DOM/不实例化控制器——
  *  ADR-0003 兼容（UI 仍懒加载，不拖慢启动关键路径）。幂等；延迟一拍到浏览器空闲再读。
