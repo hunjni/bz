@@ -5,7 +5,7 @@
  */
 import {
   esc, iconSpan, DOMAIN_MAP, domainColor, visibleDomains,
-  buildDots, buildNotes, buildPreviews, dotOf, riverCountText,
+  buildDots, buildNotes, buildPreviews, dotOf, riverCountText, truncateCollect,
   DEFAULT_TIMELINE_FILTER, eventVisible,
   type RiverData, type RiverWeekDay, type TimelineFilter,
 } from '../../shared';
@@ -169,6 +169,23 @@ export function flowHtml(data: RiverData, view: string, opts: FlowOpts = {}): st
 
 /* ---------- 明天预告卡 ---------- */
 
+/** 今日收集快照卡（自 bz fork 融合 2026-11-05）：拼在预告栏尾部，随 homeNextCards 整栏消隐 */
+export function collectHtml(data: RiverData): string {
+  const recent = data.collectRecent ?? [];
+  const n = data.counts.collectToday ?? 0;
+  const rows = recent.map((r) =>
+    '<div class="bz-home-collect-row"><span class="bz-home-collect-cat">' + esc(r.category)
+    + '</span><span class="bz-home-collect-tx">' + esc(truncateCollect(r.text)) + '</span></div>'
+  ).join('');
+  const body = recent.length
+    ? rows
+    : '<div class="bz-home-collect-empty">今天还没有收集，随手记一条灵感吧。</div>';
+  return '<div role="button" tabindex="0" class="bz-home-collect" data-home-go="collect" title="打开日常收集">'
+    + '<div class="bz-home-collect-h"><span>今 日 收 集</span><span>' + n + ' 条</span></div>'
+    + body
+    + '<div class="bz-home-collect-go">去收集 →</div></div>';
+}
+
 /** 明天预告卡（第三栏；issue 287 起整块可由设置关掉 → 关时返回空串，ui 层据此连栏一起收敛） */
 export function nextHtml(data: RiverData, enabled = true): string {
   if (!enabled) return '';
@@ -177,7 +194,8 @@ export function nextHtml(data: RiverData, enabled = true): string {
         '<div role="button" tabindex="0" class="bz-home-pr" data-home-go="' + pr.go + '">'
         + '<div class="bz-home-pr-h">' + esc(pr.h) + '</div><div>' + esc(pr.b) + '</div>'
         + '<span class="bz-home-pr-go">' + esc(pr.goLabel) + '</span></div>'
-      ).join('');
+      ).join('')
+    + collectHtml(data); // 今日收集快照卡拼在预告栏尾部（bz 同位；随整栏消隐）
 }
 
 /* ---------- 移动端全部域单列瓦片（桌面隐藏；单列顺序 时间线 → 预告 → 瓦片） ----------

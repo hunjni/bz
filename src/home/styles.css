@@ -391,3 +391,22 @@
 /* reduced-motion 兜底（评审期停用）：系统 RM 不再拦 CSS 动画——评审要看到完整动效，
    正式版拍板后按「放缓不减义」恢复为降速版而非全停。 */
 /* @media (prefers-reduced-motion: reduce) { ... } */
+
+/* ---- 今日收集快照卡（自 bz fork 融合 2026-11-05）：拼在预告栏尾部 ---- */
+.bz-home-collect {
+  margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--h-card, var(--background-secondary));
+  cursor: pointer; display: grid; gap: 6px;
+}
+.bz-home-collect-h {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; letter-spacing: .12em; color: var(--bz-text-2);
+}
+.bz-home-collect-row { display: flex; gap: 6px; min-width: 0; font-size: 12px; }
+.bz-home-collect-cat { color: #c98a2e; flex-shrink: 0; }
+.bz-home-collect-tx { color: var(--bz-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-home-collect-empty { font-size: 12px; color: var(--bz-text-2); }
+.bz-home-collect-go { font-size: 12px; color: var(--bz-text-2); }
+@media (hover: hover) {
+  .bz-home-collect:hover { background: var(--bz-surface-hover); }
+}

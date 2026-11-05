@@ -69,6 +69,7 @@ import { unloadReadingReport } from './reading-report';
 import { openCinema, addCinemaItem, openCinemaAnalysis, pickRandomCinema, unloadCinema } from './cinema';
 import { migrateCinemaFolder } from './cinema/migrate';
 import { openCinemaExport, openCinemaDedupe } from './cinema';
+import { openCollectPanel, openCollectCapture, captureSelection, categoryCommandId } from './collect';
 // 游戏库（gameshelf 域，issue 368：Steam 直连自动拉库，我的/游戏/*.md 一作一笔记）
 import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf, unloadGameshelf } from './gameshelf';
 // 书架墙（bookshelf 域，新域与书库并存；不修改旧书库代码；读书报告内嵌为面板内视图）
@@ -190,6 +191,10 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   // 影院融合批（自 bz fork 移植 2026-11-05）
   { id: 'bz-cinema-export', name: '导出感想', icon: 'file-output', callback: () => openCinemaExport(getApp()) },
   { id: 'bz-cinema-dedupe', name: '影院条目查重', icon: 'copy-x', callback: () => openCinemaDedupe(getApp()) },
+  // 日常收集域（自 bz fork 整体移植 2026-11-05）
+  { id: 'bz-collect-open', name: '日常收集', icon: DOMAIN_ICONS.collect, callback: () => openCollectPanel(getApp()) },
+  { id: 'bz-collect-capture', name: '收集内容', icon: 'pencil-line', callback: () => openCollectCapture(getApp()) },
+  { id: 'bz-collect-selection', name: '收集选区', icon: 'text-select', callback: () => captureSelection(getApp()) },
   // 游戏库（gameshelf 域，issue 368）
   { id: 'bz-gameshelf-open', name: '游戏库', icon: DOMAIN_ICONS.gameshelf, callback: () => openGameshelf(getApp()) },
   // 立即同步（2026-09-17 首页入口菜单）：不开面板直接拉库（即时类，首页菜单里 keepHome）
@@ -501,6 +506,7 @@ export default class BzPlugin extends Plugin {
     // ribbon 主入口：备忘录 + 日记本（diary = ADR-0115 回忆墙升格，命令直挂不启动即 init）
     // 不走命令表，所以「用过 bz」的信号在这两处单独打（工具坞那颗在下面的状态栏回调里）
     this.addRibbonIcon('check-square', '备忘录', this.withNoteHook(() => openMemoPanel(this.app)));
+    this.addRibbonIcon('inbox', '日常收集', () => openCollectCapture(this.app));
     this.addRibbonIcon('notebook-pen', '日记本', this.withNoteHook(() => openDiary(getApp())));
 
     // 番茄钟状态栏（ticket 29：常驻倒计时，点击打开弹窗）

@@ -41,7 +41,8 @@ import { rebuildItems } from '../gameshelf/notes';
 import { getKnowledgeBoxes } from '../core/knowledge-boxes';
 import { getPomodoroFilePath } from '../pomodoro/data';
 import { EMPTY_COUNTS, EMPTY_SUMMARY, dateStrOf, timelineRangeDays } from './shared';
-import type { RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
+import type { CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
+import { getApp } from '../core/app';
 
 // 兼容再出口：类型与规则纯函数单源在 ./shared（旧引用 `from './river'` 零改）
 export {
@@ -273,6 +274,19 @@ function collectDaysN(): number {
   return Math.min(DAYS_MAX, Math.max(DAYS_MIN, timelineRangeDays(range)));
 }
 
+/** 日常收集快照：全量读 → 今日计数 → 前 3 条（自 bz fork 移植 2026-11-05）。
+ *  只读契约：readRecentEntries 不建目录不建文件；失败静默回落空。 */
+async function collectCollect(app: App, counts: RiverCounts): Promise<CollectRecentItem[]> {
+  try {
+    const { readRecentEntries, countSameDay } = await import('../collect/store');
+    const all = await readRecentEntries(app, 0);
+    counts.collectToday = countSameDay(all, new Date());
+    return all.slice(0, 3).map((e) => ({ category: e.category, text: e.text }));
+  } catch {
+    return [];
+  }
+}
+
 /** 采集活动河全量数据（今天/昨天时间线 + 连击 + 全部域计数；全程只读） */
 export async function collectRiver(app: App, now: number = Date.now()): Promise<RiverData> {
   // 采集窗口（今天起往回 DAYS_N 天）一次并行采集；recap anchor 参数天然支持任意天
@@ -299,7 +313,8 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
       .catch(() => undefined);
   // 专注相位与计数同一波并发（collectFocusing 自带失败回落 false）；
   // as const 保二元组型——否则 spread 数组并入后 focusing 会被 widen 成 void | boolean
-  const [, focusing] = await Promise.all([
+  // 日常收集快照与专注相位同一波并发（readRecentEntries 只读、自带容错）
+  const [, focusing, collectRecentItems] = await Promise.all([
     Promise.all(
       [
         () => collectReviewCounts(app, now, counts),
@@ -316,6 +331,7 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
       ].map(safe)
     ),
     collectFocusing(),
+    collectCollect(app, counts),
   ] as const);
   let streak: RiverStreak = { diaryStreak: 0, diaryWrittenToday: false };
   try {
@@ -349,5 +365,6 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
     streak,
     counts,
     pomodoroFocusing: focusing,
+    collectRecent: collectRecentItems,
   };
 }
