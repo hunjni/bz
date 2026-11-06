@@ -275,7 +275,13 @@ export function sprintHeadHtml(mode?: 'round' | 'single' | 'redo'): string {
       </div>`;
 }
 
-export function sprintLoadingHtml(): string {
+/** 取题 loading。多篇轮次（round/redo 且 ≥2 篇）带上本轮篇数——后台出题动辄十几秒，
+ *  裸「正在获取题目…」看着像卡死，易被误关（会话一死题面就丢）；单篇维持旧文案 */
+export function sprintLoadingHtml(mode?: 'round' | 'single' | 'redo', count?: number): string {
+  if ((mode === 'round' || mode === 'redo') && count && count > 1) {
+    const label = mode === 'redo' ? '正在为本轮待重做笔记重新出题' : '正在为本轮复习出题';
+    return `<div class="bz-sprint-loading"><span class="bz-q-spinner"></span>${label}（共 ${count} 篇），请稍候…</div>`;
+  }
   return `<div class="bz-sprint-loading"><span class="bz-q-spinner"></span>正在获取题目…</div>`;
 }
 

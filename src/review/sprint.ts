@@ -320,7 +320,14 @@ export class SprintSession {
     this.showLoading(entry);
 
     const questions = await this.opts.fetchQuestions(entry.item);
-    if (this.finished || seq !== this.runSeq) return;
+    if (this.finished || seq !== this.runSeq) {
+      // 会话终结后题才回来（等待期间放弃/面板收场）：题已落库（quiz.json），别让生成白跑——
+      // 给一句引导通知；仅 finished 时发（skip 重入的 seq 失配会话还活着，发了是噪音）
+      if (this.finished && questions && questions.length) {
+        notice('题目已备好，打开复习计划面板可继续做题', 'info');
+      }
+      return;
+    }
     if (!questions || !questions.length) {
       // 无题：跳过该篇（不写评级；保持逾期等下次）
       notice(`「${entry.item.name}」暂无题目，已跳过`, 'warning');
@@ -513,7 +520,9 @@ export class SprintSession {
   private showLoading(entry: SprintEntry): void {
     this.view = 'loading';
     motionSprintReset(); // 换篇：清题面指纹与遗留编排
-    this.opts.host.innerHTML = `${sprintHeadHtml(this.mode)}${sprintLoadingHtml()}`;
+    // 多篇轮次把篇数写进 loading 文案：后台出题动辄十几秒，「正在获取题目…」看着像卡死，
+    // 用户容易 ESC/收面板——会话一死题面就丢了（题落库靠引导通知兜底）
+    this.opts.host.innerHTML = `${sprintHeadHtml(this.mode)}${sprintLoadingHtml(this.mode, this.entries.length)}`;
     motionSprintLoading(this.opts.host);
     this.bindTop();
   }

@@ -116,6 +116,11 @@ export class UIManager {
     return !!this.sprint;
   }
 
+  /** 面板是否可见（壳常驻 DOM，hideMain 只切 display:none）——通知「去复习」等盲跑判据用 */
+  get panelVisible(): boolean {
+    return !!this.mask && this.mask.style.display === 'block';
+  }
+
   // ================= 面板构建 =================
 
   createMainUI(): void {
@@ -152,7 +157,7 @@ export class UIManager {
     if (this.escHandle) return;
     // U5/C7：层 id 统一 `bz-<域>` 约定（原 'review-main' 无前缀）
     this.escHandle = escManager.register('bz-review-main', {
-      isVisible: () => !!this.mask && this.mask.style.display === 'block',
+      isVisible: () => this.panelVisible,
       close: () => this.hideMain(),
     });
   }

@@ -491,8 +491,12 @@ export const reviewApp = {
    */
   async runSprintSession(items: ReviewItem[], mode: 'round' | 'single' | 'redo'): Promise<void> {
     const app = getApp();
-    const { uiManager } = await import('./index');
+    const { uiManager, openReviewPanel } = await import('./index');
     if (!uiManager) return;
+    // 面板收起时先亮面板再进会话：壳常驻 DOM（entriesContainer 不为 null），盲进会话的
+    // 后果是整场冲刺在 display:none 里跑完——用户只看见「已生成题目」通知，题面永远等不来
+    // （2026-11-06 报告：通知「去复习」点了没反应，开面板点单篇才有题）
+    if (!uiManager.panelVisible) openReviewPanel(app);
 
     // item 8：结算屏「连续 N 天」——进会话时算好 streak 传入
     let streakDays = 0;
