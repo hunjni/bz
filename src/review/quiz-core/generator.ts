@@ -1,11 +1,33 @@
 /**
- * 做题家题目生成器（ticket 17 修正版：对齐源码 QuestionGenerator 逐字）
+ * 做题家题目生成器（ticket 17 修正版：对齐源码 QuestionGenerator 逐字；
+ * 自动档题量除外——2026-11-06 起按原文长度分档，见 AUTO_COUNT_BUCKETS）
  */
 import type { AIService } from '../../core/ai';
 import type { QuizQuestion } from './manager';
 
+/**
+ * 自动档（questionsPerNote<=0）题量分桶——口径单源：短篇少出、长篇多出（替代旧
+ * 「建议 3~6 道」一刀切）。按**原始内容长度**选档（不受 slice 截断影响），截断窗口不变。
+ */
+const AUTO_COUNT_BUCKETS: Array<{ max: number; single: string; batch: string }> = [
+  { max: 1000, single: '这篇笔记篇幅较短（不足 1000 字），生成 3 道左右。', batch: '不足 1000 字的短篇约 3 道' },
+  { max: 5000, single: '这篇笔记篇幅中等（1000~5000 字），生成 5 道左右。', batch: '1000~5000 字的中等篇幅约 5 道' },
+  { max: Number.POSITIVE_INFINITY, single: '这篇笔记篇幅较长（5000 字以上），生成 6~8 道。', batch: '5000 字以上的长篇 6~8 道' },
+];
+
+/** 自动档单篇提示：按原始长度落档 */
+function autoCountHint(contentLength: number): string {
+  const bucket =
+    AUTO_COUNT_BUCKETS.find((b) => contentLength < b.max) ?? AUTO_COUNT_BUCKETS[AUTO_COUNT_BUCKETS.length - 1];
+  return bucket.single;
+}
+
+/** 自动档批量规则：整句分档口径写进规则行，AI 按每篇实际长度自行落档 */
+const AUTO_COUNT_BATCH_RULE = '各篇按篇幅出题：' + AUTO_COUNT_BUCKETS.map((b) => b.batch).join('，') + '。';
+
 export class QuestionGenerator {
-  /** 构建提示词（源码 L92-128 逐字；item 3 增 explain 字段：一句话解析+原文依据） */
+  /** 构建提示词（源码 L92-128 逐字；item 3 增 explain 字段：一句话解析+原文依据；
+   *  自动档题量为本仓改动——按原文长度分档，不再「3~6 道」一刀切） */
   buildPrompt(content: string, enableMultipleChoice: boolean, questionsPerNote: number, difficulty: string): string {
     const truncated = content.slice(0, 3000);
     let typeHint = '单选题（四选一）';
@@ -18,7 +40,8 @@ export class QuestionGenerator {
     if (questionsPerNote > 0) {
       countHint = `请生成恰好 ${questionsPerNote} 道题目。`;
     } else {
-      countHint = '生成若干道题目（数量适中，建议 3~6 道）。';
+      // 自动档：按原始内容长度分档（长文档多出、短文档少出；正文截断窗口维持不变）
+      countHint = autoCountHint(content.length);
     }
 
     let difficultyHint = '';
@@ -93,7 +116,7 @@ ${truncated}`;
     return parsed.questions;
   }
 
-  /** 批量提示词（源码 L162-191 逐字；item 3 增 explain 规则） */
+  /** 批量提示词（源码 L162-191 逐字；item 3 增 explain 规则；自动档题量同上为本仓改动） */
   buildBatchPrompt(notes: { id: string; content: string }[], enableMultipleChoice: boolean, questionsPerNote: number, difficulty: string): string {
     let typeHint = '单选题（四选一）';
     let structure = `{ "question": "题目文本", "options": ["A选项","B选项","C选项","D选项"], "correctIndices": [0], "explain": "一句话解析+原文依据" }`;
@@ -101,7 +124,7 @@ ${truncated}`;
       typeHint = '可以是单选题或多选题';
       structure = `{ "question": "题目文本", "options": ["A选项","B选项","C选项","D选项"], "correctIndices": [0, 2], "explain": "一句话解析+原文依据" }`;
     }
-    const countHint = questionsPerNote > 0 ? `每篇生成恰好 ${questionsPerNote} 道。` : '每篇生成 3~6 道。';
+    const countHint = questionsPerNote > 0 ? `每篇生成恰好 ${questionsPerNote} 道。` : AUTO_COUNT_BATCH_RULE;
     let difficultyHint = '';
     if (difficulty === 'easy') difficultyHint = '生成基础概念题，难度较低。';
     else if (difficulty === 'medium') difficultyHint = '生成中等难度题目。';

@@ -25,8 +25,24 @@ describe('buildPrompt', () => {
     const g = mkGen();
     const p = g.buildPrompt('x', true, 0, 'random');
     expect(p).toContain('可以是单选题或多选题（正确选项数量不限）');
-    expect(p).toContain('生成若干道题目（数量适中，建议 3~6 道）。');
+    expect(p).toContain('这篇笔记篇幅较短（不足 1000 字），生成 3 道左右。');
     expect(p).toContain('"correctIndices": [0, 2], "explain": "一句话解析+原文依据" }（数组内为正确选项的索引）');
+  });
+
+  it('自动档按原文长度分档：短/中/长三档，按原始长度判定（不受截断影响）', () => {
+    const g = mkGen();
+    // 边界：999 短 / 1000 中 / 4999 中 / 5000 长；固定 N 档不分档
+    expect(g.buildPrompt('a'.repeat(999), false, 0, 'random')).toContain('篇幅较短（不足 1000 字），生成 3 道左右。');
+    expect(g.buildPrompt('a'.repeat(1000), false, 0, 'random')).toContain('篇幅中等（1000~5000 字），生成 5 道左右。');
+    expect(g.buildPrompt('a'.repeat(4999), false, 0, 'random')).toContain('篇幅中等（1000~5000 字），生成 5 道左右。');
+    expect(g.buildPrompt('a'.repeat(5000), false, 0, 'random')).toContain('篇幅较长（5000 字以上），生成 6~8 道。');
+    // 原始 5000+ 字但截断窗口只看 3000：分档仍按原始长度（长文档多出题的口径根基）
+    const p = g.buildPrompt('a'.repeat(5000), false, 0, 'random');
+    expect(p).toContain('a'.repeat(3000)); // 截断窗口本身不变
+    expect(p).not.toContain('a'.repeat(3001));
+    // 固定 N 档：不分档，逐字维持
+    expect(g.buildPrompt('x', false, 5, 'random')).toContain('请生成恰好 5 道题目。');
+    expect(g.buildPrompt('x', false, 5, 'random')).not.toContain('篇幅');
   });
 
   it('三难度提示逐字', () => {
@@ -50,6 +66,15 @@ describe('buildBatchPrompt', () => {
     expect(p).not.toContain('"noteId1"');
     expect(p).toContain('JSON 的键必须是下方「===== 笔记ID:xxx =====」中的 xxx 本身（完整笔记路径，逐字复制，不要自造编号如 noteId1）');
     expect(p).toContain('===== 笔记ID:A.md =====\n内容');
+  });
+
+  it('自动档：分档口径整句入规则行；固定 N 档维持逐字', () => {
+    const g = mkGen();
+    const p = g.buildBatchPrompt([{ id: 'A.md', content: '内容' }], true, 0, 'random');
+    expect(p).toContain('各篇按篇幅出题：不足 1000 字的短篇约 3 道，1000~5000 字的中等篇幅约 5 道，5000 字以上的长篇 6~8 道。');
+    const fixed = g.buildBatchPrompt([{ id: 'A.md', content: '内容' }], true, 3, 'random');
+    expect(fixed).toContain('每篇生成恰好 3 道。');
+    expect(fixed).not.toContain('各篇按篇幅出题');
   });
 });
 
