@@ -27,21 +27,22 @@ describe('migrateRetiredAIKeys · issue 342 后续（上下文窗口键退役）
   });
 });
 
-describe('migrateRetiredAIKeys · issue 411/ADR-0179（服务商收敛三条通道）', () => {
-  it('退役服务商密钥键 + custom 三件套一并删除', () => {
+describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归（七条通道）', () => {
+  it('退役服务商密钥键 + custom 三件套一并删除；票 4 复活四键保留（存量密钥直接复用）', () => {
     const raw: Record<string, unknown> = {
       aiProvider: 'deepseek',
       deepseekApiKey: 'keep',
       zhipuPlanApiKey: 'keep2',
       ollamaApiKey: '',
-      opencodeGoApiKey: 'x',
+      opencodeGoApiKey: 'revived-1',
+      zhipuApiKey: 'revived-2',
+      siliconflowApiKey: 'revived-3',
+      volcanoArkApiKey: 'revived-4',
       openaiApiKey: 'x',
       anthropicApiKey: 'x',
       googleApiKey: 'x',
       moonshotApiKey: 'x',
-      zhipuApiKey: 'x',
       dashscopeApiKey: 'x',
-      siliconflowApiKey: 'x',
       openrouterApiKey: 'x',
       xaiApiKey: 'x',
       groqApiKey: 'x',
@@ -53,26 +54,30 @@ describe('migrateRetiredAIKeys · issue 411/ADR-0179（服务商收敛三条通�
     };
     expect(migrateRetiredAIKeys(raw)).toBe(true);
     for (const key of [
-      'opencodeGoApiKey', 'openaiApiKey', 'anthropicApiKey', 'googleApiKey', 'moonshotApiKey',
-      'zhipuApiKey', 'dashscopeApiKey', 'siliconflowApiKey', 'openrouterApiKey', 'xaiApiKey',
+      'openaiApiKey', 'anthropicApiKey', 'googleApiKey', 'moonshotApiKey',
+      'dashscopeApiKey', 'openrouterApiKey', 'xaiApiKey',
       'groqApiKey', 'mistralApiKey', 'togetherApiKey',
       'aiCustomEndpoint', 'aiCustomModel', 'aiCustomApiKey',
     ]) {
       expect(key in raw, key).toBe(false);
     }
-    // 在册三条通道的键保留
+    // 在册七条通道的键保留（票 4 复活四家：bz 血统库存量密钥不再被清、直接复用）
     expect(raw.deepseekApiKey).toBe('keep');
     expect(raw.zhipuPlanApiKey).toBe('keep2');
     expect('ollamaApiKey' in raw).toBe(true);
+    expect(raw.opencodeGoApiKey).toBe('revived-1');
+    expect(raw.zhipuApiKey).toBe('revived-2');
+    expect(raw.siliconflowApiKey).toBe('revived-3');
+    expect(raw.volcanoArkApiKey).toBe('revived-4');
   });
 
   it('存量非法 aiProvider → 回落缺省通道（否则解析会落到缺省描述上，密钥键对不上）', () => {
-    for (const stale of ['opencode-go', 'openai', 'custom', '']) {
+    for (const stale of ['openai', 'custom', '']) {
       const raw: Record<string, unknown> = { aiProvider: stale, deepseekApiKey: 'k' };
       expect(migrateRetiredAIKeys(raw), stale).toBe(true);
       expect(raw.aiProvider).toBe(DEFAULT_AI_PROVIDER);
     }
-    // 在册 id 不动
+    // 在册 id 不动（含票 4 复活四家）
     for (const p of AI_PROVIDER_REGISTRY) {
       const raw: Record<string, unknown> = { aiProvider: p.id };
       expect(migrateRetiredAIKeys(raw), p.id).toBe(false);
@@ -84,16 +89,16 @@ describe('migrateRetiredAIKeys · issue 411/ADR-0179（服务商收敛三条通�
     expect('aiProvider' in empty).toBe(false);
   });
 
-  it('per-provider 覆盖表清掉退役 provider 条目（留着是读不到的死值）', () => {
+  it('per-provider 覆盖表清掉退役 provider 条目（留着是读不到的死值）；在册条目保留', () => {
     const raw: Record<string, unknown> = {
       aiProvider: 'deepseek',
       aiModelOverrides: { deepseek: 'deepseek-v4-pro', openai: 'gpt-4o', custom: 'taste-1' },
-      aiMaxTokensOverrides: { ollama: 8192, siliconflow: 4096 },
+      aiMaxTokensOverrides: { ollama: 8192, dashscope: 4096, siliconflow: 4096 },
       aiThinkingOverrides: { deepseek: 'off', dashscope: 'off' },
     };
     expect(migrateRetiredAIKeys(raw)).toBe(true);
     expect(raw.aiModelOverrides).toEqual({ deepseek: 'deepseek-v4-pro' });
-    expect(raw.aiMaxTokensOverrides).toEqual({ ollama: 8192 });
+    expect(raw.aiMaxTokensOverrides).toEqual({ ollama: 8192, siliconflow: 4096 }); // 票 4：siliconflow 复活 → 条目保留
     expect(raw.aiThinkingOverrides).toEqual({ deepseek: 'off' });
   });
 

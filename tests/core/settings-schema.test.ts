@@ -32,12 +32,12 @@ describe('mainSettingsSchema：主设置页区块（issue 422 起 AI 页按模�
     ]);
   });
 
-  it('LLM 组首部（前「服务商」组，issue 411/ADR-0179 收敛三条通道）：服务商下拉 + 每家一行密钥（visibleWhen 随 aiProvider）', () => {
+  it('LLM 组首部（前「服务商」组，issue 411/ADR-0179 收敛 + 票 4 回归四家）：服务商下拉 + 每家一行密钥（visibleWhen 随 aiProvider）', () => {
     // issue 422/ADR-0182：「服务商」组撤销并入 LLM 组首部——先选通道与密钥，再配该通道的模型参数
     const rows = schema.groups[0].rows.slice(0, 1 + AI_PROVIDER_REGISTRY.length);
     // 行序 = 服务商下拉 + 注册表每条通道一行密钥（custom 的端点/密钥两行已随通道退役）。
     // 凭据行全走「密钥型」档位（type:'secret' → password 掩码 + 眼睛切明文）
-    expect(rows.map((r) => r.type)).toEqual(['select', 'secret', 'secret', 'secret']);
+    expect(rows.map((r) => r.type)).toEqual(['select', ...AI_PROVIDER_REGISTRY.map(() => 'secret')]);
     // 密钥行标题来自注册表 apiKeyLabel（顺序与注册表一致）
     expect(rows.map((r) => (r as { name: string }).name)).toEqual([
       'AI 服务商',

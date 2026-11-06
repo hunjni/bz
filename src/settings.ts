@@ -15,14 +15,24 @@ import { AI_PROVIDER_REGISTRY, DEFAULT_AI_PROVIDER, thinkingLevelsOf } from './c
 
 export default interface BzSettings {
   // ===== 🤖 AI 全局（Q3 语义，spec「AI 全局」）=====
-  /** AI 服务商：注册表 id（ticket 170/171 策略模式）。**issue 411/ADR-0179 起只留三条在册通道**：
-   *  deepseek（缺省）/ zhipu-plan（智谱 Coding 套餐）/ ollama（本地）——其余服务商与其密钥键一并
-   *  退役（用到了再按 AI_PROVIDER_REGISTRY 加一行）；存量非法 id 由 migrateRetiredAIKeys 回落缺省 */
+  /** AI 服务商：注册表 id（ticket 170/171 策略模式）。issue 411/ADR-0179 收敛三条，2026-11-06
+   *  票 4 设置融合经拍板回归 bz 在用四条 → **七条在册通道**：deepseek（缺省）/ opencode-go /
+   *  zhipu（标准版）/ zhipu-plan（Coding 套餐）/ siliconflow / volcano-ark / ollama（本地）——
+   *  其余服务商与其密钥键仍退役（用到了再按 AI_PROVIDER_REGISTRY 加一行）；存量非法 id 由
+   *  migrateRetiredAIKeys 回落缺省 */
   aiProvider: string;
   /** 🔑 DeepSeek API Key（留空则回退读取 QuickAdd data.json） */
   deepseekApiKey: string;
   /** 🔑 智谱 Plan（Coding 套餐）API Key */
   zhipuPlanApiKey: string;
+  /** 🔑 智谱标准版 API Key（2026-11-06 票 4：标准 paas/v4 按量端点，与 Coding 套餐区分） */
+  zhipuApiKey: string;
+  /** 🔑 OpenCode Go API Key（bz 线票 174：端点强制 x-opencode-session 会话头） */
+  opencodeGoApiKey: string;
+  /** 🔑 硅基流动 API Key（2026-11-06 票 4 回归） */
+  siliconflowApiKey: string;
+  /** 🔑 火山方舟 API Key（2026-11-06 票 4 回归） */
+  volcanoArkApiKey: string;
   /** 🔑 Ollama（本地）API Key（本地服务无鉴权，留空放行） */
   ollamaApiKey: string;
   /** 🧠 每提供商模型覆盖（ticket 172，键 = provider id）：未填用注册表默认模型 */
@@ -720,17 +730,16 @@ export function migrateMemoSettingKeys(raw: unknown): boolean {
  * 幂等：无旧键 / 无冗余条目即不改动，调用方据此决定要不要落盘（同 migrateMemoSettingKeys 的 C16 口径）。
  * 三盒目录从**同一份原始设置**解析（此时还没合并 DEFAULT_SETTINGS，故显式传入 rec）。
  */
-/** 已退役的 AI 服务商设置键（issue 411/ADR-0179：注册表只留 deepseek / zhipu-plan / ollama）——
- *  14 家服务商的密钥键 + custom 的端点/模型/密钥三键，旧值不迁移直接丢 */
+/** 已退役的 AI 服务商设置键（issue 411/ADR-0179 收敛；2026-11-06 票 4 设置融合回归 bz 在用四家
+ *  ——opencodeGo / zhipu / siliconflow / volcanoArk 四键**从本表摘出复活**，bz 血统库 data.json
+ *  的存量密钥不再被清、直接复用）——其余 10 家服务商的密钥键 + custom 的端点/模型/密钥三键，
+ *  旧值不迁移直接丢 */
 const RETIRED_AI_KEYS: string[] = [
-  'opencodeGoApiKey',
   'openaiApiKey',
   'anthropicApiKey',
   'googleApiKey',
   'moonshotApiKey',
-  'zhipuApiKey',
   'dashscopeApiKey',
-  'siliconflowApiKey',
   'openrouterApiKey',
   'xaiApiKey',
   'groqApiKey',
@@ -746,7 +755,7 @@ const AI_OVERRIDE_MAPS: string[] = ['aiModelOverrides', 'aiMaxTokensOverrides', 
 
 /**
  * AI 设置一次性迁移（issue 411/ADR-0179；并入了原 issue 342 后续的 aiContextOverrides 清理）：
- * 1) **退役服务商密钥键删除**（上表 16 键）；
+ * 1) **退役服务商密钥键删除**（上表 12 键；票 4 起四家复活，其键摘出不再删）；
  * 2) **aiProvider 非在册 id → 回落缺省服务商**：已退役的 id（opencode-go / openai / custom…）
  *    若留在设置里，解析会一路落到缺省描述上（端点、密钥键、档位全对不上），必须显式改掉；
  * 3) 三个 per-provider 覆盖表清掉退役 provider 的条目；
@@ -985,10 +994,14 @@ export function migrateAutoLinkSettings(raw: unknown): boolean {
 }
 
 export const DEFAULT_SETTINGS: BzSettings = {
-  // AI 全局（issue 411/ADR-0179：注册表只留三条通道，缺省 = DeepSeek 官方）
+  // AI 全局（issue 411/ADR-0179 收敛三条；2026-11-06 票 4 回归 bz 在用四条 → 七条通道，缺省 = DeepSeek 官方）
   aiProvider: DEFAULT_AI_PROVIDER,
   deepseekApiKey: '',
   zhipuPlanApiKey: '',
+  zhipuApiKey: '',
+  opencodeGoApiKey: '',
+  siliconflowApiKey: '',
+  volcanoArkApiKey: '',
   ollamaApiKey: '',
   aiModelOverrides: {},
   aiMaxTokensOverrides: {},

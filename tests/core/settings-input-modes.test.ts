@@ -6,7 +6,7 @@
  *    （core 弹窗渲染器 / 面板渲染器）；
  * 2. 键盘语义：TextRow.inputMode 落到 inputmode；
  * 3. 数值参数不再用文本行承载：secondbrain 3 键（issue 424 起）/ knowledge 3 键为 number（带 min/max/step）；
- * 4. 盘点：AI 服务商密钥 3 行（注册表三条在册通道，issue 411/ADR-0179 起）与数据源凭据
+ * 4. 盘点：AI 服务商密钥 7 行（注册表七条在册通道，issue 411/ADR-0179 收敛三条 + 2026-11-06 票 4 回归四家）与数据源凭据
  *    3 行（ApiZero Key / B站 Cookie / 豆瓣 Cookie）全为 secret——防回退成明文；多行掩码
  *    （textarea + -webkit-text-security）档位 2026-09-23 随凭据组改单行一并退役。
  */
@@ -168,11 +168,11 @@ const rowsOf = (schema: SettingsSchema, groupName: string): NamedRow[] =>
   (schema.groups.find((g) => g.name === groupName)?.rows ?? []) as NamedRow[];
 
 describe('schema 盘点：凭据一律掩码、数值一律数字档位', () => {
-  it('AI 域：服务商密钥 3 行（注册表三条在册通道）+ 数据源凭据 3 行全为 secret', () => {
+  it('AI 域：服务商密钥 7 行（注册表七条在册通道，票 4 回归四家）+ 数据源凭据 3 行全为 secret', () => {
     const ai = aiSettingsSchema();
-    // issue 422：服务商组并入「LLM」组（密钥行仍居组首）
+    // issue 422：服务商组并入「LLM」组（密钥行仍居组首）；2026-11-06 票 4：注册表扩七条 → 7 行密钥
     const providerRows = rowsOf(ai, 'LLM').filter((r) => (r.name ?? '').includes('密钥'));
-    expect(providerRows.length, '注册表三条通道各一行').toBe(3);
+    expect(providerRows.length, '注册表七条通道各一行').toBe(7);
     expect(providerRows.every((r) => r.type === 'secret')).toBe(true);
 
     // 数据源凭据组三行一律单行掩码（2026-09-23 用户拍板：加密的一律单行框）

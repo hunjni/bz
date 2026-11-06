@@ -208,9 +208,9 @@ describe('AIService', () => {
   });
 
   it('已退役的 provider id 回落缺省通道（迁移没跑到时也不炸）', async () => {
-    // issue 411/ADR-0179：opencode-go 已退役——getProviderDescriptor 回退缺省服务商描述；
-    // 存量脏值由 migrateRetiredAIKeys 改正，这里只兜「未迁移」时的兜底路径
-    setAISettingsProvider(() => ({ ...DEFAULT_SETTINGS, aiProvider: 'opencode-go' }));
+    // issue 411/ADR-0179：openai 已退役（票 4 复活的是 opencode-go 等四家，openai 不在其列）——
+    // getProviderDescriptor 回退缺省服务商描述；存量脏值由 migrateRetiredAIKeys 改正，这里只兜「未迁移」时的兜底路径
+    setAISettingsProvider(() => ({ ...DEFAULT_SETTINGS, aiProvider: 'openai' }));
     resetAIProviderCache();
     fetchMock.mockResolvedValue({
       ok: true,
@@ -221,6 +221,56 @@ describe('AIService', () => {
     const ai = new AIService({}, 'deepseek-v4-flash');
     await ai.prompt('x');
     expect(fetchMock.mock.calls[0][0]).toBe('https://api.deepseek.com/chat/completions');
+  });
+
+  it('票 4 复活 opencode-go 通道：noCors 直走 requestUrl 非流式 + x-opencode-session 会话头', async () => {
+    // bz 线票 174 口径：端点强制会话头、无 CORS 头——fetch 必败，跳过直走 requestUrl（不再二次兜底）
+    setAISettingsProvider(() => ({ ...DEFAULT_SETTINGS, aiProvider: 'opencode-go', opencodeGoApiKey: 'sk-ocg' }));
+    resetAIProviderCache();
+    vi.mocked(requestUrl).mockResolvedValue({
+      status: 200,
+      text: JSON.stringify({ choices: [{ message: { content: 'ok' } }] }),
+    });
+
+    const ai = new AIService({}, 'deepseek-v4-flash');
+    const out = await ai.prompt('x');
+    expect(out).toBe('ok');
+    expect(fetchMock).not.toHaveBeenCalled();
+    const reqOpts: any = vi.mocked(requestUrl).mock.calls[0][0];
+    expect(reqOpts.url).toBe('https://opencode.ai/zen/go/v1/chat/completions');
+    expect(String(reqOpts.headers['x-opencode-session'])).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(JSON.parse(reqOpts.body).model).toBe('deepseek-v4-flash');
+  });
+
+  it('票 4 注册表七条通道：复活四家的端点/模型/思考表/会话头描述符契约', () => {
+    expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual([
+      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark', 'ollama',
+    ]);
+    const ocg = AI_PROVIDER_REGISTRY.find((p) => p.id === 'opencode-go')!;
+    expect(ocg.endpoint).toBe('https://opencode.ai/zen/go/v1');
+    expect(ocg.noCors).toBe(true);
+    expect(ocg.extraHeaders?.()['x-opencode-session']).toBeTruthy();
+    const sf = AI_PROVIDER_REGISTRY.find((p) => p.id === 'siliconflow')!;
+    expect(sf.endpoint).toBe('https://api.siliconflow.cn/v1');
+    expect(sf.model).toBe('deepseek-ai/DeepSeek-V3');
+    const ark = AI_PROVIDER_REGISTRY.find((p) => p.id === 'volcano-ark')!;
+    expect(ark.endpoint).toBe('https://ark.cn-beijing.volces.com/api/v3');
+    expect(ark.model).toBe('doubao-seed-1-6-flash-250828');
+    const zp = AI_PROVIDER_REGISTRY.find((p) => p.id === 'zhipu')!;
+    expect(zp.endpoint).toBe('https://open.bigmodel.cn/api/paas/v4');
+    expect(zp.model).toBe('glm-4.7-flash');
+    // 聚合/未核通道不设硬护栏（同 Ollama 口径：尊重面板值）
+    expect(ocg.maxOutputCap).toBeUndefined();
+    expect(sf.maxOutputCap).toBeUndefined();
+    expect(zp.maxOutputCap).toBeUndefined();
+    expect(ark.maxOutputCap).toBeUndefined();
+    // 思考方言表逐字对齐 bz 票 175：智谱/方舟 thinking:{type} 二档；opencode-go/硅基流动 enable_thinking 二档
+    expect(thinkingLevelsOf('opencode-go').map((l) => l.value)).toEqual(['auto', 'off', 'on']);
+    expect(thinkingLevelsOf('zhipu').map((l) => l.value)).toEqual(['auto', 'off', 'on']);
+    expect(thinkingBodyFor('opencode-go', 'on')).toEqual({ enable_thinking: true });
+    expect(thinkingBodyFor('siliconflow', 'off')).toEqual({ enable_thinking: false });
+    expect(thinkingBodyFor('zhipu', 'on')).toEqual({ thinking: { type: 'enabled' } });
+    expect(thinkingBodyFor('volcano-ark', 'off')).toEqual({ thinking: { type: 'disabled' } });
   });
 
   it('provider.model 覆盖默认模型（智谱 Plan 注册表默认 glm-5.3-flash）', async () => {

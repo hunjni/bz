@@ -164,9 +164,11 @@ describe('fetchProviderModels：HTTP 通道与错误', () => {
   });
 });
 
-describe('注册表覆盖面（issue 411/ADR-0179：只留在册三条通道）', () => {
-  it('三条通道注册表齐备（端点/模型/密钥键/标签）', () => {
-    expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual(['deepseek', 'zhipu-plan', 'ollama']);
+describe('注册表覆盖面（issue 411/ADR-0179 收敛三条 + 票 4 回归四家）', () => {
+  it('七条通道注册表齐备（端点/模型/密钥键/标签）', () => {
+    expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual([
+      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark', 'ollama',
+    ]);
     for (const p of AI_PROVIDER_REGISTRY) {
       expect(p.endpoint, p.id).toBeTruthy();
       expect(p.label, p.id).toBeTruthy();

@@ -32,6 +32,14 @@ export interface AISettingsLike {
   deepseekApiKey?: string;
   /** 🔑 智谱 Plan（Coding 套餐）密钥 */
   zhipuPlanApiKey?: string;
+  /** 🔑 智谱标准版密钥（2026-11-06 票 4 设置融合回归：标准 paas/v4 按量端点，与 Coding 套餐区分） */
+  zhipuApiKey?: string;
+  /** 🔑 OpenCode Go 密钥（bz 线票 174：端点强制 x-opencode-session 会话头） */
+  opencodeGoApiKey?: string;
+  /** 🔑 硅基流动密钥（2026-11-06 票 4 设置融合回归） */
+  siliconflowApiKey?: string;
+  /** 🔑 火山方舟密钥（2026-11-06 票 4 设置融合回归） */
+  volcanoArkApiKey?: string;
   /** 🔑 Ollama（本地服务通常无需密钥，留空放行） */
   ollamaApiKey?: string;
   /** 每提供商模型覆盖（键 = provider id；未填用注册表默认） */
@@ -90,6 +98,7 @@ const THINK_LOW: AIThinkingLevel = { value: 'low', label: '低', body: null };
 const THINK_MEDIUM: AIThinkingLevel = { value: 'medium', label: '中', body: null };
 const THINK_HIGH: AIThinkingLevel = { value: 'high', label: '高', body: null };
 const THINK_MAX: AIThinkingLevel = { value: 'max', label: '最高', body: null };
+const THINK_ON: AIThinkingLevel = { value: 'on', label: '开启', body: null };
 
 export interface AIProviderDescriptor {
   /** 注册表键（settings.aiProvider 取值） */
@@ -122,14 +131,38 @@ export interface AIProviderDescriptor {
   apiKeyDesc?: string;
   /** 该 provider 的思考档位表（缺省 = 不注入任何思考参数；设置面板选项与请求注入同源） */
   thinking?: AIThinkingSpec;
+  /** 附加请求头（每请求现算；opencode-go 的 x-opencode-session 会话 UUID 等，两路发送都合并） */
+  extraHeaders?: () => Record<string, string>;
+  /** 服务无 CORS 头 → 跳过 fetch 流式直走 requestUrl 非流式（opencode.ai：省一次必败请求） */
+  noCors?: boolean;
 }
 
 /** 缺省服务商（注册表首位；设置未显式时用它，全仓不再散写字面量） */
 export const DEFAULT_AI_PROVIDER = 'deepseek';
 
+/** opencode-go 会话标识：进程内懒生成一个 UUID 全程复用（bz 线票 174：端点强制 x-opencode-session，
+ *  缺失一律 400 MissingSessionID；官方要求每会话一个稳定 ID 用于路由/prompt 缓存优化） */
+let _opencodeSessionId: string | null = null;
+function opencodeSessionId(): string {
+  let id = _opencodeSessionId;
+  if (!id) {
+    const c = (globalThis as any).crypto;
+    id = (c && typeof c.randomUUID === 'function')
+      ? (c.randomUUID() as string)
+      : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
+          const r = (Math.random() * 16) | 0;
+          return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+        });
+    _opencodeSessionId = id;
+  }
+  return id;
+}
+
 /**
- * 在册提供商（issue 411/ADR-0179：只留三条真用通道——deepseek 官方 / 智谱 Coding 套餐 / 本地
- * Ollama；其余服务商随其密钥键、设置行一并退役，用到了再按本表加一行）。
+ * 在册提供商（issue 411/ADR-0179 收敛三条；2026-11-06 票 4 设置融合经拍板回归 bz 在用四条 → 七条：
+ * deepseek 官方 / OpenCode Go / 智谱标准版 / 智谱 Coding 套餐 / 硅基流动 / 火山方舟 / 本地 Ollama。
+ * 回归条目的端点、缺省模型、思考方言表逐字对齐 bz core/ai.ts（其票 174/175 口径）；其余退役服务商
+ * 仍随密钥键、设置行退役，用到了再按本表加一行）。
  * 思考档位表见 AIThinkingSpec 注释（逐家参数名与支持档不同）。
  */
 export const AI_PROVIDER_REGISTRY: AIProviderDescriptor[] = [
@@ -158,6 +191,49 @@ export const AI_PROVIDER_REGISTRY: AIProviderDescriptor[] = [
     },
   },
   {
+    // OpenCode Go（bz 线票 174/175 口径，2026-11-06 票 4 设置融合回归）：官方端点强制
+    // x-opencode-session 会话头（缺失一律 400 MissingSessionID），无 CORS 头 → 直走 requestUrl
+    id: 'opencode-go',
+    label: 'OpenCode Go',
+    endpoint: 'https://opencode.ai/zen/go/v1',
+    model: 'deepseek-v4-flash',
+    // 聚合通道：在售模型随官方池浮动，无官方上限可依 → 不设 maxOutputCap（同 Ollama 口径，尊重面板值）
+    defaultMaxTokens: 8192,
+    apiKeyKey: 'opencodeGoApiKey',
+    apiKeyLabel: 'OpenCode Go 密钥',
+    apiKeyDesc: 'OpenCode Go 的接口密钥',
+    extraHeaders: () => ({ 'x-opencode-session': opencodeSessionId() }),
+    noCors: true,
+    // 思考：原生 enable_thinking 二档（bz 票 175 方言表）
+    thinking: {
+      levels: [
+        THINK_AUTO,
+        { ...THINK_OFF, body: { enable_thinking: false } },
+        { ...THINK_ON, body: { enable_thinking: true } },
+      ],
+    },
+  },
+  {
+    // 智谱标准版（按量计费标准端点；bz 线票 175 口径回归）——与下方 Coding 套餐专用端点区分
+    id: 'zhipu',
+    label: '智谱',
+    endpoint: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4.7-flash',
+    // glm-4.7-flash 官方档未核（model-limits 未收录）→ 不设硬护栏，兜底档从低（用到了再核补）
+    defaultMaxTokens: 8192,
+    apiKeyKey: 'zhipuApiKey',
+    apiKeyLabel: '智谱密钥',
+    apiKeyDesc: '智谱标准版的接口密钥',
+    // 思考：智谱 thinking:{type} 方言二档
+    thinking: {
+      levels: [
+        THINK_AUTO,
+        { ...THINK_OFF, body: { thinking: { type: 'disabled' } } },
+        { ...THINK_ON, body: { thinking: { type: 'enabled' } } },
+      ],
+    },
+  },
+  {
     // Coding 套餐（Lite/Pro/Max）额度只在 coding 专用端点生效；走标准 paas/v4 会按量计费报余额不足
     id: 'zhipu-plan',
     label: '智谱 Plan',
@@ -176,6 +252,43 @@ export const AI_PROVIDER_REGISTRY: AIProviderDescriptor[] = [
         { ...THINK_LOW, body: { reasoning_effort: 'low' } },
         { ...THINK_HIGH, body: { reasoning_effort: 'high' } },
         { ...THINK_MAX, body: { reasoning_effort: 'max' } },
+      ],
+    },
+  },
+  {
+    id: 'siliconflow',
+    label: '硅基流动',
+    endpoint: 'https://api.siliconflow.cn/v1',
+    model: 'deepseek-ai/DeepSeek-V3', // 平台对 V3 系列升级不换 ID（bz 口径）
+    // 聚合通道：无官方上限可依 → 不设 maxOutputCap（同 Ollama 口径，尊重面板值）
+    defaultMaxTokens: 8192,
+    apiKeyKey: 'siliconflowApiKey',
+    apiKeyLabel: '硅基流动密钥',
+    apiKeyDesc: '硅基流动的接口密钥',
+    // 思考：原生 enable_thinking 二档（bz 票 175 方言表）
+    thinking: {
+      levels: [
+        THINK_AUTO,
+        { ...THINK_OFF, body: { enable_thinking: false } },
+        { ...THINK_ON, body: { enable_thinking: true } },
+      ],
+    },
+  },
+  {
+    id: 'volcano-ark',
+    label: '火山方舟',
+    endpoint: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-seed-1-6-flash-250828', // 方舟 Model ID 带日期后缀（bz 口径）
+    defaultMaxTokens: 8192,
+    apiKeyKey: 'volcanoArkApiKey',
+    apiKeyLabel: '火山方舟密钥',
+    apiKeyDesc: '火山方舟的接口密钥',
+    // 思考：豆包 thinking:{type} 方言二档
+    thinking: {
+      levels: [
+        THINK_AUTO,
+        { ...THINK_OFF, body: { thinking: { type: 'disabled' } } },
+        { ...THINK_ON, body: { thinking: { type: 'enabled' } } },
       ],
     },
   },
@@ -262,8 +375,10 @@ interface AIProvider {
   endpoint: string;
   apiKey: string;
   model?: string;
-  /** 附加请求头（仅对象 override 可带，如非 OpenAI 兼容服务的 anthropic-version） */
+  /** 附加请求头（对象 override 直带；注册表通道经 descriptor.extraHeaders 现算，如 opencode-go 会话头） */
   extraHeaders?: Record<string, string>;
+  /** 服务无 CORS 头 → 跳过 fetch 流式直走 requestUrl 非流式（注册表通道 noCors 带出） */
+  noCors?: boolean;
   /** 注册表默认 max_tokens（设置 per-provider 覆盖缺省时的兜底档） */
   defaultMaxTokens?: number;
 }
@@ -355,6 +470,8 @@ export async function getAIProvider(override?: string | AIOverrideObject): Promi
     apiKey: (key as string) || '',
     model: effModel || undefined,
     defaultMaxTokens,
+    ...(desc.noCors ? { noCors: true } : {}),
+    ...(desc.extraHeaders ? { extraHeaders: desc.extraHeaders() } : {}),
   });
 }
 
@@ -665,6 +782,9 @@ export class AIService {
     }
     const signal = mergedOptions.signal instanceof AbortSignal ? (mergedOptions.signal as AbortSignal) : undefined;
     const onDelta = typeof mergedOptions.onDelta === 'function' ? (mergedOptions.onDelta as (delta: string) => void) : undefined;
+    // 注册表 noCors 通道（opencode.ai 无 CORS 头，bz 线票 174 口径）：跳过必败的 fetch 流式
+    // 直走 requestUrl 非流式；该通道失败不再二次兜底（唯一通道已在跑，重发等于双倍计费）
+    if (provider.noCors) return await chatCompletionsNonStream(provider, body, signal);
     try {
       const content = await streamChatCompletions(provider, body, signal, onDelta);
       return content;

@@ -129,8 +129,10 @@ describe('getAIProvider 解析与缓存', () => {
     await expect(getAIProvider()).rejects.toThrow('未配置 智谱 Plan API Key');
   });
 
-  it('注册表（issue 411/ADR-0179）：只在册三条通道，每家字段齐全', () => {
-    expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual(['deepseek', 'zhipu-plan', 'ollama']);
+  it('注册表（issue 411/ADR-0179 收敛 + 票 4 回归四家）：在册七条通道，每家字段齐全', () => {
+    expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual([
+      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark', 'ollama',
+    ]);
     for (const p of AI_PROVIDER_REGISTRY) {
       expect(p.endpoint, p.id).toBeTruthy();
       expect(p.apiKeyLabel, p.id).toBeTruthy();

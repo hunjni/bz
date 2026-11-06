@@ -48,3 +48,7 @@
 - 副作用需知：DeepSeek 文档明确**思考模式下 temperature / presence_penalty / frequency_penalty 不报错也不生效**——auto 档下 auto-summary 的 `temperature: 0.3`、smartcat 的 `0.7` 一直是空转；关闭思考后它们才开始起作用，输出风格会变。
 - 已知遗留（不在本 ADR 范围）：`knowledge/mount-suggest` 仍硬编码 `reasoning_effort: 'low'`，故面板的「关闭」对它不生效——这是 ADR-0140 的实测决策（低档 7s / 关闭会退回标签式作答），不是缺陷；`review-ai-bugs.md` P1-6 的建议（把「建议低档」做成面板缺省值）留作后续。
 - 面板显示与请求注入自此同源：改档位表只动注册表一处，设置行与请求体同时跟着变（新增 provider 忘写档位表会被 `tests/core/ai.test.ts` 的「每家都要有档位表」断言拦住）。
+
+## 补记（2026-11-06，票 4 设置融合）：收敛七条
+
+设置层 bz↔BZG 融合（`.scratch/bzg-vs-bz-diff/settings-fusion-plan.md`）经用户拍板「AI 服务商通道搬」：bz 线在用而本仓已退役的四条通道**原样回归注册表**——`opencode-go` / `zhipu`（标准版）/ `siliconflow` / `volcano-ark`，端点、缺省模型、思考方言表逐字对齐 bz `core/ai.ts`（其票 174/175 口径：OpenCode Go 强制 `x-opencode-session` 会话头 + 无 CORS 直走 requestUrl 非流式；智谱/方舟 `thinking:{type}` 二档；OpenCode Go/硅基流动 `enable_thinking` 二档）。对应四个密钥键（`opencodeGoApiKey` / `zhipuApiKey` / `siliconflowApiKey` / `volcanoArkApiKey`）从 `RETIRED_AI_KEYS` 摘出——bz 血统库里 data.json 的存量密钥不再被清、直接复用。「用到了再加一行」的注册表口径不变，本次的「用到了」= bz 线实际在用；聚合通道与官方档未核的通道无输出上限可依，不设 `maxOutputCap`（同 Ollama 口径），兜底档 8192。

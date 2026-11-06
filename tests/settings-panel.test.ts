@@ -297,8 +297,10 @@ describe('设置面板（settings-panel）', () => {
       item.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     };
 
-    // 服务商下拉 = 注册表三条通道（custom 已退役）
-    expect(readOptions('AI 服务商')).toEqual(['DeepSeek', '智谱 Plan', 'Ollama（本地）']);
+    // 服务商下拉 = 注册表七条通道（custom 已退役；2026-11-06 票 4 回归四家）
+    expect(readOptions('AI 服务商')).toEqual([
+      'DeepSeek', 'OpenCode Go', '智谱', '智谱 Plan', '硅基流动', '火山方舟', 'Ollama（本地）',
+    ]);
     // deepseek：五档（有「关闭」、无「中」）
     expect(valOf('思考 reasoning')).toBe('跟随模型默认');
     expect(readOptions('思考 reasoning')).toEqual(['跟随模型默认', '关闭（省 token）', '低', '高', '最高']);
