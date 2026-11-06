@@ -10,6 +10,7 @@ import { notice } from '../core/notice';
 import { copySensitiveWithFallback } from '../core/utils';
 import { lockSafe, ensureSafeUnlocked } from '../encrypt';
 import { PasswordVaultAppController } from './ui';
+import { runQuickAddImport } from './import';
 import { DEFAULT_PW_CHARSET, clearPendingQuickPassword, setPendingQuickPassword } from './data';
 import { openPasswordQuickPicker, closePasswordQuickPicker } from './quick-pick';
 
@@ -103,6 +104,31 @@ export async function copyGeneratedPassword(app: App): Promise<void> {
       noticeCopy(ok, `已复制「${d.platform}」${d.account ? `（${d.account}）` : ''}的密码，60 秒后自动清空`)
     );
   });
+}
+
+/**
+ * 从 QuickAdd 密码本导入（命令 bz-password-vault-import-quickadd，QuickAdd 融合 2026-11-07）：
+ * 未解锁先弹主密码（同快速取密）→ 读 vault 内 QuickAdd 明文库 → 三元去重 → 确认弹窗
+ * （穿域皮）→ 批量一次落盘。读源/映射/去重/落盘全在 ./import（本函数只做解锁与 UI 收口）。
+ */
+export async function importQuickAddPasswordBook(app: App): Promise<void> {
+  try {
+    await ensurePasswordVault(app);
+  } catch {
+    notice('密码本初始化失败，请重试', 'error');
+    return;
+  }
+  if (!(await ensureSafeUnlocked('password-vault'))) return;
+  const c = getController();
+  try {
+    await c.dataManager.load();
+  } catch {
+    /* 载荷损坏等：按空清单处理（导入到空表照样成立） */
+  }
+  const r = await runQuickAddImport(app, c.dataManager);
+  if (r && r.imported > 0) {
+    c.uiManager.renderAll(); // 面板开着时（source=password-vault 不自重载）立即看到新条目
+  }
 }
 
 /**

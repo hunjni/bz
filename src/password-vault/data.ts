@@ -35,6 +35,25 @@ export interface PasswordVaultEntry {
   createdAt: string;
   /** 收藏（v1 原型新增字段；旧数据缺失默认 false） */
   fav: boolean;
+  /** 手机号（QuickAdd 密码本融合 2026-11-07；旧数据缺失默认 ''） */
+  phone?: string;
+  /** 自定义字段 key-value 对（QuickAdd 融合；旧数据缺失默认 {}；值一律 string） */
+  customFields?: Record<string, string>;
+  /** 账号生成方式（QuickAdd usernameTypes 同值域：手动输入/数字/字母/汉字/…；undefined 视同手动输入） */
+  accountGen?: string;
+  /** 密码生成方式（QuickAdd passwordTypes 同值域；undefined 视同手动输入/全局字符集生成） */
+  passwordGen?: string;
+}
+
+/** 自定义字段脏数据归一：非对象回落空表，值统一 String()（保数据不丢，P2 同款口径） */
+export function normalizeCustomFields(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!k) continue;
+    out[k] = typeof v === 'string' ? v : String(v ?? '');
+  }
+  return out;
 }
 
 /** 保险库清单条目约定：kind 值 + 虚拟路径/标题（与旧密码本域完全一致，共享同一数据） */
@@ -147,6 +166,10 @@ export class PasswordVaultDataManager {
       if (!item.createdAt) item.createdAt = new Date().toISOString();
       // fav 兼容：旧数据缺失默认 false
       if (item.fav === undefined) item.fav = false;
+      // QuickAdd 融合字段（2026-11-07）：同款兼容口径，旧数据缺失给默认
+      if (item.phone === undefined) item.phone = '';
+      item.customFields = normalizeCustomFields(item.customFields);
+      // accountGen/passwordGen 不补字段：undefined 即「手动输入」语义，读侧统一判定
       return item;
     });
     this.loadCache = { noteId: note.id, cipher };
@@ -309,7 +332,7 @@ export class PasswordVaultDataManager {
     await this.saveWithRollback(snap);
   }
 
-  /** 搜索：平台/账号/备注（与旧密码本同口径） */
+  /** 搜索：平台/账号/备注/网址（网址一路自 QuickAdd 密码本口径并入，2026-11-07） */
   search(keyword: string): PasswordVaultEntry[] {
     if (!this.unlocked) throw new Error('未解锁');
     // 空词返回拷贝（深审新-5）：渲染层对结果 .sort 就地排序，活引用会把排序回写 pwData
@@ -320,7 +343,8 @@ export class PasswordVaultDataManager {
       (item) =>
         (item.platform || '').toLowerCase().includes(lower) ||
         (item.account || '').toLowerCase().includes(lower) ||
-        (item.note || '').toLowerCase().includes(lower)
+        (item.note || '').toLowerCase().includes(lower) ||
+        (item.url || '').toLowerCase().includes(lower)
     );
   }
 

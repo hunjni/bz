@@ -1884,6 +1884,167 @@
 .bz-password-vault-qp .bz-popover-item .ac { font-size: var(--bz-font-meta); color: var(--bz-text-2, var(--text-muted)); font-family: var(--bz-font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .bz-password-vault-qp .bz-popover-item .key { font-size: var(--bz-font-caption); color: var(--bz-text-3, var(--text-faint)); flex-shrink: 0; }
 
+/* ═══ QuickAdd 密码本融合（2026-11-07）：账号生成条 / 手机号 / 自定义字段 ═══
+   弹窗内联生成条（hidden 属性收展——display 声明会压过 hidden，须显式配 [hidden] 规则） */
+.bz-password-vault-dialog .bz-password-vault-acctgen {
+  margin-top: 8px;
+  padding: 10px 11px;
+  border: 1px solid var(--pwv-line);
+  border-radius: 11px;
+  background: var(--pwv-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bz-password-vault-dialog .bz-password-vault-acctgen[hidden] { display: none; }
+.bz-password-vault-dialog .bz-password-vault-acctgen-types { display: flex; flex-wrap: wrap; gap: 6px; }
+.bz-password-vault-dialog .bz-password-vault-acctgen-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pwv-line);
+  background: var(--pwv-surface2);
+  color: var(--pwv-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background var(--bz-dur-fast), color var(--bz-dur-fast), border-color var(--bz-dur-fast);
+}
+.bz-password-vault-dialog .bz-password-vault-acctgen-pill.on {
+  background: var(--pwv-gold-soft);
+  color: #fff;
+  border-color: transparent;
+}
+.bz-password-vault-dialog .bz-password-vault-acctgen-len {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--pwv-muted);
+}
+.bz-password-vault-dialog .bz-password-vault-acctgen-len input {
+  width: 64px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+/* 自定义字段编辑区（弹窗） */
+.bz-password-vault-dialog .bz-password-vault-custom {
+  margin-top: var(--bz-space-md);
+  border-top: 1px solid var(--pwv-line);
+  padding-top: 12px;
+}
+.bz-password-vault-dialog .bz-password-vault-customhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--bz-font-meta);
+  font-weight: 600;
+  color: var(--pwv-muted);
+}
+.bz-password-vault-dialog .bz-password-vault-customadd {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--pwv-gold-ink);
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  border-radius: 999px;
+  padding: 4px 12px;
+  transition: background var(--bz-dur-fast);
+}@media (hover: hover) {
+
+.bz-password-vault-dialog .bz-password-vault-customadd:hover {
+  background: color-mix(in srgb, var(--interactive-accent) 24%, transparent);
+}
+}
+.bz-password-vault-dialog .bz-password-vault-customrows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.bz-password-vault-dialog .bz-password-vault-customrow { display: flex; align-items: center; gap: 6px; }
+.bz-password-vault-dialog .bz-password-vault-customrow input {
+  width: auto;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.bz-password-vault-dialog .bz-password-vault-customkey { flex: 2; }
+.bz-password-vault-dialog .bz-password-vault-customval { flex: 3; }
+.bz-password-vault-dialog .bz-password-vault-customrm {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  color: var(--pwv-muted);
+  transition: background var(--bz-dur-fast), color var(--bz-dur-fast);
+}@media (hover: hover) {
+
+.bz-password-vault-dialog .bz-password-vault-customrm:hover {
+  background: var(--pwv-gold-soft);
+  color: #fff;
+}
+}
+.bz-password-vault-dialog .bz-password-vault-customrm svg { width: 13px; height: 13px; }
+.bz-password-vault-dialog .bz-password-vault-customempty {
+  font-size: 12px;
+  color: var(--pwv-faint);
+  padding: 2px 0;
+}
+/* 手机号行 / 自定义字段详情行（桌面账号卡与移动 seg 同构；复制钮复用容器既有 .mini 规格） */
+.bz-password-vault-phonerow {
+  display: flex;
+  align-items: center;
+  gap: var(--bz-space-sm);
+  margin-top: 10px;
+  padding: 9px 11px;
+  background: var(--pwv-bg);
+  border: 1px solid var(--pwv-line);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.bz-password-vault-phonerow .lb { color: var(--pwv-faint); flex-shrink: 0; }
+.bz-password-vault-phonerow .val {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--pwv-mono);
+  color: var(--pwv-ink);
+  word-break: break-all;
+}
+.bz-password-vault-cfdetails {
+  margin-top: 10px;
+  padding: 4px var(--bz-space-md);
+  background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+  border-radius: 10px;
+}
+.bz-password-vault-cfrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  font-size: 12.5px;
+}
+.bz-password-vault-cfrow + .bz-password-vault-cfrow { border-top: 1px solid var(--pwv-line); }
+.bz-password-vault-cfrow .k {
+  color: var(--pwv-faint);
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bz-password-vault-cfrow .v {
+  flex: 1;
+  min-width: 0;
+  color: var(--pwv-ink);
+  word-break: break-all;
+  font-family: var(--pwv-mono);
+}
+.bz-password-vault-cfrow .mini { width: 24px; height: 24px; }
+.bz-password-vault-cfrow .mini svg { width: 13px; height: 13px; }
+
 /* ═══ 动效层注入件（src/password-vault/motion.ts；台账复用 encrypt/motion 同一块表） ═══
    覆层挂 body、本体 fixed 内联定位；此处只有覆层内部结构与 CSS 循环类——
    全部 pointer-events:none + aria-hidden，演出完自毁，终态 UI 与今天逐像素一致。 */

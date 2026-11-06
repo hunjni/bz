@@ -88,7 +88,7 @@ export function lockHTML(which: 'desk' | 'mob'): string {
       <div class="bz-password-vault-lock" data-lock="${which}"></div>`;
 }
 
-/** 添加/编辑密码条目弹窗 */
+/** 添加/编辑密码条目弹窗（QuickAdd 融合 2026-11-07：账号生成条 + 手机号 + 自定义字段） */
 export function modalHTML(which: 'desk' | 'mob'): string {
   return `
       <div class="bz-password-vault-modal" data-modal="${which}">
@@ -97,10 +97,20 @@ export function modalHTML(which: 'desk' | 'mob'): string {
           <div class="sub">带 * 为必填 · 平台与账号密码不可为空</div>
           <label>平台 *</label><input data-f="platform" placeholder="如 GitHub">
           <label>链接（可选）</label><input data-f="url" placeholder="https://…">
-          <label>账号 *</label><input data-f="account" placeholder="登录账号 / 邮箱 / 手机号">
+          <label>账号 *</label>
+          <div class="pwdrow"><input data-f="account" placeholder="登录账号 / 邮箱"><button class="gen" data-act="acct-gen" type="button" title="随机生成账号">生成</button></div>
+          <div class="bz-password-vault-acctgen" data-acctgen hidden>
+            <div class="bz-password-vault-acctgen-types" data-acctgen-types></div>
+            <div class="bz-password-vault-acctgen-len">长度 <input type="number" min="2" max="30" value="8" data-acctgen-len><button class="gen" data-act="acct-gen-run" type="button">生成填入</button></div>
+          </div>
+          <label>手机号（可选）</label><input data-f="phone" placeholder="13800138000" inputmode="tel">
           <label>密码 *</label>
           <div class="pwdrow"><input data-f="password" type="password" placeholder="密码" autocomplete="new-password"><button class="mini bz-touch-target--lg" data-act="pw-eye" type="button" title="显示密码">${ICONS.eye}</button><button class="gen" data-act="gen">生成</button></div>
           <label>备注（可选）</label><input data-f="note" placeholder="备用信息…">
+          <div class="bz-password-vault-custom">
+            <div class="bz-password-vault-customhead"><span>自定义字段</span><button class="bz-password-vault-customadd" data-act="custom-add" type="button">+ 添加字段</button></div>
+            <div class="bz-password-vault-customrows" data-custom-rows></div>
+          </div>
           <div class="err" data-f-err></div>
           <div class="btns"><button class="cancel" data-act="cancel">取消</button><button class="save" data-act="save">保存</button></div>
         </div>
@@ -245,6 +255,37 @@ export function platDetailShellHtml(opts: { platform: string; url: string; fav: 
     <div class="bz-password-vault-accts"></div>`;
 }
 
+// ==================== QuickAdd 融合片段（手机号/自定义字段/生成方式，2026-11-07） ====================
+
+/** 手机号行（有值才显示；复制钮与账号/密码同待遇，动作走 ui 层 copy-phone） */
+export function phoneRowHtml(d: PasswordVaultEntry, withId: boolean): string {
+  if (!d.phone) return '';
+  const idAttr = withId ? ` data-id="${escAttr(d.id)}"` : '';
+  return `<div class="bz-password-vault-phonerow"><span class="lb">手机号</span><span class="val">${esc(d.phone)}</span><button class="mini" data-act="copy-phone"${idAttr} title="复制手机号">${ICONS.copy}</button></div>`;
+}
+
+/** 自定义字段分节（有值才显示；逐条可复制——密保问题/恢复码的复制场景是刚需） */
+export function customFieldsHtml(d: PasswordVaultEntry, withId: boolean): string {
+  const pairs = Object.entries(d.customFields || {}).filter(([k]) => k);
+  if (!pairs.length) return '';
+  const idAttr = withId ? ` data-id="${escAttr(d.id)}"` : '';
+  const rows = pairs
+    .map(
+      ([k, v]) =>
+        `<div class="bz-password-vault-cfrow"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><button class="mini" data-act="copy-cf" data-cf-key="${escAttr(k)}"${idAttr} title="复制${escAttr(k)}">${ICONS.copy}</button></div>`
+    )
+    .join('');
+  return `<div class="bz-password-vault-cfdetails">${rows}</div>`;
+}
+
+/** 生成方式小字后缀（只有非手动输入才显示，减少噪音；拼在 meta 行「创建于 …」之后） */
+export function genMetaSuffix(d: PasswordVaultEntry): string {
+  const parts: string[] = [];
+  if (d.accountGen && d.accountGen !== '手动输入') parts.push('账号 ' + esc(d.accountGen));
+  if (d.passwordGen && d.passwordGen !== '手动输入') parts.push('密码 ' + esc(d.passwordGen));
+  return parts.length ? ' · ' + parts.join(' · ') : '';
+}
+
 /** 账号卡（桌面详情/搜索态单卡同构） */
 export function acctCardHtml(d: PasswordVaultEntry, shown: boolean): string {
   return `<div class="accrow">
@@ -256,8 +297,10 @@ export function acctCardHtml(d: PasswordVaultEntry, shown: boolean): string {
         <button class="mini" data-act="eye">${shown ? ICONS.eyeoff : ICONS.eye}</button>
         <button class="mini" data-act="copy-pw">${ICONS.copy}</button>
       </div>
+      ${phoneRowHtml(d, false)}
       ${d.note ? `<div class="note">${esc(d.note)}</div>` : ''}
-      <div class="meta">创建于 ${esc(fmtDate(d.createdAt))}${d.url ? ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.url.replace('https://', '')) + ' ↗</a>' : ''}</div>`;
+      ${customFieldsHtml(d, false)}
+      <div class="meta">创建于 ${esc(fmtDate(d.createdAt))}${d.url ? ' · <a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.url.replace('https://', '')) + ' ↗</a>' : ''}${genMetaSuffix(d)}</div>`;
 }
 
 // ==================== 移动行/页 ====================
@@ -290,7 +333,8 @@ export function mobPlatHeadHtml(opts: { platform: string; url: string; fav: bool
 
 /** 移动账号段（withId=平台页多账号态，按钮带 data-id；账号页单卡态不带）。
  *  呈报#16/P5：segmeta 网址从纯文本改为可点 <a data-extlink>（移动端此前点不开），
- *  点击由 ui 层拦截走 core openExternalUrl 单源（对齐桌面详情链接可点口径）。 */
+ *  点击由 ui 层拦截走 core openExternalUrl 单源（对齐桌面详情链接可点口径）。
+ *  QuickAdd 融合（2026-11-07）：手机号/自定义字段/生成方式与桌面卡同构。 */
 export function mobSegHtml(d: PasswordVaultEntry, shown: boolean, withId: boolean): string {
   // N17：id 与其余字段同口径 escAttr（id 由数据层生成，防御脏数据/手拼串吞 markup）
   const idAttr = withId ? ` data-id="${escAttr(d.id)}"` : '';
@@ -300,7 +344,9 @@ export function mobSegHtml(d: PasswordVaultEntry, shown: boolean, withId: boolea
           <div class="pwdline"><div class="pw ${shown ? '' : 'mask'}">${shown ? esc(d.password) : dots(d.password)}</div>
             <button class="mini bz-touch-target--lg" data-act="eye"${idAttr}>${shown ? ICONS.eyeoff : ICONS.eye}</button>
             <button class="mini bz-touch-target--lg" data-act="copy-pw"${idAttr}>${ICONS.copy}</button></div>
+          ${phoneRowHtml(d, withId)}
           ${d.note ? `<div class="note">${esc(d.note)}</div>` : ''}
-          <div class="segmeta">创建于 ${esc(fmtDate(d.createdAt))}${d.url ? ' · <a href="' + escAttr(d.url) + '" data-extlink>' + esc(d.url.replace('https://', '')) + ' ↗</a>' : ''}</div>
+          ${customFieldsHtml(d, withId)}
+          <div class="segmeta">创建于 ${esc(fmtDate(d.createdAt))}${d.url ? ' · <a href="' + escAttr(d.url) + '" data-extlink>' + esc(d.url.replace('https://', '')) + ' ↗</a>' : ''}${genMetaSuffix(d)}</div>
         </div>`;
 }

@@ -150,6 +150,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-password-vault-quick-gen',
   // 锁定密码本（2026-09-11 首页入口菜单；与保险库同库同锁）
   'bz-password-vault-lock',
+  // 从 QuickAdd 密码本导入（QuickAdd 融合 2026-11-07：读明文库 → 三元去重 → 批量落盘）
+  'bz-password-vault-import-quickadd',
   'bz-smartcat-open', 'bz-smartcat-chat', 'bz-smartcat-hide', 'bz-smartcat-dashboard',
   // 设置面板（ADR-0080）
   'bz-settings-panel-open',

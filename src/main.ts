@@ -97,7 +97,7 @@ import { openAttachMove, ensureAttachFileMenu, ATTACH_COMMAND_ID } from './attac
 // 统一保险库（encrypt 域，ADR-0085：密码/加密笔记/加密日记三资产单一面板）
 import { openEncrypt, encryptCurrentNote, lockEncrypt, changeSafePassword, unloadEncrypt, mountEncryptStatusBar, unmountEncryptStatusBar } from './encrypt';
 // 密码本（password-vault 域，ADR-0109 自统一保险库拆回独立域；ADR-0078 成型版，共享保险箱锁与数据）
-import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword } from './password-vault';
+import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook } from './password-vault';
 // 内容首页（home 域，ticket 177；旧入口页 launcher 已退役删除，ADR-0093）
 import { openHome, unloadHome } from './home';
 // recap 域面板已退役（ADR-0157）：总结链路一度迁 home 时间线卡动作行，
@@ -310,6 +310,9 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-password-vault-quick-gen', name: '快速生成密码', icon: 'wand-sparkles', callback: () => void quickGeneratePassword(getApp()) },
   // 锁定密码本（2026-09-11 首页入口菜单）：与保险库同库同锁（一把主密码）
   { id: 'bz-password-vault-lock', name: '锁定密码本', icon: 'lock', callback: () => lockPasswordVault(getApp()) },
+  // 从 QuickAdd 密码本导入（QuickAdd 融合 2026-11-07）：读 vault 内 QuickAdd 明文库 →
+  // 三元去重 → 确认 → 批量落盘；幂等可重复执行，原文件不动（导入验讫后由用户停用旧宏）
+  { id: 'bz-password-vault-import-quickadd', name: '从 QuickAdd 密码本导入', icon: 'download', callback: () => void importQuickAddPasswordBook(getApp()) },
   // 小橘陪伴猫（smartcat 域）。ADR-0254：整组受域开关 smartcatEnabled 管——关掉时这四条
   // 从命令面板撤下（注册处过滤 + 运行中拨开关即时增删，见 applySmartcatDomain）
   { id: 'bz-smartcat-open', name: '小橘', icon: DOMAIN_ICONS.smartcat, callback: () => openSmartCat(getApp()) },

@@ -33,9 +33,17 @@ import {
   PasswordVaultDataManager,
   DEFAULT_PW_CHARSET,
   consumePendingQuickPassword,
+  normalizeCustomFields,
   type PasswordVaultEntry,
   type PlatformGroup,
 } from './data';
+import {
+  ACCOUNT_GEN_TYPES,
+  clampAccountGenLength,
+  generateAccountString,
+  getLastAccountGen,
+  setLastAccountGen,
+} from './gen';
 import {
   ICONS,
   relTime,
@@ -334,6 +342,121 @@ export class PasswordVaultUIManager {
   /** 当前移动详情页若是「账号详情页」，记录其条目（E6：重建页内容时区分平台页/账号页） */
   private mobPageAccount: PasswordVaultEntry | null = null;
 
+  // ---------- QuickAdd 融合弹窗态（2026-11-07） ----------
+  /**
+   * 本次弹窗的账号生成方式：string=生成类型 / null=手动输入（保存清 accountGen）。
+   * 打开弹窗即带当前值（编辑态=原值、添加态=null）；生成填入改写、手填（input 事件）清 null。
+   * 生成填入对双实例同步写值（对齐 genPw 同内容语义），状态只有一份；程序赋值不触发
+   * input，无自清竞态。
+   */
+  private entryAccountGen: string | null = null;
+  /** 自定义字段编辑态（按弹窗实例分存；双实例打开时同源初始化，用户只编辑可见实例） */
+  private customPairs = new WeakMap<HTMLElement, Array<{ key: string; value: string }>>();
+
+  /** 展开/收起账号生成选择条：胶囊与长度按会话记忆初始化（展开即重建，收起即藏） */
+  private toggleAcctGenStrip(dlg: HTMLElement): void {
+    const strip = dlg.querySelector('[data-acctgen]') as HTMLElement | null;
+    if (!strip) return;
+    if (!strip.hidden) {
+      strip.hidden = true;
+      return;
+    }
+    const last = getLastAccountGen();
+    const typesEl = strip.querySelector('[data-acctgen-types]') as HTMLElement;
+    const lenInput = strip.querySelector('[data-acctgen-len]') as HTMLInputElement;
+    typesEl.innerHTML = '';
+    ACCOUNT_GEN_TYPES.forEach((t) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'bz-password-vault-acctgen-pill' + (t === last.type ? ' on' : '');
+      pill.textContent = t;
+      pill.addEventListener('click', () => {
+        typesEl.querySelectorAll('.bz-password-vault-acctgen-pill').forEach((p) => p.classList.remove('on'));
+        pill.classList.add('on');
+        setLastAccountGen(t, clampAccountGenLength(Number(lenInput.value)));
+      });
+      typesEl.appendChild(pill);
+    });
+    lenInput.value = String(last.length);
+    strip.hidden = false;
+  }
+
+  /** 生成填入：按当前胶囊/长度出串 → 双实例账号框同写 + 记 accountGen + 收起选择条 */
+  private runAcctGen(fromDlg: HTMLElement): void {
+    const strip = fromDlg.querySelector('[data-acctgen]') as HTMLElement | null;
+    const on = strip?.querySelector('.bz-password-vault-acctgen-pill.on') as HTMLElement | null;
+    const lenInput = strip?.querySelector('[data-acctgen-len]') as HTMLInputElement | null;
+    const type = on?.textContent || getLastAccountGen().type;
+    const len = clampAccountGenLength(Number(lenInput?.value));
+    setLastAccountGen(type, len);
+    const val = generateAccountString(type, len);
+    this.root!.querySelectorAll('.bz-password-vault-modal [data-f="account"]').forEach((inp) => {
+      (inp as HTMLInputElement).value = val;
+    });
+    this.entryAccountGen = type;
+    this.root!.querySelectorAll('[data-acctgen]').forEach((s) => ((s as HTMLElement).hidden = true));
+    motionGenFlash(fromDlg.querySelector('[data-f="account"]') as HTMLInputElement);
+    this.toast('已生成账号');
+  }
+
+  /** 重绘本实例的自定义字段行（增删行时重建；输入不重建不丢焦点） */
+  private renderCustomRows(dlg: HTMLElement): void {
+    const rows = dlg.querySelector('[data-custom-rows]') as HTMLElement;
+    const pairs = this.customPairs.get(dlg) || [];
+    rows.innerHTML = '';
+    pairs.forEach((pair, i) => {
+      const row = document.createElement('div');
+      row.className = 'bz-password-vault-customrow';
+      const keyInput = document.createElement('input');
+      keyInput.className = 'bz-password-vault-customkey';
+      keyInput.placeholder = '字段名';
+      keyInput.value = pair.key;
+      keyInput.addEventListener('input', () => {
+        pair.key = keyInput.value;
+      });
+      const valInput = document.createElement('input');
+      valInput.className = 'bz-password-vault-customval';
+      valInput.placeholder = '值';
+      valInput.value = pair.value;
+      valInput.addEventListener('input', () => {
+        pair.value = valInput.value;
+      });
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.className = 'bz-password-vault-customrm';
+      rm.title = '删除字段';
+      rm.innerHTML = ICONS.x;
+      rm.addEventListener('click', () => {
+        pairs.splice(i, 1);
+        this.renderCustomRows(dlg);
+      });
+      row.append(keyInput, valInput, rm);
+      rows.appendChild(row);
+    });
+    if (!pairs.length) {
+      const empty = document.createElement('div');
+      empty.className = 'bz-password-vault-customempty';
+      empty.textContent = '暂无自定义字段';
+      rows.appendChild(empty);
+    }
+  }
+
+  /** 收集本实例的自定义字段为 key-value 表（QuickAdd 同款口径：key/value 均非空才收） */
+  private collectCustomFields(dlg: HTMLElement): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const p of this.customPairs.get(dlg) || []) {
+      const k = p.key.trim();
+      const v = p.value.trim();
+      if (k && v) out[k] = v;
+    }
+    return out;
+  }
+
+  /** 自定义字段行序列化（dirty 对比口径：含未填完的行——开始编辑即算改动） */
+  private serializeCustomRows(dlg: HTMLElement): string {
+    return JSON.stringify(this.customPairs.get(dlg) || []);
+  }
+
   /** 绑定添加/编辑弹窗的保存/取消/生成按钮（双实例各一份） */
   private bindDialogs() {
     this.root!.querySelectorAll('.bz-password-vault-modal').forEach((modal) => {
@@ -357,6 +480,20 @@ export class PasswordVaultUIManager {
         pwInput.value = this.generatePassword();
         motionGenFlash(pwInput); // 动效层：新密码亮一记
         this.toast('已生成新密码');
+      });
+      // 账号生成（QuickAdd 融合 2026-11-07）：点「生成」展开内联选择条（类型胶囊 + 长度），
+      // 「生成填入」按当前选择出串写双实例账号框并记 accountGen；手填即清（input 事件）
+      dlg.querySelector('[data-act="acct-gen"]')?.addEventListener('click', () => this.toggleAcctGenStrip(dlg as HTMLElement));
+      dlg.querySelector('[data-act="acct-gen-run"]')?.addEventListener('click', () => this.runAcctGen(dlg as HTMLElement));
+      (dlg.querySelector('[data-f="account"]') as HTMLInputElement).addEventListener('input', () => {
+        this.entryAccountGen = null; // 手填改写账号：原生成方式不再描述这个账号
+      });
+      // 自定义字段（QuickAdd 融合）：行增删 + 键值对随输入记入本实例 pairs
+      dlg.querySelector('[data-act="custom-add"]')?.addEventListener('click', () => {
+        const pairs = this.customPairs.get(dlg as HTMLElement) || [];
+        pairs.push({ key: '', value: '' });
+        this.customPairs.set(dlg as HTMLElement, pairs);
+        this.renderCustomRows(dlg as HTMLElement);
       });
       // eye 切换（E5）：默认掩码，点击明文/掩码互换（对齐 encrypt 侧同弹窗）
       dlg.querySelector('[data-act="pw-eye"]')?.addEventListener('click', () => {
@@ -387,23 +524,27 @@ export class PasswordVaultUIManager {
           errEl.textContent = '账号和密码不能为空';
           return;
         }
-        const item = {
+        const item: Partial<PasswordVaultEntry> = {
           platform,
           url: get('url'),
           account: get('account'),
+          phone: get('phone'),
           password: get('password'),
           note: get('note'),
+          customFields: this.collectCustomFields(dlg as HTMLElement),
         };
+        // 账号生成方式：string=本次会话的生成类型 / null=手动输入（保存写 undefined 清掉）
+        item.accountGen = this.entryAccountGen || undefined;
         saving = true;
         if (saveBtn) saveBtn.disabled = true;
         try {
           if (this.editingId) {
             await this.dataManager.updateItem(this.editingId, item);
-            this.selPlatform = item.platform;
+            this.selPlatform = platform; // 校验已过非空；item.platform 是 Partial 可选型
             this.selAccount = this.editingId;
           } else {
             await this.dataManager.addItem(item);
-            this.selPlatform = item.platform;
+            this.selPlatform = platform;
             this.selAccount = this.dataManager.pwData[0]?.id ?? null;
           }
           this.closeEntryDialog(true); // 保存已落盘：强制直关，不走未保存确认
@@ -670,8 +811,9 @@ export class PasswordVaultUIManager {
         b.addEventListener('click', (e) => {
           e.stopPropagation();
           const act = b.getAttribute('data-act') || '';
-          if (act === 'copy-ac' || act === 'copy-pw') motionCopyBurst(b as HTMLElement); // 动效层：复制金屑
-          void this.handleAccountAction(d, act);
+          const cfKey = b.getAttribute('data-cf-key') || undefined; // copy-cf：字段键随按钮带出
+          if (act.startsWith('copy-')) motionCopyBurst(b as HTMLElement); // 动效层：复制金屑（账号/密码/手机号/自定义字段同款）
+          void this.handleAccountAction(d, act, cfKey);
         })
       );
       // bz 统一右键菜单 / 长按抽屉（编辑/删除/收藏收在这里，无 ⋮ 按钮）
@@ -704,8 +846,9 @@ export class PasswordVaultUIManager {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         const act = b.getAttribute('data-act') || '';
-        if (act === 'copy-ac' || act === 'copy-pw') motionCopyBurst(b as HTMLElement); // 动效层：复制金屑
-        void this.handleAccountAction(d, act);
+        const cfKey = b.getAttribute('data-cf-key') || undefined; // copy-cf：字段键随按钮带出
+        if (act.startsWith('copy-')) motionCopyBurst(b as HTMLElement); // 动效层：复制金屑（账号/密码/手机号/自定义字段同款）
+        void this.handleAccountAction(d, act, cfKey);
       })
     );
     attachItemActions(card, this.buildAccountActions(d), {
@@ -714,8 +857,8 @@ export class PasswordVaultUIManager {
     acctsEl.appendChild(card);
   }
 
-  /** 账号级动作分发（桌面卡片/详情/搜索态共用） */
-  private async handleAccountAction(d: PasswordVaultEntry, act: string) {
+  /** 账号级动作分发（桌面卡片/详情/搜索态共用；cfKey 仅 copy-cf 用——字段键随按钮带出） */
+  private async handleAccountAction(d: PasswordVaultEntry, act: string, cfKey?: string) {
     const t = (m: string, err = false) => this.toast(m, err);
     if (act === 'copy-ac') {
       // 呈报#21/P2：空值不执行复制（复制到空气还报成功），提示真实状态
@@ -724,6 +867,21 @@ export class PasswordVaultUIManager {
         return;
       }
       (await copySensitiveWithFallback(d.account)) ? t('账号已复制（60 秒后自动清空）') : t('复制失败，请手动复制', true);
+    } else if (act === 'copy-phone') {
+      // QuickAdd 融合（2026-11-07）：手机号复制与账号/密码同待遇（60s 剪贴板清空链路）
+      if (!d.phone) {
+        t('该条目无手机号');
+        return;
+      }
+      (await copySensitiveWithFallback(d.phone)) ? t('手机号已复制（60 秒后自动清空）') : t('复制失败，请手动复制', true);
+    } else if (act === 'copy-cf') {
+      // QuickAdd 融合：自定义字段逐条复制（密保问题/恢复码的刚需场景）
+      const val = cfKey ? (d.customFields || {})[cfKey] || '' : '';
+      if (!val) {
+        t('该字段没有值');
+        return;
+      }
+      (await copySensitiveWithFallback(val)) ? t(`「${cfKey}」已复制（60 秒后自动清空）`) : t('复制失败，请手动复制', true);
     } else if (act === 'copy-pw') {
       if (!d.password) {
         t('该条目无密码');
@@ -940,7 +1098,7 @@ export class PasswordVaultUIManager {
         const id = b.getAttribute('data-id') || '';
         const d = this.dataManager.pwData.find((x) => x.id === id);
         if (!d && a !== 'menu') return;
-        void this.handleAccountAction(d!, a);
+        void this.handleAccountAction(d!, a, b.getAttribute('data-cf-key') || undefined);
       })
     );
     // 长按抽屉（编辑/删除/收藏收在这里，无 ⋮ 按钮）
@@ -978,7 +1136,7 @@ export class PasswordVaultUIManager {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         const a = b.getAttribute('data-act') || '';
-        void this.handleAccountAction(d, a);
+        void this.handleAccountAction(d, a, b.getAttribute('data-cf-key') || undefined);
       })
     );
     const seg = this.mob.pageBody.querySelector('.bz-password-vault-seg') as HTMLElement;
@@ -1198,13 +1356,14 @@ export class PasswordVaultUIManager {
     (el as HTMLInputElement | null)?.focus();
   }
 
-  /** 添加/编辑弹窗的字段清单（快照与 dirty 对比共用同一份口径） */
-  private static readonly ENTRY_FIELDS = ['platform', 'url', 'account', 'password', 'note'] as const;
+  /** 添加/编辑弹窗的字段清单（快照与 dirty 对比共用同一份口径；phone 自 QuickAdd 融合并入） */
+  private static readonly ENTRY_FIELDS = ['platform', 'url', 'account', 'phone', 'password', 'note'] as const;
 
   /**
    * preset 扩展出 password（2026-09-24）：首页「快速生成密码」记下的待存密码经
    * maybeOpenPendingAdd 走这里预填——预填了就用预填值，没预填照旧自动生成，
    * 两条路都过 motionGenFlash 亮一记。
+   * QuickAdd 融合（2026-11-07）：编辑态回填手机号/自定义字段；账号生成方式与选择条复位。
    */
   openEntryDialog(
     editItem: PasswordVaultEntry | null = null,
@@ -1216,11 +1375,15 @@ export class PasswordVaultUIManager {
     }
     // 双实例同步显示（桌面 + 移动共享同一数据，同一弹窗内容）
     this.editingId = editItem ? editItem.id : null;
+    this.entryAccountGen = editItem?.accountGen || null; // 编辑态带原值：手填改写即清、生成改写即换
     const title = editItem ? '编辑密码条目' : '添加密码条目';
     const subtitle = '带 * 为必填 · 平台与账号密码不可为空';
     // 添加态密码一次生成、双实例共用（preset 预填同理）：两实例本就该同内容，
     // 分开生成会让移动实例揣着另一串密码，关闭守卫的快照对比也会误判 dirty
     const genPw = editItem ? null : preset?.password || this.generatePassword();
+    const srcPairs = editItem
+      ? Object.entries(editItem.customFields || {}).map(([key, value]) => ({ key, value }))
+      : [];
     this.root!.querySelectorAll('.bz-password-vault-modal').forEach((modal) => {
       const dlg = modal.querySelector('.bz-password-vault-dialog')!;
       dlg.querySelector('h3')!.textContent = title;
@@ -1230,6 +1393,11 @@ export class PasswordVaultUIManager {
         const input = dlg.querySelector(`[data-f="${f}"]`) as HTMLInputElement;
         input.value = editItem ? editItem[f] || '' : preset && f !== 'password' ? (preset[f as 'platform' | 'url'] as string) || '' : '';
       });
+      // 自定义字段：双实例同源初始化（同内容语义同 genPw），行渲染 + 选择条复位
+      this.customPairs.set(dlg as HTMLElement, srcPairs.map((p) => ({ ...p })));
+      this.renderCustomRows(dlg as HTMLElement);
+      const strip = dlg.querySelector('[data-acctgen]') as HTMLElement | null;
+      if (strip) strip.hidden = true;
       // N13：弹窗重开复位 eye 三件套——上次点过明文后，再开弹窗（含添加态自动生成的
       // 新密码）不得以明文示人
       const pwInput = dlg.querySelector('[data-f="password"]') as HTMLInputElement;
@@ -1257,6 +1425,7 @@ export class PasswordVaultUIManager {
       PasswordVaultUIManager.ENTRY_FIELDS.forEach((f) => {
         snap[f] = (dlg0.querySelector(`[data-f="${f}"]`) as HTMLInputElement).value;
       });
+      snap.custom = this.serializeCustomRows(dlg0 as HTMLElement);
       this.entrySnapshot = snap;
     }
   }
@@ -1265,15 +1434,17 @@ export class PasswordVaultUIManager {
    * 弹窗是否带未保存改动（2026-09-24 需求 1）：任一实例（desk/mob）任一字段偏离打开时
    * 快照即算。双实例打开时同步填同一值，用户只在可见端输入、不可见端保持快照原值，
    * 所以逐实例全查——中途跨断点（改窗口宽度）也不漏。快照缺失（弹窗没开过）视为干净。
+   * QuickAdd 融合：自定义字段行序列化一并参与对比（开始编辑即算改动，含未填完的行）。
    */
   private entryDialogDirty(): boolean {
     if (!this.entrySnapshot) return false;
     const snap = this.entrySnapshot;
     const dialogs = this.root!.querySelectorAll('.bz-password-vault-modal .bz-password-vault-dialog');
-    return Array.from(dialogs).some((dlg) =>
-      PasswordVaultUIManager.ENTRY_FIELDS.some(
-        (f) => ((dlg.querySelector(`[data-f="${f}"]`) as HTMLInputElement | null)?.value ?? '') !== snap[f]
-      )
+    return Array.from(dialogs).some(
+      (dlg) =>
+        PasswordVaultUIManager.ENTRY_FIELDS.some(
+          (f) => ((dlg.querySelector(`[data-f="${f}"]`) as HTMLInputElement | null)?.value ?? '') !== snap[f]
+        ) || this.serializeCustomRows(dlg as HTMLElement) !== snap.custom
     );
   }
 
