@@ -12,10 +12,11 @@ const mode = process.argv[2] === "production" ? "production" : process.argv[2] =
 const prod = mode === "production";
 
 // 构建产物直接输出到 vault 的插件目录（安装即用）。
-// BZ_VAULT_DIR 可覆盖落点（开发时指向测试库，如 E:/Obsidian/测试/.obsidian/plugins/bz），
-// 缺省仍是主库 —— 发布七步依赖这个缺省值，别改。
+// BZ_VAULT_DIR 可覆盖落点（开发时指向测试库），
+// 缺省 = 本机实际在用的库（2026-11-06 改：旧缺省「E:/Obsidian/叫我包仔/bz」是个无数据空壳，
+// 用户真库在笔记汇总库且插件目录名为 BZG——发布七步依赖这个缺省值直出主库 + 仓库根）。
 const VAULT_PLUGIN_DIR =
-  process.env.BZ_VAULT_DIR || "E:/Obsidian/叫我包仔/.obsidian/plugins/bz";
+  process.env.BZ_VAULT_DIR || "N:/仓库/仓库-新/-0.笔记汇总库/.obsidian/plugins/BZG";
 // 发布版 main.js 同步到仓库根目录（git 跟踪，README「手动安装」/ GitHub Release 以此为准）
 const RELEASE_MAIN = path.join(process.cwd(), "main.js");
 
@@ -39,14 +40,28 @@ const context = await esbuild.context({
   outfile: path.join(VAULT_PLUGIN_DIR, "main.js"),
 });
 
-// 同步静态资源：manifest.json / styles.css
+// 同步静态资源：manifest.json / styles.css。
+// manifest 守卫：库内已装插件的 id 若与仓库 manifest（bz）不同（如 BZG fork 变体，id=BZG），
+// 不覆盖——插件身份由库自持（community-plugins.json 的启用记录按 id 记），覆盖即失配。
 function copyStatic() {
   for (const file of ["manifest.json", "styles.css"]) {
     const src = path.join(process.cwd(), file);
-    if (fs.existsSync(src)) {
-      fs.copyFileSync(src, path.join(VAULT_PLUGIN_DIR, file));
-      console.log(`✓ copied ${file}`);
+    if (!fs.existsSync(src)) continue;
+    const dest = path.join(VAULT_PLUGIN_DIR, file);
+    if (file === "manifest.json" && fs.existsSync(dest)) {
+      try {
+        const cur = JSON.parse(fs.readFileSync(dest, "utf8"));
+        const next = JSON.parse(fs.readFileSync(src, "utf8"));
+        if (cur.id !== next.id) {
+          console.log(`• skipped manifest.json（库内 id=${cur.id} ≠ 仓库 id=${next.id}，插件身份不覆盖）`);
+          continue;
+        }
+      } catch {
+        /* 库内 manifest 解析失败 → 按损坏处理，照常覆盖救回 */
+      }
     }
+    fs.copyFileSync(src, dest);
+    console.log(`✓ copied ${file}`);
   }
 }
 
