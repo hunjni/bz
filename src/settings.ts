@@ -166,7 +166,7 @@ export default interface BzSettings {
   memoDoneWindow: string;
   // 退役：memoDueFormat（到期时间格式）——口径固定相对，键与设置行一并下线，data.json 残留值忽略
 
-  // ===== 📖 日记本（ADR-0115：旧 12 键按消费面收编为 3 键 + 2 跨域读；退役键 data.json 残留值忽略）=====
+  // ===== 📖 日记本（ADR-0115：旧 12 键按消费面收编为 3 键 + 2 跨域读；ADR-0285 增隐私门；退役键 data.json 残留值忽略）=====
   /** 📂 日记目录 */
   diaryDirectory: string;
   /** ✉️ 信目录 */
@@ -175,6 +175,10 @@ export default interface BzSettings {
   useFileDateTime: boolean;
   /** 📄 每卷装多少则（历史键名仍叫 pageSize）：一册只摊开一卷，凑够就另装一卷（缺省 50；0/缺失按缺省） */
   diaryPageSize: number;
+  /** 🔒 日记隐私门（ADR-0285，语义自 bz ADR-0106 移植）：开启时日记内容在任何 AI 链路上不可达——
+   *  recap 总结的 AI 输入剔除日记数字与痕迹、小橘记忆对 diary 源整条豁免（不落行为/记忆流、
+   *  不打分、不进反思素材与对话注入）。缺省 true，仅显式 false 才关闭（宁紧勿松）；存量流不追溯清洗 */
+  diaryPrivacyGuard: boolean;
   // 跨域读：影视目录走影院域 cinemaFolderPath、书库目录走书架墙域 resolveFolderPath（ADR-0115，
   // 用户拍板「影视部分走影院的」）；退役：movieDirectory/showTagCount/diaryBatchSize/diaryTagShowEmoji/
   // diaryContentRenderMode/diaryTagSortMode/diaryDefaultDateFilter/diaryDefaultSelectedTag/diaryJumpToEditAfterSave
@@ -1052,11 +1056,12 @@ export const DEFAULT_SETTINGS: BzSettings = {
   memoSkin: 'editorial',
   memoLayout: 'default',
 
-  // 日记本（ADR-0115：3 键；影视/书库目录跨域读，退役键见接口注释）
+  // 日记本（ADR-0115：3 键 + ADR-0285 隐私门；影视/书库目录跨域读，退役键见接口注释）
   diaryDirectory: '',
   letterDirectory: '',
   useFileDateTime: false,
   diaryPageSize: 50,
+  diaryPrivacyGuard: true,
 
   // 目录缺省留空（2026-10-30）：新库不替用户猜位置，剪藏本主界面走「未配置」空态引导他设一次
   articleDirectory: '',

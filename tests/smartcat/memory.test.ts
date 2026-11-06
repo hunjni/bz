@@ -11,7 +11,12 @@ import { requestUrl } from '../mock-obsidian-entry';
 import type { SmartCatData, MemoryStreamEntry } from '../../src/smartcat/types';
 
 // ticket 160：巩固参数走 BzSettings smartcat* 键——mock settings-provider 控制覆盖值（其余键缺省）
-const mockSettings: Record<string, any> = { behaviorMaxDays: 30, behaviorMaxCount: 2000 };
+const mockSettings: Record<string, any> = {
+  behaviorMaxDays: 30,
+  behaviorMaxCount: 2000,
+  // 本组验证去重/边界/打分链路本身——显式关隐私门放行 diary 源；隐私门语义由 adr0285-privacy-gate.test.ts 覆盖（ADR-0285）
+  diaryPrivacyGuard: false,
+};
 vi.mock('../../src/core/settings-provider', () => ({
   tryGetSettings: () => mockSettings,
 }));

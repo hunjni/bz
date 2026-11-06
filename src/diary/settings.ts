@@ -1,5 +1,5 @@
 /**
- * 日记本设置 schema（ADR-0115：旧 diary 12 键按消费面收编为 3 键 + 2 跨域读）。
+ * 日记本设置 schema（ADR-0115：旧 diary 12 键按消费面收编为 3 键 + 2 跨域读；ADR-0285 增「隐私」组）。
  * 「外观」沿用 issue 246 范式（diarySkin 布局行「媒体墙」+ diarySkinTheme 主题行「画廊白」layoutKey 联动）；
  * 「目录」仅日记/信两键（影视走影院域 cinemaFolderPath、书库走书架墙域 resolveFolderPath，跨域读）；
  * 「显示」useFileDateTime（写日记弹窗时间口径）。
@@ -46,6 +46,14 @@ export function diarySettingsSchema(): SettingsSchema {
             max: 500,
             step: 10,
           },
+        ],
+      },
+      {
+        // 隐私组（ADR-0285 日记隐私门，语义自 bz ADR-0106）：日记内容不上云的硬开关
+        icon: 'shield',
+        name: '隐私',
+        rows: [
+          { type: 'toggle', name: '日记隐私门', desc: '开启后日记内容绝不发送给在线 AI', binding: { key: 'diaryPrivacyGuard' } },
         ],
       },
     ],

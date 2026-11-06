@@ -138,6 +138,20 @@ describe('buildRecapDigest / buildSummaryPrompt', () => {
     expect(prompt).toContain('只输出总结正文');
     expect(prompt).toContain('【今日数字】');
   });
+
+  it('日记隐私门（ADR-0285）：excludeDiary 时数字段与日记痕迹双双剔除，不传 opts 的本地路径不受影响', () => {
+    const withDiary: RecapData = {
+      summary: DATA.summary,
+      items: [{ domain: 'diary', ts: 0, timeLabel: '08:00', text: '写《晨间闪念》' }, ...DATA.items],
+      failed: [],
+    };
+    const gated = buildRecapDigest(withDiary, { excludeDiary: true });
+    expect(gated).not.toContain('日记 2 条');
+    expect(gated).not.toContain('写《晨间闪念》');
+    expect(gated).toContain('完成『晨跑』');
+    // 本地写回路径（numbersLine 不接 opts）照旧带日记数字——写盘非上传
+    expect(numbersLine(withDiary.summary, withDiary.failed)).toContain('日记 2 条');
+  });
 });
 
 describe('sanitizeSummaryText / buildEntryContent / isRecapEntry', () => {
@@ -187,6 +201,30 @@ describe('generateRecapContent', () => {
     expect(r.content).toContain('今日数字：日记 2 条');
     expect(chat).toHaveBeenCalledTimes(1);
     expect(String(chat.mock.calls[0][0])).toContain('完成『晨跑』');
+  });
+
+  it('日记隐私门（ADR-0285）：缺省开启时提示词不含日记数字与痕迹；显式 false 才放行', async () => {
+    const withDiary: RecapData = {
+      summary: DATA.summary,
+      items: [{ domain: 'diary', ts: 0, timeLabel: '08:00', text: '写《晨间闪念》' }, ...DATA.items],
+      failed: [],
+    };
+    const chat = vi.fn(async (_prompt: string) => '今天节奏不错。');
+    mockedGetProvider.mockResolvedValue({} as never);
+    mockedCreateAI.mockReturnValue({ chat } as never);
+
+    // beforeEach 缺省 DEFAULT_SETTINGS：diaryPrivacyGuard=true → AI 输入剔除日记
+    await generateRecapContent(withDiary);
+    let prompt = String(chat.mock.calls[0][0]);
+    expect(prompt).not.toContain('写《晨间闪念》');
+    expect(prompt).not.toContain('日记 2 条');
+    expect(prompt).toContain('完成『晨跑』');
+
+    setSettingsProvider(() => ({ ...DEFAULT_SETTINGS, diaryPrivacyGuard: false }));
+    await generateRecapContent(withDiary);
+    prompt = String(chat.mock.calls[1][0]);
+    expect(prompt).toContain('写《晨间闪念》');
+    expect(prompt).toContain('日记 2 条');
   });
 
   it('AI 抛错：降级模板、给人话原因，且不写任何盘（调用方才决定写入）', async () => {

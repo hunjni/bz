@@ -21,7 +21,8 @@ import {
   __setDiarySettleMsForTests, __getDiaryTimersForTests, __getDiaryTrackedForTests,
 } from '../../src/smartcat/index';
 
-let settings: any = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true };
+// diaryPrivacyGuard: false——本组验证日记结算链路本身；隐私门语义由 adr0285-privacy-gate.test.ts 覆盖（ADR-0285）
+let settings: any = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryPrivacyGuard: false };
 
 /** 条目文件路径（ADR-0131：题目 `YYMMDDHHmm(-N)` 数字简写） */
 function entryPath(date: string, time: string): string {
@@ -80,7 +81,7 @@ beforeEach(() => {
   });
   resetObsidianMocks();
   document.body.innerHTML = '';
-  settings = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryDirectory: '我的/日记', letterDirectory: '我的/信', articleDirectory: '归档/网页剪藏'};
+  settings = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryPrivacyGuard: false, diaryDirectory: '我的/日记', letterDirectory: '我的/信', articleDirectory: '归档/网页剪藏'};
   unloadSmartCat();
   __setDiarySettleMsForTests(60); // 注入短计时（unload 会复位，须在 unload 之后设置）
 });

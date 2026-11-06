@@ -28,7 +28,8 @@ import { CAT_CONTAINER_ID } from '../../src/smartcat/ui';
 import { isoWeekKey } from '../../src/smartcat/rhythm';
 import { DAY_MS, defaultSmartCatData, getSmartcatFilePath } from '../../src/smartcat/data';
 
-let settings: any = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true };
+// diaryPrivacyGuard: false——本组验证 vault 活动路由链路本身；隐私门语义由 adr0285-privacy-gate.test.ts 覆盖（ADR-0285）
+let settings: any = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryPrivacyGuard: false };
 
 function makeApp() {
   const vault = new MockVault();
@@ -87,7 +88,7 @@ beforeEach(() => {
   });
   resetObsidianMocks();
   document.body.innerHTML = '';
-  settings = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryDirectory: '我的/日记', letterDirectory: '我的/信', articleDirectory: '归档/网页剪藏'};
+  settings = { storagePath: 'CONFIG/STORAGE', smartcatEnabled: true, diaryPrivacyGuard: false, diaryDirectory: '我的/日记', letterDirectory: '我的/信', articleDirectory: '归档/网页剪藏'};
   unloadSmartCat();
   resetAIProviderCache();
   setAISettingsProvider(() => settings);

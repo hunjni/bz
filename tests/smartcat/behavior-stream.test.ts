@@ -17,6 +17,8 @@ import type { SmartCatData, MemoryStreamEntry, BehaviorItem } from '../../src/sm
 const mockSettings: Record<string, any> = {
   behaviorMaxDays: 30,
   behaviorMaxCount: 2000,
+  // 本组验证双写/裁剪链路本身——显式关隐私门放行 diary 源；隐私门语义由 adr0285-privacy-gate.test.ts 覆盖（ADR-0285）
+  diaryPrivacyGuard: false,
 };
 vi.mock('../../src/core/settings-provider', () => ({
   tryGetSettings: () => mockSettings,
