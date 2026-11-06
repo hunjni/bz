@@ -30,6 +30,10 @@ describe('bookshelf applyDefaultView（issue 194）', () => {
     applyDefaultView();
     expect(M.side).toBe('unread');
     expect(M.sortMode).toBe('title');
+    // 现行选项值 'time'（issue 218 三档）→ 时长最长（票 3 修：此前不被消费端认得，落到 recent）
+    setSettingsProvider(() => ({ bookshelfSortMode: 'time' } as any));
+    applyDefaultView();
+    expect(M.sortMode).toBe('time');
     // 存量值映射（issue 218）：date/author → recent、progress → time
     setSettingsProvider(() => ({ bookshelfSortMode: 'date' } as any));
     applyDefaultView();
@@ -37,6 +41,9 @@ describe('bookshelf applyDefaultView（issue 194）', () => {
     setSettingsProvider(() => ({ bookshelfSortMode: 'progress' } as any));
     applyDefaultView();
     expect(M.sortMode).toBe('time');
+    setSettingsProvider(() => ({ bookshelfSortMode: 'author' } as any));
+    applyDefaultView();
+    expect(M.sortMode).toBe('recent');
   });
 
   it('非法值回落（未知 side 回 all、未知排序回 recent）', () => {
@@ -84,7 +91,7 @@ describe('bookshelf 设置 schema（issue 194）', () => {
     expect(sort.options.map((o: any) => o.value)).toEqual(['recent', 'time', 'title']);
     // 默认值与选项集一致
     expect(DEFAULT_SETTINGS.bookshelfDefaultSide).toBe('all');
-    expect(DEFAULT_SETTINGS.bookshelfSortMode).toBe('date'); // 存量键值不迁移（applyDefaultView 零感知映射）
+    expect(DEFAULT_SETTINGS.bookshelfSortMode).toBe('recent'); // 票 3 修：旧缺省 'date' 是别名值，改取合法档（存量值 applyDefaultView 零感知映射不变）
     expect(DEFAULT_SETTINGS.bookshelfSkin).toBe('nordic');
   });
 });

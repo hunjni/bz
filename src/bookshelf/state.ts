@@ -95,7 +95,9 @@ export function applyDefaultView(): void {
   M.catFilter = 'all';
   const sort = s.bookshelfSortMode;
   if (sort === 'title') M.sortMode = 'title';
-  else if (sort === 'progress') M.sortMode = 'time';
+  // 'time'=现行选项值（issue 218 三档）；'progress'=存量旧值。票 3 修：选项值 'time' 此前不被
+  // 消费端认得，选「时长最长」实际按最近排；date/author/未知 → recent（零感知映射，接口注释契约）
+  else if (sort === 'time' || sort === 'progress') M.sortMode = 'time';
   else M.sortMode = 'recent';
 }
 

@@ -238,7 +238,8 @@ export default interface BzSettings {
    *  非法值回落 all。issue 194） */
   bookshelfDefaultSide: string;
   /** 📚 书架墙：默认排序（recent=最近读完/time=时长最长/title=书名，issue 218 三档；
-   *  存量值零感知迁移 date/author→recent、progress→time（state.applyDefaultView）；非法值回落 recent） */
+   *  存量值零感知迁移 author→recent、progress→time、date→recent（state.applyDefaultView）；非法值回落 recent。
+   *  缺省 2026-11-06（票 3）起取合法档 recent——旧缺省 'date' 是别名值，行为等于 recent 但设置行不显示选中） */
   bookshelfSortMode: string;
   /** 📚 书架墙：面板皮肤（issue 216/236；nordic=雪松白默认，五选一，设置面板 choiceCards） */
   bookshelfSkin: string;
@@ -1104,7 +1105,8 @@ export const DEFAULT_SETTINGS: BzSettings = {
   // 书架墙（bookshelf；空 = 未配置，运行时回落旧 libraryFolderPath 存量值——零感知迁移）
   bookshelfFolderPath: '',
   bookshelfDefaultSide: 'all',
-  bookshelfSortMode: 'date',
+  // 票 3（2026-11-06）：缺省取合法档 recent——旧缺省 'date' 是别名值，行为等于 recent 但设置行不显示选中
+  bookshelfSortMode: 'recent',
   bookshelfSkin: 'nordic',
   bookshelfLayout: 'default',
 
