@@ -214,7 +214,7 @@ describe('分组卡片结构（2026-08 方案 A）与文案规范', () => {
     });
   }
 
-  it('桌面端六组：外观/互动/记忆/记忆来源/存储与记忆/数据面板，图标与项数徽标正确', () => {
+  it('桌面端七组：电源/外观/互动/记忆/记忆来源/存储与记忆/数据面板，图标与项数徽标正确', () => {
     const hooks = { saves: [] as any[], appearances: [] as string[] };
     Platform.isMobile = false;
     openWith(baseConfig(), hooks);
@@ -228,12 +228,15 @@ describe('分组卡片结构（2026-08 方案 A）与文案规范', () => {
         count: g.querySelector('.bz-settings-group-count')!.textContent,
       }));
     expect(heads).toEqual([
+      // 2026-11-06 票 2 设置融合：「电源」组恢复（启用小橘单行，默认仍关；10-29 撤下的一行经拍板回域页）
+      { icon: 'power', name: '电源', count: '1 项' },
       // 2026-09-12：原「可视化」组（单按钮行）并入末尾「数据面板」组 → 九组变八组
       { icon: 'palette', name: '外观', count: '1 项' },
       { icon: 'message-circle', name: '互动', count: '4 项' },
       { icon: 'archive', name: '记忆', count: '6 项' },
-      // ADR-0069 记忆目录（记忆目录流）：多文件夹选择（path-picker 多选）；组名改「记忆来源」
-      { icon: 'folder-open', name: '记忆来源', count: '1 项' },
+      // ADR-0069 记忆目录（记忆目录流）：多文件夹选择（path-picker 多选）；组名改「记忆来源」；
+      // 2026-11-06 票 2：「读取笔记库」+「禁止读取目录」（票 307 / bz ADR-0134 语义移植）→ 3 项
+      { icon: 'folder-open', name: '记忆来源', count: '3 项' },
       // P3 新增三组（ticket 123）
       { icon: 'database', name: '存储与记忆', count: '2 项' },
       // 2026-09-19 审计 A13：「记忆巩固」（3 项）与「关联」（2 项）两组已从面板移除——

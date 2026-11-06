@@ -857,7 +857,9 @@ function externalToolGroupRows(): SettingsRow[] {
  *  2026-10-26：外部工具组不在这儿，已收进 AI 页（用户拍板：工具与模型同页配齐）。
  *  2026-10-29：**「功能域」组撤下**（用户拍板）——小橘默认关闭（DEFAULT_SETTINGS.smartcatEnabled
  *  改 false），这一组只剩它一行，摆一个「默认关掉的功能」的开关没有意义。键与整域总闸的
- *  行为原样保留（ADR-0254 的语义不变），开回去走 data.json 的 `"smartcatEnabled": true`。 */
+ *  行为原样保留（ADR-0254 的语义不变），开回去走 data.json 的 `"smartcatEnabled": true`。
+ *  2026-11-06（票 2 设置融合）：开关恢复进 smartcat 域页「电源」组（用户拍板：手改 data.json
+ *  对用户太狠；默认仍关不变，offMode 三档不搬——BZG 是域级总闸语义，无 stop/hide/lazy 分档）。 */
 export function generalSettingsSchema(): SettingsSchema {
   return {
     groups: [

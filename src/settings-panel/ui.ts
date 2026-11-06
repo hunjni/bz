@@ -177,6 +177,12 @@ const schemaLoaders: Record<string, () => Promise<SettingsSchema>> = {
       settingsKeys: {
         enabled: (tryGetSettings() as Record<string, unknown>).smartcatEnabled !== false,
       },
+      // 票 2（2026-11-06 设置融合）：域内回调接线——数据面板直达 / 记忆目录变更即同步 /
+      // 读取笔记库与禁止目录变更对账（拆装同步器 + 存量回删/清库）。动态 import 防面板加载拖起整域。
+      onOpenDashboard: () => { void import('../smartcat/dashboard').then((m) => void m.openSmartcatDashboard(app)); },
+      onMemoryDirectoriesChanged: () => { void import('../smartcat/index').then((m) => m.smartcatMemoryDirectoriesChanged()); },
+      onNoteSourceChanged: (on) => { void import('../smartcat/index').then((m) => m.smartcatNoteSourceChanged(on)); },
+      onExcludedDirectoriesChanged: () => { void import('../smartcat/index').then((m) => m.smartcatExcludedDirectoriesChanged()); },
     });
   },
 };

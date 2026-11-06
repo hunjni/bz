@@ -202,6 +202,8 @@ export function hideChatPanel(panels: SmartcatPanels): void {
  * - 外观组 13 皮肤色块网格 = custom 插槽（无 Setting 行，不计徽标）；
  * - 「打开数据面板」= button 行（onOpenDashboard 缺省时不挂组）；
  * - ticket 100 文案修正：行为流/关联窗口数字范围去括号改写自然句（键名/行为不动）。
+ * 2026-11-06（票 2 设置融合）：新增「电源」组（启用小橘单行，默认仍关——10-29 撤下的一行经拍板
+ * 恢复进域页）与「记忆来源」组「读取笔记库」「禁止读取目录」两行（票 307 / bz ADR-0134 语义移植）。
  * 置于模块顶层供文案 lint 直接引用；opts 仅在渲染/交互时经闭包引用，工厂构建无副作用。 */
 export function smartcatSettingsSchema(opts: {
   getConfig: () => any;
@@ -211,6 +213,10 @@ export function smartcatSettingsSchema(opts: {
   onMemoryDirectoriesChanged?: (dirs: string[]) => void;
   onOpenDashboard?: () => void;
   onAppearanceChanged?: (appearance: string) => void;
+  /** 「读取笔记库」开关变更回调（票 307：index 注入——拆装同步器 + 清库/补扫对账） */
+  onNoteSourceChanged?: (on: boolean) => void;
+  /** 禁止读取目录变更回调（票 307：index 注入——存量引用当场回删） */
+  onExcludedDirectoriesChanged?: () => void;
 }): SettingsSchema {
   /** 域 config 键绑定（save 仅写 smartcat 数据） */
   const bindConfig = (key: string) => ({
@@ -271,6 +277,16 @@ export function smartcatSettingsSchema(opts: {
   // ===== 移动端组（settingsKeys 外部绑定；desc 为 smartcat 专属文案逐字对齐现状）=====
   return {
     groups: [
+      {
+        // 电源组（票 2 拍板 2026-11-06）：「启用小橘」单行恢复——10-29「功能域」组撤下后开小橘要
+        // 手改 data.json，此处补回正经入口；默认仍关不变。offMode 三档不搬（BZG 是域级总闸语义
+        // ADR-0254）。直绑 data.json 键；main.ts 启动门控读取，运行中切换重启后生效。
+        icon: 'power',
+        name: '电源',
+        rows: [
+          { type: 'toggle', name: '启用小橘', desc: '关闭后小橘整域停用，重启 Obsidian 后生效', binding: { key: 'smartcatEnabled' } },
+        ],
+      },
       lookGroup,
       {
         icon: 'message-circle',
@@ -317,6 +333,30 @@ export function smartcatSettingsSchema(opts: {
         // 2026-09-12：组名「记忆目录」→「记忆来源」（组内行同名易混；来源语义更准）
         name: '记忆来源',
         rows: [
+          // 「读取笔记库」总开关（票 307 / bz ADR-0134 语义移植）：关 = 清空笔记记忆库并停止读取
+          //（引用是纯派生数据，重开全量重扫可逆）；noteSource 键在 smartcat.json config（缺省开，首次暴露 UI）
+          { type: 'toggle', name: '读取笔记库', desc: '关闭后清空笔记记忆并停止读取', binding: bindConfig('noteSource'), onChange: (v) => opts.onNoteSourceChanged?.(v) },
+          // 禁止读取目录（票 307 / bz ADR-0134）：读取入口级拦截——命中目录的文件内容根本不被读取，
+          // 命中即回删记忆库存量引用，跨会话残留重启自愈（dropExcludedRefs 挂同步器 init/syncDirectories 双挂点）
+          {
+            type: 'path',
+            mode: 'multi',
+            name: '禁止读取目录',
+            desc: '这些目录里的笔记小橘一律不读',
+            binding: {
+              get: () => normalizeMemoryDirectories((tryGetSettings() as any).smartcatExcludedDirectories),
+              set: () => {},
+              save: () => {},
+            },
+            pickerTitle: '选择禁止读取的文件夹',
+            pickerDesc: '这些文件夹（含子文件夹）里的笔记小橘不读、不入记忆',
+            onChange: (list) => {
+              const next = normalizeMemoryDirectories(list);
+              (getSettings() as any).smartcatExcludedDirectories = next;
+              void saveSettings();
+              opts.onExcludedDirectoriesChanged?.();
+            },
+          },
           // 通用 path 行（multi chips，两渲染器统一实现——custom 套 renderPathSettingRow 已退役）
           {
             type: 'path',

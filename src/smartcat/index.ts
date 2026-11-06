@@ -10,7 +10,7 @@
 import type { App } from 'obsidian';
 import { notice } from '../core/notice';
 import { stripMdExt } from '../core/utils';
-import { getSettings } from '../core/settings-provider';
+import { getSettings, tryGetSettings } from '../core/settings-provider';
 import { loadSmartCatData, saveSmartCatData, getSmartcatFilePath, smartcatStorageDir, touchPresence, applyInsightPatch } from './data';
 import { eventSystem, setSmartcatApp, setupVisibilityCheck, __resetVisibilityForTests } from './state';
 import { mountCatContainer, unmountCatContainer, applyAppearance, createChatPanel, showChatPanel, hideChatPanel, openSmartcatSettings, CAT_CONTAINER_ID } from './ui';
@@ -27,7 +27,7 @@ import { callChat, isAIConfigured } from './api';
 import { generateBookDescription, hasBookTag } from './content';
 import { classifyPath } from './context-source';
 import { NoteMemorySync, type NoteMemoryBackend } from './note-memory';
-import { normalizeMemoryDirectories } from './config';
+import { isPathExcluded, normalizeMemoryDirectories } from './config';
 import { onDomainEvent } from '../core/domain-bus';
 import type { MovieActionEvent } from './movie-source';
 import { buildMemoStructured, buildMemoDueScanStructured, type MemoActionEvent, type MemoDueLike } from './memo-source';
@@ -496,6 +496,13 @@ export async function ensureSmartCat(app: App): Promise<void> {
 
 // ---------------- 记忆目录同步（ADR-0069：笔记记忆库增量接线） ----------------
 
+/** 禁止读取目录（票 307 / bz ADR-0134 语义，2026-11-06 设置融合移植）：命中路径内容根本不读——
+ *  各读取入口（书评 / 剪藏补全 / 两条重启基线 / 日记与三域的结算跟踪 / 删除 / 重命名）逐一短路。 */
+function readBlocked(path: string | null | undefined): boolean {
+  if (!path) return false;
+  return isPathExcluded(path, normalizeMemoryDirectories((tryGetSettings() as any)?.smartcatExcludedDirectories));
+}
+
 /** 记忆目录同步器懒初始化（幂等）：noteSource 开 + 配置了 memoryDirectories 才装配；
  *  已装配时仅同步目录集合（设置变更后的移除清理/新增补扫由 syncDirectories 承担）。
  *  backend 即 memorySystem（ADR-0069 契约 API upsertNoteMemory/removeMemoryByRef/setRefResolver
@@ -534,8 +541,45 @@ function ensureNoteMemorySync(): void {
     },
     backend: memorySystem as unknown as NoteMemoryBackend,
     getDirectories: () => normalizeMemoryDirectories(getSettings().memoryDirectories),
+    getExcluded: () => normalizeMemoryDirectories((tryGetSettings() as any)?.smartcatExcludedDirectories),
   });
   void noteMemorySync.init();
+}
+
+// ---------------- 设置面板接线（票 307 / bz ADR-0134 语义，2026-11-06 设置融合移植） ----------------
+
+/** 「读取笔记库」开关变更对账（面板 loader 注入）：关 = 拆同步器 + 清空笔记记忆库（引用是文件的
+ *  纯派生数据，重开后全量重扫重建，清空可逆；同步器未装配时直清 backend 兜底）；开 = 装配补扫。
+ *  面板写的是自己的 smartcat.json 副本，域内 data.config 须同步改，noteSource 守卫才当场生效。 */
+export function smartcatNoteSourceChanged(on: boolean): void {
+  if (data) data.config.noteSource = on;
+  if (!on) {
+    const sync = noteMemorySync;
+    noteMemorySync = null;
+    if (sync) void sync.wipeAll();
+    else void wipeNoteMemoriesDirect();
+    return;
+  }
+  ensureNoteMemorySync();
+}
+
+/** 禁止读取目录变更（面板 loader 注入）：syncDirectories 内挂 dropExcludedRefs——设置变更当场清存量 */
+export function smartcatExcludedDirectoriesChanged(): void {
+  ensureNoteMemorySync();
+}
+
+/** 记忆目录变更（面板 loader 注入）：已装配时 syncDirectories（移除清理/新增补扫），未装配时懒初始化 */
+export function smartcatMemoryDirectoriesChanged(): void {
+  ensureNoteMemorySync();
+}
+
+/** 同步器未装配时的直清兜底：backend 全量枚举引用逐条回删 */
+async function wipeNoteMemoriesDirect(): Promise<void> {
+  if (!memorySystem) return;
+  try {
+    const refs = await memorySystem.listRefPaths();
+    for (const ref of refs) await memorySystem.removeMemoryByRef(ref);
+  } catch { /* 清理失败不致命：重启后 dropExcludedRefs/开关再对账 */ }
 }
 
 
@@ -934,6 +978,8 @@ async function generateBookReview(): Promise<void> {
   if (!appRef || !data || !bubbleManager || !moodSystem) return;
   try {
     const app = appRef;
+    // 票 307 禁止读取目录：当前笔记被禁 → 不读不评
+    if (readBlocked((app.workspace.getActiveFile?.() as any)?.path)) return;
     // 仅当当前笔记带 book 标签才生成；每文件一次（dom 内 Set 记忆）
     if (!hasBookTag()) return;
     const bookDescription = generateBookDescription();
@@ -1626,6 +1672,7 @@ function removePendingNewsSave(clipPath: string): void {
  *  按事件文件 frontmatter url / 文件名反查登记表，改名场景同样补全命中。 */
 async function completePendingNewsSave(file: any): Promise<void> {
   const path = file?.path;
+  if (readBlocked(path)) return; // 票 307 禁止读取目录：不读 frontmatter 不补全
   let reg = newsPendingSaves.get(path);
   let regPath = path;
   const fm = await readClipFrontmatterOrEmpty(file);
@@ -1815,6 +1862,7 @@ async function buildDiaryBaseline(): Promise<void> {
     for (const f of app.vault.getMarkdownFiles?.() || []) {
       if (diaryDateFromEntryPath(f.path || '') !== date) continue;
       const filePath = f.path;
+      if (readBlocked(filePath)) continue; // 票 307 禁止读取目录：基线不读不建快照
       let content = '';
       try { content = await app.vault.read(f as any); } catch { continue; }
       const e = parseDiaryEntry(content, filePath);
@@ -1852,6 +1900,7 @@ function dropDiaryTimer(filePath: string, date: string, time: string): void {
 async function settleDiaryEntry(filePath: string, date: string, time: string): Promise<void> {
   const mem = memorySystem;
   if (!appRef || !mem || !data?.config?.noteSource) return;
+  if (readBlocked(filePath)) return; // 票 307 禁止读取目录：不读不结算
   const key = diaryEntryKey(filePath, date, time);
   const st = diaryTimers.get(key);
   if (!st) return;
@@ -1932,6 +1981,7 @@ async function handleDiaryVaultActivity(file: any): Promise<void> {
   if (!appRef || !memorySystem || !data?.config?.noteSource) return;
   const filePath = file?.path;
   if (!filePath) return;
+  if (readBlocked(filePath)) return; // 票 307 禁止读取目录：不读不跟踪不结算
   const date = diaryFileDate(filePath);
   if (!date) return; // 非条目命名文件不跟踪（观察文案需要日期）
   let content = '';
@@ -2005,6 +2055,7 @@ function handleNoteTrackedDelete(filePath: string): void {
 async function onVaultDelete(file: any): Promise<void> {
   if (!file?.path || !initialized || !appRef || !memorySystem || !data?.config?.noteSource) return;
   const filePath = file.path;
+  if (readBlocked(filePath)) return; // 票 307 禁止读取目录：不产删除观察（快照不再消费）
   const kind = classifyPath(filePath);
   if (kind === 'diary') {
     handleDiaryTrackedDelete(filePath);
@@ -2053,9 +2104,10 @@ function migrateNoteKeys(oldPath: string, newPath: string): void {
 async function onVaultRename(file: any, oldPath: string): Promise<void> {
   if (!file?.path || !oldPath || oldPath === file.path) return;
   if (!initialized || !appRef || !memorySystem || !data?.config?.noteSource) return;
-  const oldKind = classifyPath(oldPath);
+  // 票 307 禁止读取目录：被禁路径按「从未跟踪」（null）分类——旧禁视为从未跟踪、新禁走删除语义
+  const oldKind = readBlocked(oldPath) ? null : classifyPath(oldPath);
   if (oldKind !== 'diary' && oldKind !== 'flash' && oldKind !== 'poem' && oldKind !== 'letter') return;
-  const newKind = classifyPath(file.path);
+  const newKind = readBlocked(file.path) ? null : classifyPath(file.path);
   if (newKind === oldKind) {
     if (oldKind === 'diary') migrateDiaryKeys(oldPath, file.path);
     else migrateNoteKeys(oldPath, file.path);
@@ -2101,6 +2153,7 @@ async function buildNoteBaseline(): Promise<void> {
     if (!filePath.endsWith('.md')) continue;
     const kind = observeNoteKind(filePath);
     if (!kind) continue;
+    if (readBlocked(filePath)) continue; // 票 307 禁止读取目录：基线不读不建快照
     let content = '';
     try { content = await app.vault.read(file as any); } catch { continue; }
     const date = parseNoteDate(kind, content, filePath);
@@ -2135,6 +2188,7 @@ function dropNoteTimer(filePath: string): void {
 async function settleNoteFile(filePath: string): Promise<void> {
   const mem = memorySystem;
   if (!appRef || !mem || !data?.config?.noteSource) return;
+  if (readBlocked(filePath)) return; // 票 307 禁止读取目录：不读不结算
   const st = noteTimers.get(filePath);
   if (!st) return;
   st.timer = null; // 结算中：防重入（若期间被重设计时，其新 timer 会覆盖此 null）
@@ -2211,6 +2265,7 @@ async function handleNoteVaultActivity(file: any): Promise<void> {
   if (!appRef || !memorySystem || !data?.config?.noteSource) return;
   const filePath = file?.path;
   if (!filePath) return;
+  if (readBlocked(filePath)) return; // 票 307 禁止读取目录：不读不跟踪不结算
   const kind = observeNoteKind(filePath);
   if (!kind) return;
   let content = '';

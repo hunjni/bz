@@ -560,6 +560,10 @@ export default interface BzSettings {
   smartcatEmbeddingModel: string;
   /** 小橘记忆库分块字符上限（200–6000；默认 800——中文语义检索粒度优先，改动后新入库条目生效） */
   smartcatChunkLimitChars: number;
+  /** 🚫 小橘禁止读取目录（票 307 / bz ADR-0134 语义，2026-11-06 设置融合移植）：读取入口级拦截——
+   *  命中目录的文件内容根本不读（结算/跟踪/记忆目录流/剪藏补全/书评/重启基线全部短路），
+   *  命中即回删记忆库存量引用。路径数组，'' = 库根全禁 */
+  smartcatExcludedDirectories: string[];
 
   // ===== 🐱 小橘记忆巩固（ticket 160 三层流水线；ticket 162 精简——反思只看素材阈值（证据池全量进
   // prompt，仅按重要度排序）；行为小结为反思前置步骤（1 条，不占素材额度）；周报窗口=上次周报以来（首次 7 天），
@@ -1324,6 +1328,8 @@ export const DEFAULT_SETTINGS: BzSettings = {
   smartcatChunkLimitChars: 800,
   // 小橘对我的称呼（ticket 163）：默认包仔——把记忆流/行为流喂给 AI 时「你/用户」替换为此称呼
   smartcatUserName: '包仔',
+  // 小橘禁止读取目录（票 307 / bz ADR-0134 语义）：缺省空 = 无禁止
+  smartcatExcludedDirectories: [],
 
   // 小橘记忆巩固（ticket 160 引入；ticket 162 精简——窗口化语义，见接口注释。旧键（间隔/条数阈值/
   // 证据窗口/洞察条数/周报门槛）从默认值退役，data.json 残留值被忽略）

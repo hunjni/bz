@@ -71,3 +71,15 @@ export function normalizeMemoryDirectories(raw: unknown): string[] {
   }
   return out;
 }
+
+/** 禁止读取目录命中（票 307 / bz ADR-0134 语义，2026-11-06 设置融合移植）：前缀语义对齐
+ *  resolveOwnerDir——精确等于或「目录/」前缀都算命中（前缀不粘指），'' = 库根全禁，反斜杠归一 */
+export function isPathExcluded(path: string, dirs: string[]): boolean {
+  const p = String(path || '').replace(/\\/g, '/');
+  if (!p) return false;
+  for (const dir of dirs) {
+    const d = String(dir || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (d === '' || p === d || p.startsWith(d + '/')) return true;
+  }
+  return false;
+}
