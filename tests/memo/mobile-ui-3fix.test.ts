@@ -18,6 +18,11 @@
  *      本域同时把面板改为顶部对齐（父遮罩是 align-items:center，居中会让缩短后
  *      的底边仍落在键盘之下）。
  *
+ * 2026-11-07 补记：面板几何按用户拍板由「真全屏」改为「四周留边卡片式」
+ * （宽 calc(100vw - 32px)、高 calc(var(--bz-vvh) - 96px)、顶对齐保留、
+ * 圆角描边恢复壳默认），底部让出 Obsidian 手机版工具栏。A/B/C 的断言意图
+ * 不变（关闭钮可见、头行入口、键盘跟随），只有 C 的高度正则随 calc 放宽。
+ *
  * 本文件只做「样式源 + markup 源」的静态断言（不跑 jsdom、不加载构建产物），
  * 与 tests/core/settings-model-picker-ui.test.ts（ticket 265）同款手法。
  * ============================================================ */
@@ -214,7 +219,8 @@ describe('issue 266 · C. 移动端输入框随软键盘上浮（高度改挂可
   it('备忘录面板移动端挂可视高度 + 顶部对齐（居中会让底边仍落在键盘下）', () => {
     const css = readMemoCss();
     const block = mobileBlock(css);
-    expect(block).toMatch(/\.bz-memo-panel[\s\S]{0,400}height:\s*var\(--bz-vvh/);
+    // 2026-11-07 卡片式后高度是 calc(var(--bz-vvh…) - 96px)，正则放宽到「height 行内出现 vvh」
+    expect(block).toMatch(/\.bz-memo-panel[\s\S]{0,400}height:[^;]*var\(--bz-vvh/);
     expect(block).toMatch(/\.bz-memo-panel[\s\S]{0,600}align-self:\s*flex-start/);
     // 父层确为居中（本改动的理由），防止将来父层改了而此处注释/对齐失据
     const core = read('src/core/ui/components.css');

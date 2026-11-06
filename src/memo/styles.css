@@ -429,24 +429,31 @@
    `@media (min-width:769px){ .bz-memo-head-…{display:none} }` 一并删除。
    守卫 tests/memo/mobile-ui-3fix.test.ts 断言全文件不再出现该类名，故此处不写全。） */
 
-/* ---- 移动端（≤768px）：真全屏 + 横滑场景条（共享 .bz-mobstrip）
+/* ---- 移动端（≤768px）：四周留边卡片式 + 横滑场景条（共享 .bz-mobstrip）
+   2026-11-07 用户拍板，面板几何不再走 issue 266 的「真全屏」：全屏把 Obsidian
+   手机版底部工具栏整个盖住没法点，改卡片式（几何取值见块内注释）。
    头行钮组放回 / 单枚关闭钮 / 44px 触控档收在文件末尾的「移动端收口段
    （issue 268）」——皮肤段 `.bz-memo-skin-* .bz-panel-head-btns{display:none}`
    在本文件中位置更靠后（:369/:479），故覆盖规则必须排在它们之后。 ---- */
 @media (max-width: 768px) {
   .bz-memo-panel {
-    width: 100vw; max-width: none;
-    /* 高度挂「随软键盘收缩的可视视口高度」（issue 266）：取值链见核心层
+    /* 卡片式：宽全宽减左右各 16px；高挂「随软键盘收缩的可视视口高度」再减
+       96px——底部让出 Obsidian 手机版工具栏 + 手势条。取值链见核心层
        components.css 的 --bz-vvh 段——JS 写 px 精修（visualViewport），
-       未注入时退回 100dvh / 100vh 基线（末者与改造前一致，零劣化）。 */
-    height: var(--bz-vvh, 100vh); max-height: var(--bz-vvh, 100vh);
-    /* 顶部对齐（必须）：父层 .bz-panel-overlay（components.css）是
-       `align-items: center` 居中，遮罩自身仍是 100vh（fixed + inset:0 不随键盘
-       收缩）。若继续居中，高度缩短后的面板会上下对称内缩——底边
-       =(100vh+可视高)/2 仍在键盘之下，等于白修。改顶部对齐后底边 = 可视高
-       = 键盘上沿。 */
+       未注入时退回 100dvh / 100vh 基线（issue 266 先例同源）。 */
+    width: calc(100vw - 32px);
+    height: calc(var(--bz-vvh, 100vh) - 96px);
+    max-height: calc(var(--bz-vvh, 100vh) - 96px);
+    /* 顶部对齐（必须，issue 266 先例）：父层 .bz-panel-overlay（components.css）
+       是 `align-items: center` 居中，遮罩自身仍是 100vh（fixed + inset:0 不随
+       键盘收缩）。若继续居中，高度缩短后的面板会上下对称内缩——底边
+       =(100vh+可视高)/2 仍在键盘之下，等于白修。改顶部对齐后底边
+       = 顶距 + (可视高 - 96px)，始终落在键盘上沿之上。 */
     align-self: flex-start;
-    border-radius: 0; border: none;
+    /* 圆角/描边/阴影不再归零（issue 266 全屏态刻意归零的，卡片态恢复壳
+       .bz-panel-frame 默认）；margin-top 让卡片不贴屏幕顶——状态栏避让仍由
+       头行安全区垫顶接管（见移动端收口段），这块 12px 只是卡片观感的呼吸位。 */
+    margin-top: 12px;
   }
   /* 顶部避让由根节点 .bz-panel-mtop 统一接管（44px，components.css），头行不再自垫 */
 
