@@ -100,6 +100,15 @@ export const COPY = {
   pomodoro: (minutes: number, task: string): string =>
     task ? `专注 ${minutes} 分钟 · ${task}` : `专注了 ${minutes} 分钟`,
 
+  /* ---------- 记账（QuickAdd 宏只读接入，ADR-0292） ----------
+   * 一天一条聚合：报「这天记了什么」（动作口径，金额 = 这天记下的账的支出/收入合计）；
+   * 渲染层按揭示态对 accounting 域事件做 maskAmounts 打码（shared 单源）。 */
+  accounting: (count: number, spend: number, income: number): string => {
+    const s = money(spend);
+    const i = money(income);
+    return `记了 ${count} 笔账${s ? `，支出 ${s}` : ''}${i ? `，收入 ${i}` : ''}`;
+  },
+
   /* ---------- 安全与其它 ---------- */
   vaultLocked: (count: number): string => `锁入 ${count} 篇笔记`,
   peopleAdded: (name: string): string => `添加了联系人${item(name)}`,

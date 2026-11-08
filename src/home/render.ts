@@ -10,6 +10,6 @@
 export * from './shared';
 export {
   panelFrameHtml, loadingEntriesHtml, loadingFlowHtml, flowFailedHtml,
-  weekHtml, entriesHtml, flowHtml, nextHtml, tilesHtml,
+  weekHtml, entriesHtml, flowHtml, nextHtml, tilesHtml, accountingHtml,
   type FlowOpts,
 } from './layouts/river/render';

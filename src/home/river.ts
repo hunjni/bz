@@ -41,8 +41,9 @@ import { rebuildItems } from '../gameshelf/notes';
 import { getKnowledgeBoxes } from '../core/knowledge-boxes';
 import { getPomodoroFilePath } from '../pomodoro/data';
 import { EMPTY_COUNTS, EMPTY_SUMMARY, dateStrOf, timelineRangeDays } from './shared';
-import type { CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
+import type { AccountingSnapshot, CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
 import { parsePlanCheckins } from './shared';
+import { readLedgerRecords, countActionDay, sumSpendOnDay, sumSpendInMonth, recentRecords, recordAmount } from './accounting';
 import { getApp } from '../core/app';
 
 // 兼容再出口：类型与规则纯函数单源在 ./shared（旧引用 `from './river'` 零改）
@@ -288,6 +289,30 @@ async function collectCollect(app: App, counts: RiverCounts): Promise<CollectRec
   }
 }
 
+/** 记账计数 + 快照卡数据（ADR-0292）：只读总账（QuickAdd 宏是唯一写者，本层零写零建）。
+ *  磁贴「今日 N 笔」按**记账动作日**（timestamp，记了就是记了——补记也点亮）；
+ *  快照金额按**消费发生日**（date，可补记）；cancelled 不计；
+ *  总账缺失/坏数据 → seen=false（磁贴回落副题、卡片整卡不出、时间线零事件）。 */
+async function collectAccountingData(app: App, now: number, c: RiverCounts): Promise<AccountingSnapshot | undefined> {
+  try {
+    const records = await readLedgerRecords(app);
+    if (!records) return undefined;
+    const today = dateStrOf(now);
+    c.accountingSeen = true;
+    c.accountingToday = countActionDay(records, today);
+    return {
+      todaySpend: sumSpendOnDay(records, today),
+      monthSpend: sumSpendInMonth(records, today.slice(0, 7)),
+      recent: recentRecords(records, 8)
+        .map((r) => ({ name: String(r.itemName ?? '').trim(), amount: recordAmount(r) }))
+        .filter((r) => r.name)
+        .slice(0, 3),
+    };
+  } catch {
+    return undefined; // 单源失败不拖垮整面板（同各计数分支容错口径）
+  }
+}
+
 /** 计划卡（外部插件 PlanFlow，ADR-0132/票 304）：今日打卡 已勾/总数。
  *  只读解析 planflow 的每日笔记「## ✅ 今日打卡」小节（解析纯函数 parsePlanCheckins 在 ./shared）；
  *  路径按 planflow 默认 rootPath `CONFIG/计划` + 年目录约定 `计划{year}`（planflow ADR-0002）。
@@ -333,8 +358,8 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
       .catch(() => undefined);
   // 专注相位与计数同一波并发（collectFocusing 自带失败回落 false）；
   // as const 保二元组型——否则 spread 数组并入后 focusing 会被 widen 成 void | boolean
-  // 日常收集快照与专注相位同一波并发（readRecentEntries 只读、自带容错）
-  const [, focusing, collectRecentItems] = await Promise.all([
+  // 日常收集快照、记账快照与专注相位同一波并发（均只读、自带容错）
+  const [, focusing, collectRecentItems, accountingSnapshot] = await Promise.all([
     Promise.all(
       [
         () => collectReviewCounts(app, now, counts),
@@ -352,6 +377,7 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
     ),
     collectFocusing(),
     collectCollect(app, counts),
+    collectAccountingData(app, now, counts),
     safe(() => collectPlanCounts(app, now, counts)),
   ] as const);
   let streak: RiverStreak = { diaryStreak: 0, diaryWrittenToday: false };
@@ -387,5 +413,6 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
     counts,
     pomodoroFocusing: focusing,
     collectRecent: collectRecentItems,
+    accounting: accountingSnapshot,
   };
 }

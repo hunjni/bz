@@ -49,6 +49,10 @@ import {
 
 /* ---------- 设置读取（issue 287：首页时间线六项） ---------- */
 
+/** 记账金额揭示态（ADR-0292，会话内记忆，不落盘）：默认打码，点快照卡切换——
+ *  快照卡与时间线的记账金额同亮同暗（切换就地重渲两处，数据不重采）。 */
+let accountingRevealed = false;
+
 /**
  * 读首页时间线相关设置。**每次开面板现读**（不从模块状态缓存）——
  * 用户在设置面板里改完立刻再开首页就该生效，缓存一层就多一个不同步的机会。
@@ -77,6 +81,8 @@ function readHomeSettings(): { filter: TimelineFilter; flow: FlowOpts; rangeDays
       filter,
       showTime: bool(s.homeTimelineTime, true),
       size: TL_SIZES.includes(sizeRaw) ? sizeRaw : 'normal',
+      // 记账金额揭示态是本文件模块状态（非设置项）：读设置时并入 FlowOpts，渲染层按入参打码
+      maskAccounting: !accountingRevealed,
     },
     rangeDays: timelineRangeDays(range),
     defaultDay: str(s.homeDefaultDay) ?? 'today',
@@ -225,6 +231,14 @@ async function refreshRiverAndRender(): Promise<void> {
   if (!river && H.river) return;
   if (order) H.order = order;
   H.pomodoroPhase = phase;
+  // 记账自动打卡（ADR-0292）：今天总账有记录 → 「今天记账了没？」写已答免弹问。
+  // 副作用放 ui 层（river 采集保持只读契约）；动态 import 遵守 ADR-0002；失败静默——
+  // 手动弹问路径（bz-diary-task-check）仍在，自动打卡只是「记了就别再问」。
+  if (river && river.counts.accountingToday > 0) {
+    void import('../diary/daily')
+      .then((m) => m.autoCheckAccountingTask())
+      .catch(() => undefined);
+  }
   // 「默认打开日」只在数据刚到、用户还没点过周历时定一次（H.riverView 为 null = 没点过）
   if (river && !H.riverView) {
     const { defaultDay, rangeDays } = readHomeSettings();
@@ -289,6 +303,27 @@ function bindEvents(overlay: HTMLElement, app: any): void {
     if (go) {
       const id = go.dataset.homeGo || '';
       if (id && DOMAIN_MAP.has(id)) openDomain(id, app);
+      return;
+    }
+    // 记账快照卡：点卡揭示/收起金额（ADR-0292）——就地重渲第三栏与时间线（数据已在
+    // H.river，不重采），卡片与时间线的记账金额同亮同暗；揭示态会话内记忆
+    if (t.closest('[data-home-acc]')) {
+      accountingRevealed = !accountingRevealed;
+      const river = H.river;
+      const overlay2 = H.currentOverlay;
+      if (river && overlay2) {
+        const cfg = readHomeSettings();
+        const nextEl = overlay2.querySelector('[data-home-next]') as HTMLElement | null;
+        if (nextEl) {
+          nextEl.innerHTML = nextHtml(river, cfg.next, accountingRevealed);
+          mountIcons(nextEl);
+        }
+        const flowEl = overlay2.querySelector('[data-home-flow]') as HTMLElement | null;
+        if (flowEl) {
+          flowEl.innerHTML = flowHtml(river, H.riverView ?? river.today.dateStr, cfg.flow);
+          mountIcons(flowEl);
+        }
+      }
       return;
     }
     // 周历切天：切换选中格并只重渲时间线（数据已在采集窗口内）。
@@ -546,7 +581,7 @@ function renderAll(): void {
   const next = overlay.querySelector('[data-home-next]') as HTMLElement;
   entries.innerHTML = entriesHtml(river, H.order.desk, H.order.hiddenDesk);
   flow.innerHTML = flowHtml(river, view ?? today, cfg.flow);
-  next.innerHTML = nextHtml(river, cfg.next);
+  next.innerHTML = nextHtml(river, cfg.next, accountingRevealed);
   // 预告卡关掉 → 第三栏整块收掉：桌面 grid 显式三轨道不随空 item 塌缩（display:none 只对
   // 移动 flex 生效），修饰类同步切两列轨道（ui P3-2——原实现注释宣称收掉、实际留 224px 白）
   const nextOff = !cfg.next;
