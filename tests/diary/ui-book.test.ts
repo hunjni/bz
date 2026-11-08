@@ -641,6 +641,23 @@ describe('域样式：换代留下的痕迹', () => {
     expect(text).toContain('.bz-diary-book');
     for (const cls of ['.bz-diary-ey-0', '.bz-diary-ey-7']) expect(text).toContain(cls);
   });
+
+  it('写作内页滚动与软键盘让位在位（原生滚动 / 压缩态消费 JS 发号的限高 / 窄屏顶锚七成）', () => {
+    const text = css();
+    // 正文溢出走原生滚动（2026-11-08）：域规禁自绘 thumb，这里只钉「显式声明 + 防滚穿」
+    const baseArea = text.match(/\.bz-diary-wsp-area\s*\{[^}]*\}/);
+    expect(baseArea, '正文区基类规则应在位').toBeTruthy();
+    expect(baseArea![0]).toMatch(/overflow-y:\s*auto/);
+    expect(baseArea![0]).toMatch(/overscroll-behavior:\s*contain/);
+    // 压缩态：限高值只消费 JS 发号的变量（同 --bz-diary-book-zoom 先例），不写死像素
+    expect(text).toMatch(
+      /\.bz-diary-wsp--kbd \.bz-diary-wsp-area\s*\{[^}]*max-height:\s*var\(--bz-diary-kbd-area-max/
+    );
+    // 窄屏静止态：纸顶锚七成（底下露书页 = 死区）
+    expect(text).toMatch(
+      /@media\s*\(max-width:\s*720px\)[\s\S]*?\.bz-diary-scene \.bz-diary-wsp-sheet\s*\{[^}]*height:\s*70%/
+    );
+  });
 });
 
 // ============================================================
@@ -1387,6 +1404,8 @@ type WriteInternals = {
   turnPage(dir: 1 | -1): void;
   openIndexSheet(): void;
   runSearch(kw: string): void;
+  /** 软键盘让位：监听回调用箭头属性直点（2026-11-08 限高摊纸那条线） */
+  onVVResize(): void;
 };
 
 const inner = (c: DiaryAppController): WriteInternals => c as unknown as WriteInternals;
@@ -1743,6 +1762,58 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(true));
     const created = [...vault.files.keys()].filter((p) => p.startsWith('我的/日记/') && !before.has(p));
     expect(created.length).toBe(1);
+  });
+
+  it('软键盘让位：键盘弹出正文压到键盘上沿，收起当场复原（2026-11-08 限高摊纸）', async () => {
+    // jsdom 没有软键盘也没有真实几何：量尺全用替身，钉的是「监听 → 挂类/发号 → 摘」这条边。
+    // 窄屏/跨页的整套档位切换有专条用例管（「窄屏改走日卷」），这里直接置 single，不绕 380ms 防抖。
+    const c = await openBook();
+    await openWritePage(c);
+    const root = q('.bz-diary-scene');
+    const area = q<HTMLTextAreaElement>('.bz-diary-wsp-area');
+    const vv = { offsetTop: 0, height: window.innerHeight };
+    const hadVV = 'visualViewport' in window;
+    const prevVV = (window as unknown as { visualViewport?: unknown }).visualViewport;
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+    const rectSpy = vi.spyOn(area, 'getBoundingClientRect').mockReturnValue({ top: 200 } as DOMRect);
+    const naturalH = 600;
+    Object.defineProperty(area, 'offsetHeight', { configurable: true, get: () => naturalH });
+    (c as unknown as { single: boolean }).single = true; // 让位只在窄屏单页档生效
+
+    try {
+      vv.height = 400; // 键盘弹出：上沿 400 − 正文顶 200 − 气口 8 = 192
+      inner(c).onVVResize();
+      expect(q('.bz-diary-wsp').classList.contains('bz-diary-wsp--kbd')).toBe(true);
+      expect(root.style.getPropertyValue('--bz-diary-kbd-area-max')).toBe('192px');
+
+      vv.height = 500; // 键盘矮一截（联想条收起之类）：跟着变宽，不误判成「没收」弹回全高
+      inner(c).onVVResize();
+      expect(q('.bz-diary-wsp').classList.contains('bz-diary-wsp--kbd')).toBe(true);
+      expect(root.style.getPropertyValue('--bz-diary-kbd-area-max')).toBe('292px');
+
+      vv.height = 900; // 键盘收起（可视高 ≥ 自然高）：当场摘
+      inner(c).onVVResize();
+      expect(q('.bz-diary-wsp').classList.contains('bz-diary-wsp--kbd')).toBe(false);
+      expect(root.style.getPropertyValue('--bz-diary-kbd-area-max')).toBe('');
+    } finally {
+      rectSpy.mockRestore();
+      if (hadVV) Object.defineProperty(window, 'visualViewport', { configurable: true, value: prevVV });
+      else Reflect.deleteProperty(window as unknown as Record<string, unknown>, 'visualViewport');
+      inner(c).onVVResize(); // 兜底摘干净：别把压缩态带进后面的用例
+    }
+  });
+
+  it('点纸外死区（限高露出的书页）= 收软键盘：正文 blur；点纸里不收', async () => {
+    const c = await openBook();
+    const area = await openWritePage(c);
+    await vi.waitFor(() => expect(document.activeElement).toBe(area)); // 纸摊开即聚焦（60ms 后）
+    // target = 层本身（纸外死区）→ blur，键盘收起纸即复原
+    q('.bz-diary-wsp').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(document.activeElement).not.toBe(area);
+    // target 在纸内（正文自己）→ 不 blur
+    area.focus();
+    area.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(document.activeElement).toBe(area);
   });
 });
 

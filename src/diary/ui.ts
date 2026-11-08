@@ -110,6 +110,8 @@ import { needsFolderSetup, openFolderSettings, folderState } from '../core/folde
 
 /** 窄屏单页断点——**与 styles.css 的 `@media (max-width: 720px)` 必须一致**（两侧都改） */
 const SINGLE_MAX_W = 720;
+/** 软键盘让位的气口：正文可见底沿与键盘上沿之间留的缝（贴太近，光标那行像被咬掉半截） */
+const WSP_KBD_GAP_PX = 8;
 /** StPageFlip 翻页动画时长。用户拍板 2026-10-16「动画简单为主」：620 → 380 → 240，
  *  再配 `drawShadow: false`，转向就成了「快、平」的一下，不再有那道扫过纸面的深影 */
 const FLIP_TIME_MS = 240;
@@ -506,6 +508,10 @@ export class DiaryAppController {
   /** 写作内页摊着时被让路的那次视口变化（软键盘），纸收走再补排 */
   private resizePending = false;
   private resizeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 压缩前正文的自然高度。offsetHeight 一旦被限高压小就不能再当「键盘没收」的判据
+   *  （键盘矮一截就会把「没收」误判出来，正文弹回全高却没人再压它）——压着期间用缓存，
+   *  纸复原 / 收纸即作废，下次弹出重新量。 */
+  private kbdAreaNaturalH = 0;
   private encMediaCache = new Map<string, Promise<string | null>>();
   private lastSpreadCount = 0;
   /**
@@ -1648,6 +1654,10 @@ export class DiaryAppController {
     this.lastBookW = this.bookEl?.clientWidth || 0;
     this.lastBookH = this.bookEl?.clientHeight || 0;
     window.addEventListener('resize', this.onResize);
+    /* 软键盘让位（visualViewport）：键盘改的是**可视视口**（100vh / 书高不动，window resize
+       那条 380ms 防抖既赶不上也接不住——见 onResize 的注），键盘开口这件事只有
+       visualViewport 自己知道。生命周期与 onResize 同款：cleanup() 摘。 */
+    window.visualViewport?.addEventListener('resize', this.onVVResize);
   }
 
   private onKeydown = (ev: KeyboardEvent): void => {
@@ -1699,6 +1709,53 @@ export class DiaryAppController {
       } else this.refreshBookRect();
     }, 380);
   };
+
+  /**
+   * 软键盘让位（窄屏写作内页，2026-11-08 用户实测反馈）：键盘弹出时把正文的**可见底沿**
+   * 压到键盘上沿之上——光标那行永远看得见。只动正文自己的盒子（max-height），纸的四边
+   * 围衬、chips、落笔行原地不动：键盘盖住它们，收键盘即回来（静止态纸限高 70%，见
+   * styles.css 窄屏段）。书的分页几何没人碰——onResize 那条「纸摊着就让路、收纸补排」
+   * 的让路机制原样有效，本条与其各管各的层。
+   *
+   * 类只在「键盘真盖住了正文」时挂：键盘收起（限高 ≥ 自然高）当场摘掉。判据用压缩前
+   * 缓存的自然高（kbdAreaNaturalH），不能拿已被压小的 offsetHeight 当基准——键盘矮一截
+   * （收起联想条之类）就会把「没收」误判出来，正文弹回全高却没人再压它。
+   */
+  private onVVResize = (): void => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (
+      !vv ||
+      !this.root ||
+      this.root.style.display !== 'flex' || // 书收着（草稿先收着那路）：没有「可视区」可让
+      !this.hasDraft() ||
+      !this.single
+    ) {
+      this.clearKbdCap();
+      return;
+    }
+    if (!this.kbdAreaNaturalH) this.kbdAreaNaturalH = this.wspAreaEl.offsetHeight;
+    /* 键盘上沿（布局视口坐标）= 视口自身的偏移 + 可视高。写作场景 fixed inset 0，与布局
+       视口同源；书开着时底下不滚、WebView 不缩放，offsetTop 恒 0——公式仍把它算进去，
+       防日后 WebView 行为变了这里先烂。 */
+    const kbdTop = vv.offsetTop + vv.height;
+    const taTop = this.wspAreaEl.getBoundingClientRect().top;
+    const maxH = Math.round(kbdTop - taTop - WSP_KBD_GAP_PX);
+    if (maxH <= 0 || maxH >= this.kbdAreaNaturalH) {
+      this.clearKbdCap(); // 键盘没收（或矮得不剩地方）：不设限
+      return;
+    }
+    this.root.style.setProperty('--bz-diary-kbd-area-max', `${maxH}px`);
+    this.wspEl.classList.add('bz-diary-wsp--kbd');
+    /* 压缩瞬间滚到末尾：纸摊开即聚焦、选区在末尾（focusWrite），压缩不改选区 */
+    this.wspAreaEl.scrollTop = this.wspAreaEl.scrollHeight;
+  };
+
+  /** 摘压缩态：类与变量一起收，缓存的自然高一并作废（下次弹出重新量） */
+  private clearKbdCap(): void {
+    this.kbdAreaNaturalH = 0;
+    this.root?.style.removeProperty('--bz-diary-kbd-area-max');
+    this.wspEl?.classList.remove('bz-diary-wsp--kbd');
+  }
 
   /**
    * 书的整体缩放：窗口比书窄时把书缩进遮罩。
@@ -2998,9 +3055,16 @@ export class DiaryAppController {
         return;
       }
       const act = t.closest<HTMLElement>('[data-wact]');
-      if (!act) return;
-      if (act.dataset.wact === 'discard') this.discardWrite();
-      else if (act.dataset.wact === 'save') void this.saveWrite();
+      if (act) {
+        if (act.dataset.wact === 'discard') this.discardWrite();
+        else if (act.dataset.wact === 'save') void this.saveWrite();
+        return;
+      }
+      /* 纸外的死区（窄屏限高后露出的书页，含「— 新的一页 —」）：点它 = 收软键盘。
+         护栏原样——这层整页盖住书页，点死区碰不到下面的书页内容；blur 之后键盘收起，
+         visualViewport 回弹（onVVResize），纸自己涨回七成全高、落笔行回来
+         （2026-11-08 用户实测反馈：得有一条不碰纸就收键盘的路）。 */
+      if (!t.closest('.bz-diary-wsp-sheet')) this.wspAreaEl.blur();
     });
   }
 
@@ -3043,6 +3107,7 @@ export class DiaryAppController {
     this.draft = null;
     this.wspAreaEl.value = '';
     this.wspEl.hidden = true;
+    this.clearKbdCap(); // 压缩态随纸收走：纸没了，限高与缓存的自然高都没有意义
     /* 写作期间被让路的视口变化（软键盘）在这里补一次排：走同一条防抖回刷，
        与「落笔」那次 `diary:entry-added` 的刷新合并成一次，不各排一遍整册 */
     if (this.resizePending) {
@@ -3977,6 +4042,7 @@ export class DiaryAppController {
     document.removeEventListener('mousemove', this.onMouseMove);
     document.removeEventListener('mouseleave', this.onMouseLeave);
     window.removeEventListener('resize', this.onResize);
+    window.visualViewport?.removeEventListener('resize', this.onVVResize);
     if (this.resizeTimer !== null) {
       clearTimeout(this.resizeTimer);
       this.resizeTimer = null;
