@@ -120,6 +120,7 @@ function renderWall(): void {
     q: M.searchKeyword,
     emptyFolder: resolveFolderPath(),
     emptyTag: resolveBookTag(),
+    view: { side: M.side, catFilter: M.catFilter },
     hooks: HOOKS,
   });
   lastWallSig = sig;
@@ -869,6 +870,14 @@ export function createOverlay(app: App): void {
     // 移动端关闭出口 = 点「书库」匾收面板（桌面不响应，点面板外/Esc 关）
     if (t.closest('[data-bs-plaque]')) {
       if (isMobileEnv()) closeOverlay();
+      return;
+    }
+    // 空态复位钮（ADR-0293 空态点名批）：一键清状态+分类两组筛选，回到全馆
+    if (t.closest('[data-bs-reset-filter]')) {
+      M.side = 'all';
+      M.catFilter = 'all';
+      wallAction = 'filter';
+      renderAll();
       return;
     }
     // 状态标签（再点已选 = 回全馆；「全馆」清状态+分类全部筛选——issue 226 修「点了没反应」）

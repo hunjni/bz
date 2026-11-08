@@ -17,6 +17,7 @@ import { localDayKey } from '../../src/core/utils';
 // 数据层测试改断言纯管道形态（显式入参，语义等价）
 import {
   sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML, ctxMenuHtml, detailBodyHtml,
+  wallEmptyHTML,
 } from '../../src/bookshelf/render';
 
 
@@ -436,6 +437,28 @@ describe('bookshelf 数据层', () => {
     // 空值不受理
     expect(await setBookCategory(app, md, '  ')).toBe(false);
     expect(md.category).toBe('心理学');
+  });
+
+  it('空态点名筛选组合（ADR-0293 空态批）：筛选激活时点名交集 + 复位钮；无筛选/搜索态不点名', () => {
+    // 状态 × 分类双筛（用户实测踩坑组合）
+    const both = wallEmptyHTML(26, '', '书库', 'book', { side: 'fav', catFilter: '历史' });
+    expect(both).toContain('状态「好书 · 珍藏」');
+    expect(both).toContain('分类「历史」');
+    expect(both).toContain('交集为空');
+    expect(both).toContain('data-bs-reset-filter');
+    expect(both).toContain('回到全馆 26 册');
+    // 仅状态筛
+    const sideOnly = wallEmptyHTML(26, '', '书库', 'book', { side: 'reading', catFilter: 'all' });
+    expect(sideOnly).toContain('状态「在读 · 抽出」');
+    expect(sideOnly).not.toContain('分类「');
+    // 无筛选（真库空/标签问题态）不点名、无复位钮
+    const none = wallEmptyHTML(26, '', '书库', 'book', { side: 'all', catFilter: 'all' });
+    expect(none).not.toContain('data-bs-reset-filter');
+    expect(none).not.toContain('交集为空');
+    // 搜索态不点名（搜索自己的文案）
+    const search = wallEmptyHTML(26, '关键词', '书库', 'book', { side: 'fav', catFilter: '历史' });
+    expect(search).not.toContain('data-bs-reset-filter');
+    expect(search).toContain('没有找到相关的书');
   });
 
   it('EPUB 分类回填（ADR-0291 补）：rebuildItems 从 BsMark.douban.category 并入——weave 无分类才用', async () => {

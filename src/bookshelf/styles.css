@@ -124,6 +124,18 @@
 .bz-bs-hint { font-size: var(--bz-font-meta); color: #8a755a; margin-left: auto; }
 
 /* ==================== 墙体：分区 / 书脊 / 倒叠区 ==================== */
+/* 空态筛选复位钮（空态点名批）：纸面 token 随肤；点 data-bs-reset-filter 清全部筛选 */
+.bz-bs-wall-empty .bz-bs-reset-btn {
+  margin-top: var(--bz-space-sm);
+  display: inline-flex; align-items: center;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 6px 16px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-accent); font-weight: 600;
+}
+@media (hover: hover) {
+.bz-bs-wall-empty .bz-bs-reset-btn:hover { filter: brightness(1.06); border-color: var(--bsw-accent); }
+}
 .bz-bs-view { display: none; }
 .bz-bs-view.active { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .bz-bs-room { height: 100%; overflow-y: auto; padding: 20px 34px var(--bz-space-lg); }

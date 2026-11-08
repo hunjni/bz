@@ -457,6 +457,21 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('空态点名筛选 + 一键复位（ADR-0293 空态批）：双筛交集为空时空态点名单，复位回全馆', async () => {
+    const { vault, app } = seedVault(); // 3 本，无珍藏——点「好书 · 珍藏」必空
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    (overlay.querySelector('[data-bs-side="fav"]') as HTMLElement).click();
+    await waitFor(() => !!overlay.querySelector('[data-bs-reset-filter]'));
+    expect(overlay.querySelector('.bz-bs-wall-empty')?.textContent).toContain('交集为空');
+    // 复位 → 状态与分类双清，全馆 3 册回墙
+    (overlay.querySelector('[data-bs-reset-filter]') as HTMLElement).click();
+    await waitFor(() => overlay.querySelectorAll('[data-bs-id]').length === 3);
+    expect(M.side).toBe('all');
+    expect(M.catFilter).toBe('all');
+    closeOverlay();
+  });
+
   it('中途弃读（ADR-0289）：菜单 → 必填理由弹窗 → 状态覆盖弃读 + 书脊盖「弃」印 + 借书卡台账显弃读行；「改回在读」直执行还原', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');

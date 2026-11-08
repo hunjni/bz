@@ -150,14 +150,35 @@ export function packZone(shelf: HTMLElement, cat: string, books: BookshelfItem[]
 
 // ---------- markup 构建器 ----------
 
-/** 空态三态（库空 / 搜索无命中 / 筛选无书）；folder/tag 由调用方解析（插件读设置，壳给演示值） */
-export function wallEmptyHTML(itemsTotal: number, q: string, folder: string, tag: string): string {
+/** 空态三态（库空 / 搜索无命中 / 筛选无书）；folder/tag 由调用方解析（插件读设置，壳给演示值）。
+ *  view 可选：筛选无书时点名当前筛选组合（状态 × 分类交叉窄筛是「书丢了」错觉的主因）+
+ *  一键复位钮（data-bs-reset-filter，行为接线在 ui.ts click 委托）。 */
+export function wallEmptyHTML(
+  itemsTotal: number,
+  q: string,
+  folder: string,
+  tag: string,
+  view?: { side: SideId | string; catFilter: string }
+): string {
   const cfg = !itemsTotal
     ? { icon: EMPTY_BOOKS_ICON, title: '书库还是空的', desc: `把书籍笔记放进「${folder}」文件夹，并在 frontmatter 添加 tags: ${tag} 标签` }
     : q
       ? { icon: EMPTY_SEARCH_ICON, title: '没有找到相关的书', desc: '试试其他关键词，或换一个筛选' }
       : { icon: EMPTY_FILTER_ICON, title: '这个筛选下还没有书', desc: '换一个状态或分类标签，或用搜索找找' };
-  return `<div class="bz-bs-wall-empty">${emptyHtmlStr(cfg.icon, cfg.title, cfg.desc)}</div>`;
+  let extra = '';
+  if (!itemsTotal || !q) {
+    const sideLabel: Record<string, string> = {
+      reading: '在读 · 抽出', unread: '未读 · 倒叠', done: '已读 · 讫', abandoned: '弃读 · 折角', fav: '好书 · 珍藏',
+    };
+    const sideOn = view && view.side !== 'all' ? sideLabel[String(view.side)] : '';
+    const catOn = view && view.catFilter !== 'all' ? view.catFilter : '';
+    if (sideOn || catOn) {
+      const combo = [sideOn && `状态「${sideOn}」`, catOn && `分类「${catOn}」`].filter(Boolean).join(' × ');
+      const desc = `${combo}——交集为空`;
+      extra = `<div class="bz-empty-desc">${esc(desc)}</div><button type="button" class="bz-bs-reset-btn" data-bs-reset-filter>清掉全部筛选，回到全馆 ${itemsTotal} 册</button>`;
+    }
+  }
+  return `<div class="bz-bs-wall-empty">${emptyHtmlStr(cfg.icon, cfg.title, cfg.desc)}${extra}</div>`;
 }
 
 /** 首扫加载态占位（B8：rebuild 完成前墙位不闪空白） */
@@ -266,6 +287,8 @@ export function renderWallInto(
     q: string;
     emptyFolder: string;
     emptyTag: string;
+    /** 当前筛选视图（空态点名筛选组合 + 复位钮用；缺省 = 无筛选信息） */
+    view?: { side: SideId | string; catFilter: string };
     hooks?: RenderHooks;
   },
 ): void {
@@ -275,7 +298,7 @@ export function renderWallInto(
   shelf.innerHTML = '';
   if (opts.hint) opts.hint.textContent = `${onShelf.length + unread.length} 册在墙`;
   if (!onShelf.length && !unread.length) {
-    shelf.innerHTML = wallEmptyHTML(opts.all.length, opts.q, opts.emptyFolder, opts.emptyTag);
+    shelf.innerHTML = wallEmptyHTML(opts.all.length, opts.q, opts.emptyFolder, opts.emptyTag, opts.view);
     opts.hooks?.mountIcons(shelf);
     return;
   }
