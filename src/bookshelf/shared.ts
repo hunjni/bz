@@ -42,8 +42,9 @@ export function primaryDate(it: BookshelfItem): number {
   return (it as BookshelfItem & { ctime?: number }).ctime || 0;
 }
 
-/** 排序：'reading-first'=在读组置顶（ADR-0287）+其余主日期新者在前；title localeCompare('zh')；
- *  time=时长最长（同值按主日期兜底）；其余键（含旧 date/progress）=主日期新者在前 */
+/** 排序：'reading-first'=在读组置顶（ADR-0287）+其余主日期新者在前；
+ *  'progress-first'=进度优先（ADR-0288：已读垫底，其余进度降序——未读 0% 自然沉底）；
+ *  title localeCompare('zh')；time=时长最长（同值按主日期兜底）；其余键（含旧 date）=主日期新者在前 */
 export function sortItems(list: BookshelfItem[], key: SortKey | string): BookshelfItem[] {
   const sorted = [...list];
   if (key === 'reading-first') {
@@ -53,6 +54,13 @@ export function sortItems(list: BookshelfItem[], key: SortKey | string): Bookshe
       if (ar !== br) return ar - br; // 在读组永远置顶——读完自动沉入常规区（ADR-0287 核心语义）
       if (ar === 0) return readingRecency(b) - readingRecency(a); // 组内按最近阅读新→旧
       return (primaryDate(b) - primaryDate(a)) || (b.readingTimeMs - a.readingTimeMs);
+    });
+  } else if (key === 'progress-first') {
+    sorted.sort((a, b) => {
+      const ar = a.status === '已读' ? 1 : 0;
+      const br = b.status === '已读' ? 1 : 0;
+      if (ar !== br) return ar - br; // 已读永远垫底——已读 progress 恒 100%，不垫底会霸占最前、毁掉「优先看完快看完的」意图（ADR-0288）
+      return (b.progress - a.progress) || (primaryDate(b) - primaryDate(a));
     });
   } else if (key === 'title') {
     sorted.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh'));
@@ -174,3 +182,17 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
     </div>`;
 }
 export interface RenderHooks { mountIcons(root: HTMLElement): void }
+
+/** 书脊右键/长按菜单 HTML（ADR-0288；行为接线在 ui.ts openCtxMenu）。
+ *  三项按条目状态裁剪：「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，
+ *  手标越契约——ADR-0287 决策 5 同口径）；珍藏钮文案随当前终态；「打开原书」恒有。 */
+export function ctxMenuHtml(it: BookshelfItem): string {
+  const done = !it.isEpub && it.file && it.status === '在读'
+    ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="done">${iconSpan(ICON.done)}<span>标记读完</span></button>`
+    : '';
+  const fav = it.favorite
+    ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
+    : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
+  const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>打开原书</span></button>`;
+  return `<div class="bz-bs-ctx-menu">${done}${fav}${open}</div>`;
+}

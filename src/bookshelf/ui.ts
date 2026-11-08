@@ -27,7 +27,7 @@ import { renderReadingReport, cancelReadingReport, handleReportInteraction, type
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
 import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone } from './data';
 import {
-  detailBodyHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
+  detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
   getDisplayItems as pipeDisplay,
 } from './render';
 import { closeBookNoteModals } from './notes-ui';
@@ -313,6 +313,127 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
   motionDetailOpen(popup, spine && spine.isConnected ? spine : null);
 }
 
+// ---------- 书脊右键/长按菜单（ADR-0288；diary 便签菜单同款范式） ----------
+// 桌面 contextmenu + 触屏 500ms 长按。菜单是挂面板 overlay 的小浮层（非铺满层，遮罩命中
+// 判据不受扰）；关闭走 document pointerdown 捕获（diary 同款）——pointerdown 在长按前已发，
+// 菜单不会被同一手势的收尾事件秒关。三项动作全部复用既有写链路（珍藏/标记读完/continueBook），
+// 不新增落盘逻辑。
+
+let ctxMenuEl: HTMLElement | null = null;
+let ctxLongPressTimer: ReturnType<typeof setTimeout> | null = null;
+let ctxLongPressPos: { x: number; y: number } | null = null;
+/** 长按成立后吞掉下一记书脊 click（防抬手合成点击又开出借书卡） */
+let ctxSuppressNextSpineClick = false;
+
+function closeCtxMenu(): void {
+  if (ctxMenuEl) {
+    ctxMenuEl.remove();
+    ctxMenuEl = null;
+  }
+}
+
+/** 找菜单所属条目（书脊 data-bs-id 回查，与借书卡同一判定） */
+function findItemById(id: string, epub: boolean): BookshelfItem | null {
+  return M.items.find((x) => (epub ? x.epubVaultPath === id : x.file?.path === id)) || null;
+}
+
+function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
+  const overlay = M.currentOverlay;
+  if (!overlay) return;
+  closeCtxMenu();
+  const menu = document.createElement('div');
+  menu.className = 'bz-bs-ctx';
+  menu.innerHTML = ctxMenuHtml(it);
+  overlay.appendChild(menu);
+  ctxMenuEl = menu;
+  // 夹在窗口内（diary 同款双边界钳）
+  const mw = menu.offsetWidth;
+  const mh = menu.offsetHeight;
+  menu.style.left = `${Math.max(10, Math.min(x, window.innerWidth - mw - 10))}px`;
+  menu.style.top = `${Math.max(10, Math.min(y, window.innerHeight - mh - 10))}px`;
+  mountIcons(menu);
+  menu.querySelector('[data-bs-ctx="done"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    void markBookDone(app, it)
+      .then((ok) => {
+        if (!ok) { notice('只有书库里的在读 md 书能这样标读完', 'warning'); return; }
+        notice('已标读完，归入「已读」');
+        renderAll();
+      })
+      .catch(() => notice('读完标记没写成，书目笔记可能被占用了', 'warning'));
+  });
+  menu.querySelector('[data-bs-ctx="fav"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    void toggleBookFavorite(app, bookKey(it))
+      .then((next) => {
+        it.favorite = next;
+        notice(next ? '已珍藏' : '已取消珍藏');
+        renderAll();
+      })
+      .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+  });
+  menu.querySelector('[data-bs-ctx="open"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    continueBook(app, it);
+  });
+}
+
+/** 面板内书脊菜单事件（contextmenu + 长按计时），随 createOverlay 挂、closeOverlay 摘 */
+function bindSpineCtxMenu(overlay: HTMLElement, app: App): void {
+  // 桌面右键
+  overlay.addEventListener('contextmenu', (e) => {
+    const spine = (e.target as HTMLElement).closest('[data-bs-id]') as HTMLElement | null;
+    if (!spine || M.view !== 'shelf') return;
+    e.preventDefault();
+    const it = findItemById(spine.dataset.bsId || '', spine.dataset.bsEpub === '1');
+    if (!it) return;
+    openCtxMenu(app, it, e.clientX, e.clientY);
+  });
+  // 触屏长按 500ms（diary 同款：touchmove 超 12px 视为滚动取消；end/cancel 清计时）
+  overlay.addEventListener(
+    'touchstart',
+    (ev: TouchEvent) => {
+      if (M.view !== 'shelf') return;
+      const spine = (ev.target as HTMLElement).closest('[data-bs-id]') as HTMLElement | null;
+      const f = ev.touches[0];
+      if (!spine || !f) return;
+      ctxLongPressPos = { x: f.clientX, y: f.clientY };
+      const id = spine.dataset.bsId || '';
+      const epub = spine.dataset.bsEpub === '1';
+      ctxLongPressTimer = setTimeout(() => {
+        ctxLongPressTimer = null;
+        ctxSuppressNextSpineClick = true;
+        const it = findItemById(id, epub);
+        if (it && ctxLongPressPos) openCtxMenu(app, it, ctxLongPressPos.x, ctxLongPressPos.y);
+      }, 500);
+    },
+    { passive: true }
+  );
+  overlay.addEventListener(
+    'touchmove',
+    (ev: TouchEvent) => {
+      if (!ctxLongPressTimer || !ctxLongPressPos) return;
+      const f = ev.touches[0];
+      if (f && (Math.abs(f.clientX - ctxLongPressPos.x) > 12 || Math.abs(f.clientY - ctxLongPressPos.y) > 12)) {
+        clearTimeout(ctxLongPressTimer);
+        ctxLongPressTimer = null;
+      }
+    },
+    { passive: true }
+  );
+  const cancelLp = () => {
+    if (ctxLongPressTimer) clearTimeout(ctxLongPressTimer);
+    ctxLongPressTimer = null;
+  };
+  overlay.addEventListener('touchend', cancelLp, { passive: true });
+  overlay.addEventListener('touchcancel', cancelLp, { passive: true });
+}
+
+/** 菜单开着时点外面即收（document pointerdown 捕获，diary 同款；面板关闭随 closeOverlay 摘） */
+function onDocPointerDownCloseCtx(ev: PointerEvent): void {
+  if (ctxMenuEl && !(ev.target as HTMLElement).closest?.('.bz-bs-ctx')) closeCtxMenu();
+}
+
 // ---------- 面板皮肤（首套内置 + 四套远端；ADR-0199） ----------
 
 /** 皮肤**已知**取值全集（含远端四套）：只用于取值校验与清单/原型，
@@ -440,15 +561,20 @@ export function createOverlay(app: App): void {
       const rrCat = t.closest('[data-rr-cat]') as HTMLElement | null;
       if (rrCat) { applyReportFilter(app, 'category', rrCat.getAttribute('data-rr-cat') || ''); return; }
     }
-    // 书脊 → 借书卡
+    // 书脊 → 借书卡（长按菜单刚开过则吞掉这一记合成点击，ADR-0288）
     const spine = t.closest('[data-bs-id]') as HTMLElement | null;
     if (spine && M.view === 'shelf') {
+      if (ctxSuppressNextSpineClick) { ctxSuppressNextSpineClick = false; return; }
       const epub = spine.dataset.bsEpub === '1';
       const it = M.items.find((x) => epub ? x.epubVaultPath === spine.dataset.bsId : x.file?.path === spine.dataset.bsId);
       if (it) openBookDetail(it, app, spine);
       return;
     }
   });
+
+  // 书脊右键/长按菜单（ADR-0288；随面板开关挂摘，closeOverlay 摘 document 监听）
+  bindSpineCtxMenu(overlay, app);
+  document.addEventListener('pointerdown', onDocPointerDownCloseCtx, true);
 
   // 检索（200ms 防抖）：只刷墙不重刷标签/排序（深审 eff E4 重刷收口——labels/seg 不依赖关键字）
   const searchInput = overlay.querySelector('#bz-bs-dsearch') as HTMLInputElement;
@@ -547,6 +673,11 @@ export function closeOverlay(): void {
     window.removeEventListener('resize', wallResizeHandler);
     wallResizeHandler = null;
   }
+  // 书脊菜单（ADR-0288）：document 监听摘除 + 浮层收掉 + 长按计时清零
+  document.removeEventListener('pointerdown', onDocPointerDownCloseCtx, true);
+  closeCtxMenu();
+  if (ctxLongPressTimer) { clearTimeout(ctxLongPressTimer); ctxLongPressTimer = null; }
+  ctxSuppressNextSpineClick = false;
   // 桌面缩放随面板销毁摘除（与 createOverlay 成对；detach 内含 flush，防抖尾值不丢）
   panelResizeDetach?.detach();
   panelResizeDetach = null;

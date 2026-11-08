@@ -140,7 +140,7 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     // 工具行：检索 + 四档排序 + 在墙计数
     expect(overlay.querySelector('#bz-bs-dsearch')).toBeTruthy();
     const segBtns = Array.from(overlay.querySelectorAll('#bz-bs-sortseg button')).map((b) => b.textContent);
-    expect(segBtns).toEqual(['在读优先', '最近读完', '时长最长', '书名']);
+    expect(segBtns).toEqual(['在读优先', '进度优先', '最近读完', '时长最长', '书名']);
     expect(overlay.querySelector('#bz-bs-hint')?.textContent).toContain('3 册在墙');
     // 墙体：3 条书脊；已读盖「讫」印、在读垂书签带；旧网格/统计/左栏不存在
     expect(spines(overlay).length).toBe(3);
@@ -312,6 +312,52 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     const fm = parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!;
     expect(fm.completionDate).toBeTruthy();
     expect(fm.readingProgress).toBe(100);
+    closeOverlay();
+  });
+
+  it('书脊右键菜单（ADR-0288）：三项按状态裁剪、动作走既有写链路；点外面即收', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { a: { meta: { title: '百年孤独' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const ctx = () => overlay.querySelector('.bz-bs-ctx') as HTMLElement | null;
+    const openMenuAt = (title: string) => {
+      const sp = spines(overlay).find((s) => s.title?.includes(title)) as HTMLElement;
+      sp.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    };
+    // 在读 md 书：三项齐
+    openMenuAt('认知觉醒');
+    let menu = ctx();
+    expect(menu).toBeTruthy();
+    expect(menu!.querySelector('[data-bs-ctx="done"]')).toBeTruthy();
+    expect(menu!.querySelector('[data-bs-ctx="fav"]')?.textContent).toContain('珍藏');
+    expect(menu!.querySelector('[data-bs-ctx="open"]')).toBeTruthy();
+    // 点外面（document pointerdown 捕获，diary 同款）即收
+    document.dispatchEvent(new Event('pointerdown'));
+    expect(ctx()).toBeFalsy();
+    // EPUB（在读）：不给「标记读完」——读完由 Weave 报 completedTime
+    openMenuAt('百年孤独');
+    menu = ctx();
+    expect(menu).toBeTruthy();
+    expect(menu!.querySelector('[data-bs-ctx="done"]')).toBeFalsy();
+    document.dispatchEvent(new Event('pointerdown'));
+    expect(ctx()).toBeFalsy();
+    // 「珍藏」→ 落盘 + 内存翻转（菜单先收、写链异步——等终态不是等菜单消失）；再开文案翻「取消珍藏」
+    openMenuAt('认知觉醒');
+    menu = ctx();
+    (menu!.querySelector('[data-bs-ctx="fav"]') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.favorite === true);
+    expect(ctx()).toBeFalsy();
+    openMenuAt('认知觉醒');
+    menu = ctx();
+    expect(menu!.querySelector('[data-bs-ctx="fav"]')?.textContent).toContain('取消珍藏');
+    (menu!.querySelector('[data-bs-ctx="fav"]') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.favorite === false);
+    expect(ctx()).toBeFalsy();
     closeOverlay();
   });
 

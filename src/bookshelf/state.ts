@@ -49,8 +49,10 @@ export interface BookshelfItem {
 /** 侧栏/抽屉筛选视图（'fav' = 好书珍藏，与四个状态值并列单选——ADR-0287 拍板珍藏不是第 4 状态） */
 export type SideId = 'all' | 'reading' | 'unread' | 'done' | 'fav';
 
-/** 排序键（对应 SORT_LABEL；issue 218 书脊墙三档 + ADR-0287「在读优先」档） */
-export type SortKey = 'reading-first' | 'recent' | 'time' | 'title';
+/** 排序键（对应 SORT_LABEL；issue 218 书脊墙三档 + ADR-0287「在读优先」缺省档 + ADR-0288「进度优先」档。
+ *  注意 'progress' 是已退役的存量设置值（旧选项名，applyDefaultView 映射到 time），
+ *  新档键名用 'progress-first' 避开——存量值不得被新排序劫持） */
+export type SortKey = 'reading-first' | 'progress-first' | 'recent' | 'time' | 'title';
 
 /** 面板内视图（读书报告内嵌化拍板：报告不再是独立弹窗，而是面板内的一个视图） */
 export type BookshelfView = 'shelf' | 'report';
@@ -98,6 +100,7 @@ export function applyDefaultView(): void {
   M.catFilter = 'all';
   const sort = s.bookshelfSortMode;
   if (sort === 'reading-first') M.sortMode = 'reading-first';
+  else if (sort === 'progress-first') M.sortMode = 'progress-first'; // ADR-0288
   else if (sort === 'title') M.sortMode = 'title';
   // 'time'=现行选项值（issue 218 三档）；'progress'=存量旧值。票 3 修：选项值 'time' 此前不被
   // 消费端认得，选「时长最长」实际按最近排

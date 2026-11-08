@@ -214,6 +214,25 @@
 .bz-bs-spine.unread:hover { filter: grayscale(0.2) brightness(1); }
 }
 
+/* ==================== 书脊右键/长按菜单（ADR-0288；diary 便签菜单同构，纸面 token 随肤） ==================== */
+.bz-bs-ctx {
+  position: fixed; z-index: 30; min-width: 132px;
+  background: var(--bsw-paper); border: 1px solid var(--bsw-line); border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); padding: 4px;
+  display: flex; flex-direction: column;
+}
+.bz-bs-ctx-item {
+  display: flex; align-items: center; gap: 8px;
+  background: none; border: none; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+  padding: 7px 10px; border-radius: 4px; text-align: left; white-space: nowrap;
+}
+.bz-bs-ctx-item .bz-ic { width: 14px; height: 14px; color: var(--bsw-muted); }
+@media (hover: hover) {
+.bz-bs-ctx-item:hover { background: color-mix(in srgb, var(--bsw-paper) 72%, var(--bsw-muted)); }
+.bz-bs-ctx-item:hover .bz-ic { color: var(--bsw-accent); }
+}
+
 .bz-bs-wallnote {
   max-width: 1180px; margin: 18px auto var(--bz-space-sm); text-align: center;
   color: var(--bsw-muted); font-size: var(--bz-font-label); letter-spacing: 4px; font-family: var(--bsw-sans);

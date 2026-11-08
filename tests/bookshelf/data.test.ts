@@ -16,7 +16,7 @@ import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
 // 数据层测试改断言纯管道形态（显式入参，语义等价）
 import {
-  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML,
+  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML, ctxMenuHtml,
 } from '../../src/bookshelf/render';
 
 
@@ -387,14 +387,49 @@ describe('bookshelf 数据层', () => {
   });
 
   it('珍藏书脊挂星标（ADR-0287）：favorite 条目出 .bz-bs-spine-fav（左上角，与右上「讫」印对角）；未珍藏不出', () => {
-    const mkItem = (favorite: boolean) => ({
+    const mkItem = (over: Record<string, unknown> = {}) => ({
       file: null, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
       readingDate: null, completionDate: null, progress: 0, readingTimeFormat: null, readingTimeMs: 0,
-      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite, status: '未读', isEpub: false, epubVaultPath: null,
+      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite: false, status: '未读', isEpub: false, epubVaultPath: null,
+      ...over,
     });
     const scale = { maxHrs: 1, maxWc: 1 } as any;
-    expect(spineHTML(mkItem(true) as any, scale)).toContain('bz-bs-spine-fav');
-    expect(spineHTML(mkItem(false) as any, scale)).not.toContain('bz-bs-spine-fav');
+    expect(spineHTML(mkItem({ favorite: true }) as any, scale)).toContain('bz-bs-spine-fav');
+    expect(spineHTML(mkItem() as any, scale)).not.toContain('bz-bs-spine-fav');
+  });
+
+  it('进度优先排序（ADR-0288）：已读永远垫底，其余进度从大到小——快看完的书浮前、未读自然沉底', () => {
+    const { app } = seedVault(); // 认知觉醒 在读 60%、围城 已读 100%、算法导论 未读 0%
+    const items = scanMarkdownBooks(app);
+    expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['认知觉醒', '算法导论', '围城']);
+    // 在读书读完（progress 翻 100 + 状态已读）→ 自动落进垫底区，队列让位给剩余进度
+    const ren = items.find((i) => i.title === '认知觉醒')!;
+    ren.status = '已读';
+    ren.progress = 100;
+    expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['算法导论', '围城', '认知觉醒']);
+  });
+
+  it('书脊菜单 markup（ADR-0288）：在读 md 三项齐；EPUB 与已读不给「标记读完」；珍藏文案随终态', () => {
+    const mkItem = (over: Record<string, unknown> = {}) => ({
+      file: { path: '书库/x.md' }, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
+      readingDate: null, completionDate: null, progress: 0, readingTimeFormat: null, readingTimeMs: 0,
+      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite: false, status: '未读', isEpub: false, epubVaultPath: null,
+      ...over,
+    });
+    // 在读 md 书：标记读完 + 珍藏 + 打开原书
+    const reading = ctxMenuHtml(mkItem({ status: '在读' }) as any);
+    expect(reading).toContain('data-bs-ctx="done"');
+    expect(reading).toContain('data-bs-ctx="fav"');
+    expect(reading).toContain('data-bs-ctx="open"');
+    expect(reading).toContain('>珍藏<');
+    // EPUB（哪怕在读）：不给手标——读完由 Weave 报 completedTime
+    const epub = ctxMenuHtml(mkItem({ status: '在读', isEpub: true, epubVaultPath: 'books/x.epub', file: null }) as any);
+    expect(epub).not.toContain('data-bs-ctx="done"');
+    expect(epub).toContain('data-bs-ctx="open"');
+    // 已读：同样不给「标记读完」
+    expect(ctxMenuHtml(mkItem({ status: '已读' }) as any)).not.toContain('data-bs-ctx="done"');
+    // 珍藏态：文案翻「取消珍藏」
+    expect(ctxMenuHtml(mkItem({ favorite: true }) as any)).toContain('>取消珍藏<');
   });
 
   it('catFilterItems + getDisplayItems：分类与状态正交叠加', () => {

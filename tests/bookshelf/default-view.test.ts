@@ -53,6 +53,10 @@ describe('bookshelf applyDefaultView（issue 194）', () => {
     setSettingsProvider(() => ({ bookshelfSortMode: 'reading-first' } as any));
     applyDefaultView();
     expect(M.sortMode).toBe('reading-first');
+    // ADR-0288 新档（进度优先）
+    setSettingsProvider(() => ({ bookshelfSortMode: 'progress-first' } as any));
+    applyDefaultView();
+    expect(M.sortMode).toBe('progress-first');
   });
 
   it('非法值回落（未知 side 回 all、未知排序回当前缺省档 reading-first——ADR-0287）', () => {
@@ -97,7 +101,7 @@ describe('bookshelf 设置 schema（issue 194）', () => {
     expect(sort.type).toBe('select');
     expect(sort.name).toBe('默认排序');
     expect(sort.binding).toMatchObject({ key: 'bookshelfSortMode' });
-    expect(sort.options.map((o: any) => o.value)).toEqual(['reading-first', 'recent', 'time', 'title']);
+    expect(sort.options.map((o: any) => o.value)).toEqual(['reading-first', 'progress-first', 'recent', 'time', 'title']);
     // 默认值与选项集一致
     expect(DEFAULT_SETTINGS.bookshelfDefaultSide).toBe('all');
     expect(DEFAULT_SETTINGS.bookshelfSortMode).toBe('reading-first'); // ADR-0287：缺省升「在读优先」（存量 recent 由 migrateBookshelfReadingFirstSort 一次性升级）

@@ -154,10 +154,16 @@ _Avoid_: EPUB 电子书条目——指聚合列表中的书目条目（不要与
 **好书珍藏 (Favorite, ADR-0287)**: 书库条目的**用户珍藏标记**，与阅读状态（未读/在读/已读）**正交**——一本珍藏的书读完仍是已读，状态账不变。落盘 = bz 自有数据目录 `bookshelf.json`（键：md 书=文件路径、EPUB=`epubVaultPath`，与渲染层 itemId 同口径），不进 frontmatter、不进 weave-data.json（那是 Weave 的契约地盘）。UI 三件：墙头第 5 张纸质标签「好书 · 珍藏」（与状态标签同构单选筛）、珍藏书脊左上角星标角标、借书卡「珍藏/取消珍藏」钮。阅读报告不消费此标记。
 _Avoid_: 收藏本（favorites 域，通用收藏夹，两码事）、第 4 阅读状态（珍藏不参与状态派生）、藏（借书卡印章「藏」= 未读，与珍藏无关）、藏书票（日记本里的影视/信/书票根装饰，无关）
 
-**在读优先 (Reading-first sort, ADR-0287)**: 书库第 4 档排序、**当前缺省档**——在读的书置顶（组内按最近阅读新→旧：EPUB 用精确时刻 readingAt，md 书只有起读日期），其余书按主日期新→旧；读完（状态翻转）自动掉出置顶组、按主日期插进常规区。存量缺省 recent 由 `migrateBookshelfReadingFirstSort` 一次性升级（哨兵挡回翻）；`recent`（最近读完）语义不变、可显式选回。
-_Avoid_: 分组视图（只是排序不是视图分组）、读完自动归档按钮（EPUB 归档由 Weave 报 completedTime 驱动；md 书走借书卡「标记读完」）
+**在读优先 (Reading-first sort, ADR-0287)**: 书库排序档、**当前缺省档**——在读的书置顶（组内按最近阅读新→旧：EPUB 用精确时刻 readingAt，md 书只有起读日期），其余书按主日期新→旧；读完（状态翻转）自动掉出置顶组、按主日期插进常规区。存量缺省 recent 由 `migrateBookshelfReadingFirstSort` 一次性升级（哨兵挡回翻）；`recent`（最近读完）语义不变、可显式选回。
+_Avoid_: 分组视图（只是排序不是视图分组）、读完自动归档按钮（EPUB 归档由 Weave 报 completedTime 驱动；md 书走借书卡/书脊菜单「标记读完」）
 
-**标记读完 (Mark done, ADR-0287)**: 借书卡上唯一的 md 书写动作（issue 223「纯只读」拍板在此开的两口之一）——写书目 frontmatter `completionDate=今天` + `readingProgress=100`，内存同步翻已读；只给「在读」的 md 书显示。EPUB 永不显示（读完由 Weave 报 completedTime，手标越契约）。
+**进度优先 (Progress-first sort, ADR-0288)**: 书库第 5 档排序——**已读的书永远垫底**，其余按阅读进度从大到小（未读 0% 自然沉底），同值按主日期新者在前；「先清掉快看完的书」的排序。与「在读优先」并存：一个管「读哪本」（缺省），一个管「先清哪本」（手动切）。键名 `progress-first`——`'progress'` 是已退役存量设置值（映射到「时长最长」），不得被新档劫持。
+_Avoid_: 已读混排（已读 progress 恒 100%，混排会霸占最前、毁掉本档意图）、按进度排默认档（缺省仍是在读优先）
+
+**书脊菜单 (Spine context menu, ADR-0288)**: 书脊的右键/长按菜单（桌面 contextmenu、触屏长按 500ms——diary 便签菜单同款范式），与借书卡并存：左键 = 卡、右键/长按 = 菜单。三项按状态裁剪：「标记读完」（只给在读 md 书）、「珍藏/取消珍藏」（文案随终态）、「打开原书」（恒有）；动作全部复用 ADR-0287 既有写链路，菜单自身零落盘逻辑。报告视图下不响应。
+_Avoid_: 铺满遮罩层（菜单是挂面板的小浮层，遮罩命中判据不受扰）、Obsidian 原生 Menu（域内自绘、穿书架墙皮肤 token）
+
+**标记读完 (Mark done, ADR-0287)**: 书库上唯一的 md 书写动作（issue 223「纯只读」拍板在此开的两口之一；借书卡操作行与书脊菜单两处入口）——写书目 frontmatter `completionDate=今天` + `readingProgress=100`，内存同步翻已读；只给「在读」的 md 书显示。EPUB 永不显示（读完由 Weave 报 completedTime，手标越契约）。
 _Avoid_: 编辑借书卡（编辑/删除仍然禁止）、给 EPUB 标读完
 
 **Weave 数据路径**: bz 设置中指向 Weave 阅读数据文件（`weave-data.json`）所在数据路径的设置项；书库据此读取 EPUB 书目数据。Weave 未启用或路径失效时 EPUB 条目静默缺省，markdown 部分照常。

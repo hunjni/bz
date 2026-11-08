@@ -17,10 +17,11 @@ export const STATUS_COLORS: Record<string, string> = {
   [STATUS_DONE]: 'var(--bz-success)',
 };
 
-/** 排序键 → 展示文案（书脊墙工具行；issue 218 三档 + ADR-0287「在读优先」档居首=新缺省）。
+/** 排序键 → 展示文案（书脊墙工具行；issue 218 三档 + ADR-0287「在读优先」缺省 + ADR-0288「进度优先」）。
  *  对象键序即 segmented 展示序。 */
 export const SORT_LABEL: Record<SortKey, string> = {
   'reading-first': '在读优先',
+  'progress-first': '进度优先',
   recent: '最近读完',
   time: '时长最长',
   title: '书名',
@@ -32,6 +33,7 @@ export const ICON = {
   close: 'x',
   fav: 'star',
   done: 'check',
+  open: 'book-open',
 } as const;
 
 /** 空态/搜索空态图标（lucide） */

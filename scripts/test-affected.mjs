@@ -142,8 +142,12 @@ export function indexableFiles(root = ROOT) {
 }
 
 export function walkTests(root = ROOT) {
+  // vitest.config.ts exclude 同口径：tests/e2e/** 是真实网络端到端（vitest.e2e.config.ts 专跑），
+  // 不进默认门禁的可跑集——漏剔的话，settings.ts 这类热路径变更会把 e2e 文件带进受影响集，
+  // 增量模式下它成为唯一待跑项时 vitest 空过滤器直接 exit 1（假红，2026-11-08 实测）。
   return walk(path.join(root, 'tests'))
     .filter((p) => /\.test\.(ts|mjs)$/.test(p))
+    .filter((p) => !/^tests[\\/]e2e[\\/]/.test(slash(p)))
     .map((p) => slash(path.relative(root, p)))
     .sort();
 }
