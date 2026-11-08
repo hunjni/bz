@@ -4,18 +4,19 @@ import { makeApp } from '../helpers/app';
  * 书架墙（bookshelf）数据层测试：md 解析/状态派生/EPUB 聚合/排序/统计/目录回落
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { MockVault, mockAppWithVault } from '../mock-vault';
+import { MockVault, mockAppWithVault, parseFrontmatter } from '../mock-vault';
 import { resetObsidianMocks } from '../mock-obsidian-entry';
 import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone,
 } from '../../src/bookshelf/data';
+import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
 // 数据层测试改断言纯管道形态（显式入参，语义等价）
 import {
-  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems,
+  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML,
 } from '../../src/bookshelf/render';
 
 
@@ -293,6 +294,107 @@ describe('bookshelf 数据层', () => {
     expect(currentSideItems(items, 'reading').length).toBe(1);
     expect(currentSideItems(items, 'unread').length).toBe(1);
     expect(currentSideItems(items, 'done').length).toBe(1);
+  });
+
+  it('currentSideItems fav（ADR-0287）：珍藏筛与状态并列单选——状态各异的珍藏书一并收进', () => {
+    const { app } = seedVault();
+    const items = scanMarkdownBooks(app);
+    const flagged = items.map((i) => ({ ...i, favorite: i.title === '认知觉醒' || i.title === '围城' }));
+    expect(currentSideItems(flagged, 'fav').map((i) => i.title).sort()).toEqual(['围城', '认知觉醒']);
+    expect(currentSideItems(flagged, 'reading').map((i) => i.title)).toEqual(['认知觉醒']); // 状态筛不受珍藏影响
+  });
+
+  it('在读优先排序（ADR-0287）：在读组置顶（组内近读新→旧，EPUB 精确时刻 md 起读日），其余主日期倒序——读完自动沉入常规区', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\n---');
+    vault.files.set('书库/围城.md', '---\ntags: [book]\nreadingDate: 2026-07-01\ncompletionDate: 2026-08-15\n---');
+    vault.files.set('书库/算法导论.md', '---\ntags: [book]\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: '近读EPUB' }, file: { vaultPath: 'books/e.epub' }, reading: { position: { percent: 0.4 }, stats: { lastReadTime: new Date(2026, 8, 10, 12, 0, 0).getTime() } } } },
+    }));
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    expect(sortItems(items, 'reading-first').map((i) => i.title))
+      .toEqual(['近读EPUB', '认知觉醒', '围城', '算法导论']);
+    // 核心语义：读完 = 状态翻转 → 下一次排序自动掉出置顶组，按主日期插进常规区
+    const ren = items.find((i) => i.title === '认知觉醒')!;
+    ren.status = '已读';
+    expect(sortItems(items, 'reading-first').map((i) => i.title))
+      .toEqual(['近读EPUB', '围城', '认知觉醒', '算法导论']);
+  });
+
+  it('bookKey 与渲染层 itemId 契约对照（md=文件路径 / EPUB=epubVaultPath，两侧恒等）', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: 'E书' }, file: { vaultPath: 'books/e.epub' } } },
+    }));
+    const items = await rebuildItems(makeApp(vault));
+    expect(items.length).toBe(2);
+    for (const it of items) expect(bookKey(it)).toBe(itemId(it));
+  });
+
+  it('好书珍藏（ADR-0287）：toggleBookFavorite 翻转落盘 + rebuildItems 并入 favorite 字段（md/EPUB 同一机制、bookshelf.json 键值对）', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: '百年孤独' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    let items = await rebuildItems(app);
+    expect(items.every((i) => !i.favorite)).toBe(true);
+    // 翻转两本（md 键 = 文件路径；EPUB 键 = epubVaultPath）
+    expect(await toggleBookFavorite(app, '书库/认知觉醒.md')).toBe(true);
+    expect(await toggleBookFavorite(app, 'books/x.epub')).toBe(true);
+    items = await rebuildItems(app);
+    const byTitle = Object.fromEntries(items.map((i) => [i.title, i]));
+    expect(byTitle['认知觉醒'].favorite).toBe(true);
+    expect(byTitle['百年孤独'].favorite).toBe(true);
+    // 珍藏筛收两本（状态各异同一只筛）
+    expect(currentSideItems(items, 'fav').length).toBe(2);
+    // 再翻一次 = 取消珍藏
+    expect(await toggleBookFavorite(app, '书库/认知觉醒.md')).toBe(false);
+    items = await rebuildItems(app);
+    expect(items.find((i) => i.title === '认知觉醒')!.favorite).toBe(false);
+    expect(currentSideItems(items, 'fav').map((i) => i.title)).toEqual(['百年孤独']);
+    // 落盘文件确有记录（数据目录 bookshelf.json；未配 storagePath 时落缺省数据根）
+    const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw['books/x.epub']).toBe(true);
+    expect(raw['书库/认知觉醒.md']).toBeUndefined();
+  });
+
+  it('markBookDone（ADR-0287）：md 在读书写 completionDate + progress=100 进 frontmatter，内存同步翻已读；EPUB 不受理', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: '百年孤独' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    const md = items.find((i) => i.title === '认知觉醒')!;
+    expect(await markBookDone(app, md)).toBe(true);
+    expect(md.status).toBe('已读');
+    expect(md.progress).toBe(100);
+    expect(md.completionDate).toBe(localDayKey(Date.now()));
+    // frontmatter 确已落盘（mock processFrontMatter 直写 vault.files）
+    const fm = parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!;
+    expect(fm.completionDate).toBe(md.completionDate);
+    expect(fm.readingProgress).toBe(100);
+    // EPUB 读完由 Weave 报 completedTime，手标不受理
+    const epub = items.find((i) => i.title === '百年孤独')!;
+    expect(await markBookDone(app, epub)).toBe(false);
+    expect(epub.status).toBe('在读');
+  });
+
+  it('珍藏书脊挂星标（ADR-0287）：favorite 条目出 .bz-bs-spine-fav（左上角，与右上「讫」印对角）；未珍藏不出', () => {
+    const mkItem = (favorite: boolean) => ({
+      file: null, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
+      readingDate: null, completionDate: null, progress: 0, readingTimeFormat: null, readingTimeMs: 0,
+      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite, status: '未读', isEpub: false, epubVaultPath: null,
+    });
+    const scale = { maxHrs: 1, maxWc: 1 } as any;
+    expect(spineHTML(mkItem(true) as any, scale)).toContain('bz-bs-spine-fav');
+    expect(spineHTML(mkItem(false) as any, scale)).not.toContain('bz-bs-spine-fav');
   });
 
   it('catFilterItems + getDisplayItems：分类与状态正交叠加', () => {

@@ -35,6 +35,9 @@ export interface BookshelfItem {
   wordCount: number;
   /** 页数（md 书 frontmatter pages；EPUB 无则 0）——详情台账展示 */
   pages: number;
+  /** 好书珍藏标记（ADR-0287；与阅读状态正交——在读/已读/未读都可珍藏。
+   *  落盘 = 数据目录 bookshelf.json，键口径见 data.ts bookKey；rebuildItems 统一并入） */
+  favorite: boolean;
   /** 派生展示态：未读 / 在读 / 已读 */
   status: string;
   /** true = Weave 数据驱动的 EPUB 条目（ADR-0013 口径） */
@@ -43,11 +46,11 @@ export interface BookshelfItem {
   epubVaultPath: string | null;
 }
 
-/** 侧栏/抽屉筛选视图 */
-export type SideId = 'all' | 'reading' | 'unread' | 'done';
+/** 侧栏/抽屉筛选视图（'fav' = 好书珍藏，与四个状态值并列单选——ADR-0287 拍板珍藏不是第 4 状态） */
+export type SideId = 'all' | 'reading' | 'unread' | 'done' | 'fav';
 
-/** 排序键（对应 SORT_LABEL；issue 218 书脊墙三档） */
-export type SortKey = 'recent' | 'time' | 'title';
+/** 排序键（对应 SORT_LABEL；issue 218 书脊墙三档 + ADR-0287「在读优先」档） */
+export type SortKey = 'reading-first' | 'recent' | 'time' | 'title';
 
 /** 面板内视图（读书报告内嵌化拍板：报告不再是独立弹窗，而是面板内的一个视图） */
 export type BookshelfView = 'shelf' | 'report';
@@ -55,7 +58,7 @@ export type BookshelfView = 'shelf' | 'report';
 export interface BookshelfState {
   currentOverlay: HTMLElement | null;
   items: BookshelfItem[];
-  /** 当前筛选（全部/在读/未读/已读；侧栏与移动抽屉共用） */
+  /** 当前筛选（全部/在读/未读/已读/好书珍藏；侧栏与移动抽屉共用） */
   side: SideId;
   /** 分类筛选（'all' = 全部；与状态正交；值 = category 或「未分类」，左栏与移动抽屉共用） */
   catFilter: string;
@@ -73,7 +76,7 @@ export const M: BookshelfState = {
   items: [],
   side: 'all',
   catFilter: 'all',
-  sortMode: 'recent',
+  sortMode: 'reading-first',
   searchKeyword: '',
   searchDebounceTimer: null,
   appRef: null,
@@ -94,11 +97,16 @@ export function applyDefaultView(): void {
   M.side = side === 'reading' || side === 'unread' || side === 'done' ? side : 'all';
   M.catFilter = 'all';
   const sort = s.bookshelfSortMode;
-  if (sort === 'title') M.sortMode = 'title';
+  if (sort === 'reading-first') M.sortMode = 'reading-first';
+  else if (sort === 'title') M.sortMode = 'title';
   // 'time'=现行选项值（issue 218 三档）；'progress'=存量旧值。票 3 修：选项值 'time' 此前不被
-  // 消费端认得，选「时长最长」实际按最近排；date/author/未知 → recent（零感知映射，接口注释契约）
+  // 消费端认得，选「时长最长」实际按最近排
   else if (sort === 'time' || sort === 'progress') M.sortMode = 'time';
-  else M.sortMode = 'recent';
+  // 'recent' 是合法显式选项（ADR-0287 起不再是缺省，但用户可显式选回）——必须尊重
+  else if (sort === 'recent') M.sortMode = 'recent';
+  // 缺失/未知（含 recent 旧别名 date/author——迁移后不存在，属安全网）→ 当前缺省档
+  // （与上面 side 非法值回落缺省 'all' 同原则；ADR-0287）
+  else M.sortMode = 'reading-first';
 }
 
 /** 测试/重建用：整体重置模块状态 */
@@ -107,7 +115,7 @@ export function resetBookshelfState(): void {
   M.items = [];
   M.side = 'all';
   M.catFilter = 'all';
-  M.sortMode = 'recent';
+  M.sortMode = 'reading-first';
   M.searchKeyword = '';
   M.searchDebounceTimer = null;
   M.appRef = null;

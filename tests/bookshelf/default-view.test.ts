@@ -18,11 +18,11 @@ describe('bookshelf applyDefaultView（issue 194）', () => {
     resetBookshelfState();
   });
 
-  it('未配置 → 全部筛选 + 最近读完排序（issue 218 三档口径）', () => {
+  it('未配置 → 全部筛选 + 在读优先排序（ADR-0287 缺省档；side 非法值回落 all 同口径）', () => {
     setSettingsProvider(() => ({} as any));
     applyDefaultView();
     expect(M.side).toBe('all');
-    expect(M.sortMode).toBe('recent');
+    expect(M.sortMode).toBe('reading-first');
   });
 
   it('合法配置生效（未读筛选 + 书名排序）；存量排序值零感知映射', () => {
@@ -34,23 +34,32 @@ describe('bookshelf applyDefaultView（issue 194）', () => {
     setSettingsProvider(() => ({ bookshelfSortMode: 'time' } as any));
     applyDefaultView();
     expect(M.sortMode).toBe('time');
-    // 存量值映射（issue 218）：date/author → recent、progress → time
+    // 存量别名值（issue 218：date/author 是旧缺省 recent 的别名；ADR-0287 后迁移改写为
+    // reading-first，此处同语义走新缺省档）——progress → time 映射不变
     setSettingsProvider(() => ({ bookshelfSortMode: 'date' } as any));
     applyDefaultView();
-    expect(M.sortMode).toBe('recent');
+    expect(M.sortMode).toBe('reading-first');
     setSettingsProvider(() => ({ bookshelfSortMode: 'progress' } as any));
     applyDefaultView();
     expect(M.sortMode).toBe('time');
     setSettingsProvider(() => ({ bookshelfSortMode: 'author' } as any));
     applyDefaultView();
+    expect(M.sortMode).toBe('reading-first');
+    // ADR-0287：'recent' 是合法显式选项——必须尊重，不得被缺省升级翻掉
+    setSettingsProvider(() => ({ bookshelfSortMode: 'recent' } as any));
+    applyDefaultView();
     expect(M.sortMode).toBe('recent');
+    // ADR-0287 新档
+    setSettingsProvider(() => ({ bookshelfSortMode: 'reading-first' } as any));
+    applyDefaultView();
+    expect(M.sortMode).toBe('reading-first');
   });
 
-  it('非法值回落（未知 side 回 all、未知排序回 recent）', () => {
+  it('非法值回落（未知 side 回 all、未知排序回当前缺省档 reading-first——ADR-0287）', () => {
     setSettingsProvider(() => ({ bookshelfDefaultSide: 'bogus', bookshelfSortMode: 'size' } as any));
     applyDefaultView();
     expect(M.side).toBe('all');
-    expect(M.sortMode).toBe('recent');
+    expect(M.sortMode).toBe('reading-first');
   });
 });
 
@@ -88,10 +97,10 @@ describe('bookshelf 设置 schema（issue 194）', () => {
     expect(sort.type).toBe('select');
     expect(sort.name).toBe('默认排序');
     expect(sort.binding).toMatchObject({ key: 'bookshelfSortMode' });
-    expect(sort.options.map((o: any) => o.value)).toEqual(['recent', 'time', 'title']);
+    expect(sort.options.map((o: any) => o.value)).toEqual(['reading-first', 'recent', 'time', 'title']);
     // 默认值与选项集一致
     expect(DEFAULT_SETTINGS.bookshelfDefaultSide).toBe('all');
-    expect(DEFAULT_SETTINGS.bookshelfSortMode).toBe('recent'); // 票 3 修：旧缺省 'date' 是别名值，改取合法档（存量值 applyDefaultView 零感知映射不变）
+    expect(DEFAULT_SETTINGS.bookshelfSortMode).toBe('reading-first'); // ADR-0287：缺省升「在读优先」（存量 recent 由 migrateBookshelfReadingFirstSort 一次性升级）
     expect(DEFAULT_SETTINGS.bookshelfSkin).toBe('nordic');
   });
 });

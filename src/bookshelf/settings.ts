@@ -80,6 +80,7 @@ export function bookshelfSettingsSchema(): SettingsSchema {
             desc: '打开面板时书脊按所选规则排序',
             binding: { key: 'bookshelfSortMode' },
             options: [
+              { value: 'reading-first', label: '在读优先' },
               { value: 'recent', label: '最近读完' },
               { value: 'time', label: '时长最长' },
               { value: 'title', label: '书名' },

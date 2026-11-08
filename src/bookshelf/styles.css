@@ -199,6 +199,15 @@
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.5);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%);
 }
+/* 珍藏星标（ADR-0287）：书脊左上角实心小星，与右上「讫」印对角（已读+珍藏同脊不撞）；
+   accent token 着色随皮肤；纯展示不可点（点书脊仍 = 开借书卡） */
+.bz-bs-spine-fav {
+  position: absolute; top: 6px; left: 2px; writing-mode: horizontal-tb;
+  color: var(--bsw-accent); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+.bz-bs-spine-fav .bz-ic { width: 12px; height: 12px; display: block; }
+.bz-bs-spine-fav svg { fill: currentColor; }
 .bz-bs-spine.unread { filter: grayscale(0.5) brightness(0.82); }
 .bz-bs-spine.unread .bz-bs-spine-title { opacity: 0.75; }@media (hover: hover) {
 
@@ -249,6 +258,21 @@
 .bz-bs-d-body { flex: 1; min-height: 0; overflow-y: auto; }
 .bz-bs-d-title { font-family: var(--bsw-serif); font-size: 23px; letter-spacing: 2px; color: var(--bsw-ink); }
 .bz-bs-d-sub { font-size: var(--bz-font-label); color: var(--bsw-muted); margin: var(--bz-space-xs) 0 var(--bz-space-md); }
+/* 借书卡操作行（ADR-0287）：珍藏 + 标记读完；灰底胶囊贴纸面，选中档描边变 accent、星实心 */
+.bz-bs-d-acts { display: flex; gap: var(--bz-space-sm); margin: 0 0 var(--bz-space-md); }
+.bz-bs-d-act {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+}
+.bz-bs-d-act .bz-ic { width: 14px; height: 14px; }
+@media (hover: hover) {
+.bz-bs-d-act:hover { filter: brightness(1.06); }
+}
+.bz-bs-d-act.on { color: var(--bsw-accent); border-color: color-mix(in srgb, var(--bsw-accent) 60%, transparent); }
+.bz-bs-d-act.on svg { fill: currentColor; }
 .bz-bs-d-quote {
   font-family: var(--bsw-serif); font-size: var(--bz-font-label); line-height: 1.9;
   padding: 0; margin: 0; color: var(--bsw-ink);

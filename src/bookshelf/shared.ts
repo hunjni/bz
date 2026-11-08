@@ -42,10 +42,19 @@ export function primaryDate(it: BookshelfItem): number {
   return (it as BookshelfItem & { ctime?: number }).ctime || 0;
 }
 
-/** 排序：title localeCompare('zh')；time=时长最长（同值按主日期兜底）；其余键（含旧 date/progress）=主日期新者在前 */
+/** 排序：'reading-first'=在读组置顶（ADR-0287）+其余主日期新者在前；title localeCompare('zh')；
+ *  time=时长最长（同值按主日期兜底）；其余键（含旧 date/progress）=主日期新者在前 */
 export function sortItems(list: BookshelfItem[], key: SortKey | string): BookshelfItem[] {
   const sorted = [...list];
-  if (key === 'title') {
+  if (key === 'reading-first') {
+    sorted.sort((a, b) => {
+      const ar = a.status === '在读' ? 0 : 1;
+      const br = b.status === '在读' ? 0 : 1;
+      if (ar !== br) return ar - br; // 在读组永远置顶——读完自动沉入常规区（ADR-0287 核心语义）
+      if (ar === 0) return readingRecency(b) - readingRecency(a); // 组内按最近阅读新→旧
+      return (primaryDate(b) - primaryDate(a)) || (b.readingTimeMs - a.readingTimeMs);
+    });
+  } else if (key === 'title') {
     sorted.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh'));
   } else if (key === 'time') {
     sorted.sort((a, b) => (b.readingTimeMs - a.readingTimeMs) || (primaryDate(b) - primaryDate(a)));
@@ -55,9 +64,19 @@ export function sortItems(list: BookshelfItem[], key: SortKey | string): Bookshe
   return sorted;
 }
 
-/** 当前状态筛（全部 = 不过滤） */
+/** 在读组内近读键（ADR-0287）：EPUB 用精确时刻 readingAt（Weave lastReadTime），
+ *  md 书只有起读日期 readingDate（frontmatter 无精确实刻） */
+function readingRecency(it: BookshelfItem): number {
+  const d = it.readingAt || it.readingDate;
+  if (!d) return 0;
+  const t = new Date(d).getTime();
+  return isNaN(t) ? 0 : t;
+}
+
+/** 当前状态筛（全部 = 不过滤；'fav' = 好书珍藏——与阅读状态并列的标记筛，ADR-0287） */
 export function currentSideItems(items: BookshelfItem[], side: SideId | string): BookshelfItem[] {
   if (side === 'all') return items;
+  if (side === 'fav') return items.filter((it) => it.favorite);
   const status = side === 'reading' ? '在读' : side === 'unread' ? '未读' : '已读';
   return items.filter((it) => it.status === status);
 }
@@ -110,6 +129,16 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
     : '';
   const hoursText = it.readingTimeFormat || (it.readingTimeMs > 0 ? (it.readingTimeMs / 3600000).toFixed(1) + ' 小时' : '—');
   const prog = Math.round(it.progress);
+  /* 借书卡操作行（ADR-0287）：「珍藏」全程可点（data-bs-d-fav，标签随终态翻转）；
+     「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，手标越契约）——
+     issue 223「纯只读」拍板在此只开这两口写动作，编辑/删除仍然禁止；
+     行为接线在 ui.ts openBookDetail（data-bs-d-fav / data-bs-d-done） */
+  const favBtn = it.favorite
+    ? `<button type="button" class="bz-bs-d-act on" data-bs-d-fav title="取消珍藏">${iconSpan(ICON.fav)}<span>已珍藏</span></button>`
+    : `<button type="button" class="bz-bs-d-act" data-bs-d-fav title="收藏为好书">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
+  const doneBtn = !it.isEpub && it.file && it.status === '在读'
+    ? `<button type="button" class="bz-bs-d-act" data-bs-d-done title="标记读完">${iconSpan(ICON.done)}<span>标记读完</span></button>`
+    : '';
   /* 「× 关闭」（issue 223 拍板保留项，深审 ui F8 补齐）：移动端无 ESC、遮罩只剩窄边可点；
      行为接线在 ui.ts openBookDetail（data-bs-d-close → 关闭弹窗） */
   return `
@@ -120,6 +149,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
       <div class="bz-bs-d-info">
         <h2 class="bz-bs-d-title">${esc(it.title)}</h2>
         <div class="bz-bs-d-sub">${esc(it.author)} · ${esc(it.category || '未分类')}${it.isEpub ? ' · EPUB' : ''}</div>
+        <div class="bz-bs-d-acts">${favBtn}${doneBtn}</div>
         <div class="bz-bs-d-body">
         ${review}
         <table class="bz-bs-d-ledger">

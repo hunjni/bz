@@ -247,10 +247,14 @@ export default interface BzSettings {
   /** 📚 书架墙：默认筛选（all=全部/reading=在读/unread=未读/done=已读；打开面板时侧栏选中态，
    *  非法值回落 all。issue 194） */
   bookshelfDefaultSide: string;
-  /** 📚 书架墙：默认排序（recent=最近读完/time=时长最长/title=书名，issue 218 三档；
+  /** 📚 书架墙：默认排序（reading-first=在读优先（ADR-0287 缺省档）/recent=最近读完/time=时长最长/title=书名；
    *  存量值零感知迁移 author→recent、progress→time、date→recent（state.applyDefaultView）；非法值回落 recent。
-   *  缺省 2026-11-06（票 3）起取合法档 recent——旧缺省 'date' 是别名值，行为等于 recent 但设置行不显示选中） */
+   *  票 3（2026-11-06）缺省 recent；ADR-0287 起缺省 reading-first，存量 recent 由
+   *  migrateBookshelfReadingFirstSort 一次性升级（此后显式选回 recent 由标记挡住不再翻） */
   bookshelfSortMode: string;
+  /** 📚 书架墙：「在读优先」缺省升级标记（ADR-0287；migrateBookshelfReadingFirstSort 写 true，
+   *  挡住此后用户显式选回的 recent 被再翻） */
+  bookshelfSortDefaultedOn: boolean;
   /** 📚 书架墙：面板皮肤（issue 216/236；nordic=雪松白默认，五选一，设置面板 choiceCards） */
   bookshelfSkin: string;
   bookshelfLayout: string;
@@ -705,6 +709,23 @@ export function migrateAutoUpdateDefault(raw: unknown): boolean {
   return true;
 }
 
+/** 书库默认排序「在读优先」升级（ADR-0287；onload 对 loadData 原始对象就地迁移）：
+ *  存量缺省 recent（凡保存过设置的老库，data.json 里都躺着 DEFAULT 补出的 'recent'；
+ *  'date'/'author' 是其别名值）一次性升为新缺省 reading-first；time/title 尊重存量不动。
+ *  此后用户显式选回 recent，由 `bookshelfSortDefaultedOn` 标记挡住不再翻（同
+ *  migrateAutoUpdateDefault 的标记语义）。返回是否写了标记（调用方据此调度落盘）。 */
+export function migrateBookshelfReadingFirstSort(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false;
+  const rec = raw as Record<string, unknown>;
+  if (rec.bookshelfSortDefaultedOn === true) return false;
+  rec.bookshelfSortDefaultedOn = true;
+  const cur = typeof rec.bookshelfSortMode === 'string' ? rec.bookshelfSortMode : '';
+  if (!cur || cur === 'recent' || cur === 'date' || cur === 'author') {
+    rec.bookshelfSortMode = 'reading-first';
+  }
+  return true;
+}
+
 /** onload 对 loadData 原始对象就地迁移，随后才与 DEFAULT_SETTINGS 合并。
  *  返回是否发生了迁移（旧键存在即算，含新键已在的场景）——C16：调用方据此调度落盘，
  *  否则 data.json 旧键长期残留、每次启动重复迁移 */
@@ -1118,8 +1139,10 @@ export const DEFAULT_SETTINGS: BzSettings = {
   // 书架墙（bookshelf；空 = 未配置，运行时回落旧 libraryFolderPath 存量值——零感知迁移）
   bookshelfFolderPath: '',
   bookshelfDefaultSide: 'all',
-  // 票 3（2026-11-06）：缺省取合法档 recent——旧缺省 'date' 是别名值，行为等于 recent 但设置行不显示选中
-  bookshelfSortMode: 'recent',
+  // ADR-0287（2026-11-08）：缺省升「在读优先」——在读的书置顶、读完自动沉入常规区；
+  // 存量 recent 老库由 migrateBookshelfReadingFirstSort 一次性升级（显式选回 recent 不再翻）
+  bookshelfSortMode: 'reading-first',
+  bookshelfSortDefaultedOn: false,
   bookshelfSkin: 'nordic',
   bookshelfLayout: 'default',
 

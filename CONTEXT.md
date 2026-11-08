@@ -151,6 +151,15 @@ _Avoid_: 标签（tags 是插件认书通道、恒 `book`，不承载分类语�
 **书库 EPUB 条目**: 书库中由 Weave 阅读数据文件（`weave-data.json`）驱动的 EPUB 书目条目，与 markdown 书目条目**并列、互不影响**（同名书不合并）。数据不经现场解析 EPUB，直接读数据文件；字段契约以 Weave 侧为准（见 fork-weave-src `docs/adr/043`）。
 _Avoid_: EPUB 电子书条目——指聚合列表中的书目条目（不要与「影视条目/信条目」混淆）
 
+**好书珍藏 (Favorite, ADR-0287)**: 书库条目的**用户珍藏标记**，与阅读状态（未读/在读/已读）**正交**——一本珍藏的书读完仍是已读，状态账不变。落盘 = bz 自有数据目录 `bookshelf.json`（键：md 书=文件路径、EPUB=`epubVaultPath`，与渲染层 itemId 同口径），不进 frontmatter、不进 weave-data.json（那是 Weave 的契约地盘）。UI 三件：墙头第 5 张纸质标签「好书 · 珍藏」（与状态标签同构单选筛）、珍藏书脊左上角星标角标、借书卡「珍藏/取消珍藏」钮。阅读报告不消费此标记。
+_Avoid_: 收藏本（favorites 域，通用收藏夹，两码事）、第 4 阅读状态（珍藏不参与状态派生）、藏（借书卡印章「藏」= 未读，与珍藏无关）、藏书票（日记本里的影视/信/书票根装饰，无关）
+
+**在读优先 (Reading-first sort, ADR-0287)**: 书库第 4 档排序、**当前缺省档**——在读的书置顶（组内按最近阅读新→旧：EPUB 用精确时刻 readingAt，md 书只有起读日期），其余书按主日期新→旧；读完（状态翻转）自动掉出置顶组、按主日期插进常规区。存量缺省 recent 由 `migrateBookshelfReadingFirstSort` 一次性升级（哨兵挡回翻）；`recent`（最近读完）语义不变、可显式选回。
+_Avoid_: 分组视图（只是排序不是视图分组）、读完自动归档按钮（EPUB 归档由 Weave 报 completedTime 驱动；md 书走借书卡「标记读完」）
+
+**标记读完 (Mark done, ADR-0287)**: 借书卡上唯一的 md 书写动作（issue 223「纯只读」拍板在此开的两口之一）——写书目 frontmatter `completionDate=今天` + `readingProgress=100`，内存同步翻已读；只给「在读」的 md 书显示。EPUB 永不显示（读完由 Weave 报 completedTime，手标越契约）。
+_Avoid_: 编辑借书卡（编辑/删除仍然禁止）、给 EPUB 标读完
+
 **Weave 数据路径**: bz 设置中指向 Weave 阅读数据文件（`weave-data.json`）所在数据路径的设置项；书库据此读取 EPUB 书目数据。Weave 未启用或路径失效时 EPUB 条目静默缺省，markdown 部分照常。
 
 **阅读数据分析报告 (Reading Analytics, ADR-0091 内嵌化)**: 基于 metadataCache 统计的阅读报告生成器（年度统计、热力图、习惯分析等），无 __utils 依赖。自 ADR-0013 扩展起报告并入 EPUB 书目（全库 weave 书、不筛目录；缺字段按报告口径补齐后并入同一张报告）。**ADR-0091（2026-09-04）读书报告内嵌化**：独立弹窗退役，报告改为书库面板内视图（`M.view='shelf'|'report'`，reading-report 域只保留 stats/report 纯函数 + 面板内容区渲染器 index.ts）——命令 `bz-reading-report-open`（id/名称不变）= 打开书库面板并切报告视图（home 报告卡/剪藏本深链/书架左栏入口同一去向）；左栏报告入口与移动头行报告钮面板内互切、报告视图右上角「返回书库」钮桌面+移动恒可见（2026-09-20 深审批终态：原「左栏返回入口/关闭钮仅移动端」随左栏退役作废）；报告内点作者行回书架预填搜索、点分类行回书架预填分类筛（原跨面板深链作废）；统计口径只算书库目录（bookshelfFolderPath 回落链，库外 book 标签笔记不混入）；时段/分类/互动环形图升级水平条形行（core/chart-palette 粉彩系列）、热力图段头 ‹ › 翻月（去 slice(0,1)）、年卡点击展开该年 12 月柱（getYearMonthBars 与趋势月柱共用 generateMonthBarColumns）；报告视图存续期间书库变化自动重算只更新内容区；分片渲染/progress toast/错误人话化机制保留，cancelReadingReport 在切视图/关面板/卸载三路收口；空库空态带「去书库添加」主按钮；🧮/❌/🏆 emoji 换 lucide。

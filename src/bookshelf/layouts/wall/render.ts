@@ -88,7 +88,8 @@ export function fitTitle(spine: HTMLElement, it: BookshelfItem): void {
   spine.style.width = `${Math.min(64, Math.max(parseFloat(spine.style.width), width))}px`;
 }
 
-/** 单条书脊 HTML（未读倒扣灰 / 在读抽出一截垂书签带 / 已读盖「讫」印）。
+/** 单条书脊 HTML（未读倒扣灰 / 在读抽出一截垂书签带 / 已读盖「讫」印 / 珍藏顶部挂星标 ADR-0287——
+ *  与右上「讫」印对角放左上角，已读+珍藏同脊不撞）。
  *  尾部透明命中层（bz-touch-target--xl，深审 ui F6）：书脊最小厚 22px 却是开借书卡的
  *  主点击目标，触屏（pointer:coarse）经 core 热区类外扩命中面 ≥40px，视觉 1:1 不变；
  *  桌面该类不生成伪元素，覆盖层本身与书脊同面，行为无差 */
@@ -98,6 +99,7 @@ export function spineHTML(it: BookshelfItem, scale: BsWallScale): string {
     <span class="bz-bs-spine-title"></span>
     ${it.status === '已读' ? '<span class="stamp">讫</span>' : ''}
     ${it.status === '在读' ? '<span class="ribbon"></span>' : ''}
+    ${it.favorite ? `<span class="bz-bs-spine-fav" aria-hidden="true">${iconSpan('star')}</span>` : ''}
     <span class="bz-bs-touch bz-touch-target--xl" aria-hidden="true"></span>
   </div>`;
 }
@@ -162,13 +164,15 @@ export function wallLoadingHTML(): string {
   return `<div class="bz-bs-wall-empty">${emptyHtmlStr('loader', '正在整理书架…', '')}</div>`;
 }
 
-/** 统计标签行 HTML（纸质标签；状态四张 + 分类册数标签；点选筛选、再点回全馆） */
+/** 统计标签行 HTML（纸质标签；状态四张 + 好书珍藏一张（ADR-0287，与状态并列单选——
+ *  珍藏不是第 4 阅读状态）+ 分类册数标签；点选筛选、再点回全馆） */
 export function labelsHtml(items: BookshelfItem[], side: SideId, catFilter: string): string {
   const statusDefs: { f: SideId; n: number; t: string }[] = [
     { f: 'all', n: items.length, t: '全馆藏书' },
     { f: 'done', n: items.filter((x) => x.status === '已读').length, t: '已读 · 讫' },
     { f: 'reading', n: items.filter((x) => x.status === '在读').length, t: '在读 · 抽出' },
     { f: 'unread', n: items.filter((x) => x.status === '未读').length, t: '未读 · 倒叠' },
+    { f: 'fav', n: items.filter((x) => x.favorite).length, t: '好书 · 珍藏' },
   ];
   // 分类标签计数与筛选同口径（深审 func F6：旧板排除未读致「3 册」点开 5 本——
   // catFilter 过滤含未读（在倒叠区），标签册数一并计入，两口径恒等）

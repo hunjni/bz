@@ -34,7 +34,7 @@ import { bootstrapStorageDir, storageDir } from './core/storage';
 import { devAutoOpen } from './core/dev-auto-open';
 import { setupAlreadyDone } from './core/setup-state';
 import { isMobileEnv } from './core/mobile';
-import BzSettings, { DEFAULT_SETTINGS, migrateAutoUpdateDefault, migrateMemoSettingKeys, migrateAutoLinkSettings, migrateRetiredAIKeys, migrateRetiredFavoritesSortKey, migrateLinkMinScoreScale, migrateRetiredSecondBrainKeys, migrateRetiredJevKeys, migrateAsrKeys, migrateExternalToolKeys } from './settings';
+import BzSettings, { DEFAULT_SETTINGS, migrateAutoUpdateDefault, migrateMemoSettingKeys, migrateAutoLinkSettings, migrateRetiredAIKeys, migrateRetiredFavoritesSortKey, migrateLinkMinScoreScale, migrateRetiredSecondBrainKeys, migrateRetiredJevKeys, migrateAsrKeys, migrateExternalToolKeys, migrateBookshelfReadingFirstSort } from './settings';
 
 // 备忘录（memo 域，ADR-0092 旧备忘录域退役后 memo.json 唯一属主，ADR-0117 正名：UI/交互/写盘/引用同步归本域；
 // 被动捕获入口——启动自动弹出/file-open 提醒/侧栏图标——落点=备忘录面板）
@@ -400,6 +400,8 @@ export default class BzPlugin extends Plugin {
     const asrKeysMigrated = migrateAsrKeys(loaded);
     // issue 462/ADR-0195：knowledge 三路径键 → 外部工具组（pythonPath/ffmpegPath/ffprobePath）
     const externalToolKeysMigrated = migrateExternalToolKeys(loaded);
+    // ADR-0287：书库默认排序升「在读优先」（存量 recent/date/author 一次性升级，标记挡回翻）
+    const bookshelfSortMigrated = migrateBookshelfReadingFirstSort(loaded);
     this.settings = Object.assign({}, DEFAULT_SETTINGS, loaded);
     // 插件安装目录的唯一来源（core/plugin-path）：目录名由用户决定（`bz` / `包仔` / `bz-test`
     // 都可能），写死 `plugins/bz` 会让下载落位与读取位置双双错到不存在的目录。
@@ -443,6 +445,7 @@ export default class BzPlugin extends Plugin {
       asrKeysMigrated ||
       externalToolKeysMigrated ||
       autoUpdateMigrated ||
+      bookshelfSortMigrated ||
       storageDirBootstrapped
     ) {
       void this.saveSettings().catch((e) => console.error('[bz] 设置键迁移落盘失败:', e));

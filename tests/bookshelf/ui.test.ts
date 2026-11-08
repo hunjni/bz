@@ -7,7 +7,7 @@ import { makeApp } from '../helpers/app';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { MockVault, mockAppWithVault } from '../mock-vault';
+import { MockVault, mockAppWithVault, parseFrontmatter } from '../mock-vault';
 import { resetObsidianMocks, getNoticeMessages, clearNotices, Platform } from '../mock-obsidian-entry';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import { ensureBookshelf, unloadBookshelf, openBookshelf, openBookshelfReport } from '../../src/bookshelf';
@@ -115,16 +115,18 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     expect(header.querySelector('#bz-bs-labels')).toBeTruthy();
     // 无筛选时无弱化（原型 .off 口径）
     expect(overlay.querySelectorAll('.bz-bs-taglabel.off').length).toBe(0);
-    // 标签行：全馆 3 / 已读 1 / 在读 1 / 未读 1 + 分类（成长/科幻）
+    // 标签行：全馆 3 / 已读 1 / 在读 1 / 未读 1 / 好书珍藏 0（ADR-0287 第 5 张）+ 分类（成长/科幻）
     const labels = Array.from(overlay.querySelectorAll('.bz-bs-taglabel'));
     // 分类标签计数与筛选同口径（深审 func F6 翻转：旧板排除未读致「3 册」点开 5 本——
     // catFilter 过滤含未读，标签册数一并计入；科幻是未读书专属分类 → 出「1 册」标签）
-    expect(labels.length).toBe(7);
+    expect(labels.length).toBe(8);
     expect(labels[0].textContent).toContain('全馆藏书');
     expect(labels[0].textContent).toContain('3');
     expect(labels[1].textContent).toContain('已读 · 讫');
     expect(labels[2].textContent).toContain('在读 · 抽出');
     expect(labels[3].textContent).toContain('未读 · 倒叠');
+    expect(labels[4].textContent).toContain('好书 · 珍藏');
+    expect(labels[4].textContent).toContain('0');
     expect(labels.some((l) => l.textContent?.includes('成长'))).toBe(true);
     expect(labels.some((l) => l.textContent?.includes('未分类'))).toBe(true);
     expect(labels.some((l) => l.textContent?.includes('科幻'))).toBe(true);
@@ -134,11 +136,11 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     const catsBox = header.querySelector('.bz-bs-cats');
     expect(catsBox?.querySelectorAll('[data-bs-cat]').length).toBe(3); // 成长/未分类/科幻（含未读口径）
     expect(catsBox?.querySelectorAll('[data-bs-side]').length).toBe(0);
-    expect(header.querySelectorAll('#bz-bs-labels > .bz-bs-taglabel[data-bs-side]').length).toBe(4);
-    // 工具行：检索 + 三档排序 + 在墙计数
+    expect(header.querySelectorAll('#bz-bs-labels > .bz-bs-taglabel[data-bs-side]').length).toBe(5); // 全馆/已读/在读/未读/好书珍藏（ADR-0287 第 5 张）
+    // 工具行：检索 + 四档排序 + 在墙计数
     expect(overlay.querySelector('#bz-bs-dsearch')).toBeTruthy();
     const segBtns = Array.from(overlay.querySelectorAll('#bz-bs-sortseg button')).map((b) => b.textContent);
-    expect(segBtns).toEqual(['最近读完', '时长最长', '书名']);
+    expect(segBtns).toEqual(['在读优先', '最近读完', '时长最长', '书名']);
     expect(overlay.querySelector('#bz-bs-hint')?.textContent).toContain('3 册在墙');
     // 墙体：3 条书脊；已读盖「讫」印、在读垂书签带；旧网格/统计/左栏不存在
     expect(spines(overlay).length).toBe(3);
@@ -240,11 +242,12 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
-  it('排序三档：默认最近读完；点「书名」即时重排（zh 序）', async () => {
+  it('排序四档：默认在读优先（ADR-0287）；点「书名」即时重排（zh 序）', async () => {
     const { vault, app } = seedVault();
     await openPanel(vault, app);
     const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
-    expect(M.sortMode).toBe('recent');
+    expect(M.sortMode).toBe('reading-first');
+    expect(overlay.querySelector('#bz-bs-sortseg .on')?.textContent).toBe('在读优先');
     const titleBtn = overlay.querySelector('#bz-bs-sortseg [data-bs-sort="title"]') as HTMLElement;
     titleBtn.click();
     expect(M.sortMode).toBe('title');
@@ -274,6 +277,41 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     expect(popup.querySelector('.bz-bs-d-meter .bar i')).toBeTruthy();
     expect(popup.querySelector('.bz-bs-d-stdot')).toBeTruthy();
     expect(popup.textContent).toContain('阅读进度');
+    closeOverlay();
+  });
+
+  it('借书卡操作行（ADR-0287）：珍藏原位翻标签 + 书脊挂星标 + 落盘；标记读完写 frontmatter、关卡、书沉入已读', async () => {
+    const { vault, app } = seedVault();
+    await openPanel(vault, app);
+    const spine = spines(document.querySelector('.bz-panel-overlay') as HTMLElement).find((s) => s.title?.includes('认知觉醒')) as HTMLElement;
+    spine.click();
+    const popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    // 在读 md 书：珍藏 + 标记读完两钮都在
+    const favBtn = popup.querySelector('[data-bs-d-fav]') as HTMLElement;
+    expect(favBtn).toBeTruthy();
+    expect(favBtn.textContent).toContain('珍藏');
+    expect(popup.querySelector('[data-bs-d-done]')).toBeTruthy();
+    // 珍藏：落盘 + 内存翻转 + 按钮原位换标签
+    favBtn.click();
+    await waitFor(() => favBtn.classList.contains('on'));
+    expect(favBtn.textContent).toContain('已珍藏');
+    expect(M.items.find((i) => i.title === '认知觉醒')!.favorite).toBe(true);
+    // 墙静默重渲 → 书脊挂星标
+    await waitFor(() => !!document.querySelector('.bz-panel-overlay .bz-bs-spine-fav'));
+    // 收卡重开：星标书脊依旧在
+    (popup.querySelector('[data-bs-d-close]') as HTMLElement).click();
+    // 标记读完：写 frontmatter + 内存翻已读 + 弹窗就地收起
+    const spine2 = spines(document.querySelector('.bz-panel-overlay') as HTMLElement).find((s) => s.title?.includes('认知觉醒')) as HTMLElement;
+    spine2.click();
+    const popup2 = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    (popup2.querySelector('[data-bs-d-done]') as HTMLElement).click();
+    await waitFor(() => !document.querySelector('.bz-bs-d-popup'));
+    const item = M.items.find((i) => i.title === '认知觉醒')!;
+    expect(item.status).toBe('已读');
+    expect(item.progress).toBe(100);
+    const fm = parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!;
+    expect(fm.completionDate).toBeTruthy();
+    expect(fm.readingProgress).toBe(100);
     closeOverlay();
   });
 

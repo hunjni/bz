@@ -25,7 +25,7 @@ import { uiModal, mountIcons, uiResizable } from '../core/ui';
 import { notice } from '../core/notice';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
-import { rebuildItems, resolveFolderPath, resolveBookTag } from './data';
+import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone } from './data';
 import {
   detailBodyHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
   getDisplayItems as pipeDisplay,
@@ -262,6 +262,8 @@ function continueBook(app: App, it: BookshelfItem): void {
  *  markup 走 render.ts detailBodyHtml，本层只负责封面资源与 uiModal 壳）。
  *  深审 ui F8（issue 223 拍板保留项补齐）：补「× 关闭」钮——移动端无 ESC、遮罩只剩
  *  16px 精确命中；同批传 title 给 uiModal，dialog 有可读名（aria-label 随 head 透出）。
+ *  ADR-0287 在「纯只读」上开两口：珍藏钮（原位翻转标签 + 墙重挂星标）、标记读完
+ *  （只给在读 md 书；关卡 + 墙重排——书从在读组沉入已读区，弹窗台账就地作废）。
  *  动效层：spine = 被点的书脊（抽书演出用；非点击路径传 null 只演摊卡）。 */
 function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null): void {
   const body = document.createElement('div');
@@ -281,6 +283,32 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
     close();
   });
   popup.querySelector('[data-bs-d-continue]')?.addEventListener('click', () => continueBook(app, it));
+  // 珍藏：落盘（bookshelf.json 串行队列）→ 内存条目翻转 → 按钮原位换标签 + 墙静默重挂星标
+  const favBtn = popup.querySelector('[data-bs-d-fav]');
+  favBtn?.addEventListener('click', () => {
+    void toggleBookFavorite(app, bookKey(it))
+      .then((next) => {
+        it.favorite = next;
+        favBtn.classList.toggle('on', next);
+        const label = favBtn.querySelector('span');
+        if (label) label.textContent = next ? '已珍藏' : '珍藏';
+        favBtn.setAttribute('title', next ? '取消珍藏' : '收藏为好书');
+        renderAll();
+      })
+      .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+  });
+  // 标记读完：写 frontmatter（completionDate + progress=100，内存先行同步改）→ 关卡 + 墙重排
+  popup.querySelector('[data-bs-d-done]')?.addEventListener('click', () => {
+    void markBookDone(app, it)
+      .then((ok) => {
+        if (!ok) { notice('只有书库里的在读 md 书能这样标读完', 'warning'); return; }
+        notice('已标读完，归入「已读」');
+        if (detailModalClose === close) detailModalClose = null;
+        close();
+        renderAll();
+      })
+      .catch(() => notice('读完标记没写成，书目笔记可能被占用了', 'warning'));
+  });
   bindCoverFallback(popup);
   motionDetailOpen(popup, spine && spine.isConnected ? spine : null);
 }
