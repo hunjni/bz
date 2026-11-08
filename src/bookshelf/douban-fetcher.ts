@@ -1,0 +1,470 @@
+/**
+ * 书库豆瓣抓取（ADR-0291）：影院三路检索链的书籍同源兄弟（ADR-0129/0178 口径，字段解析各归各域）。
+ *
+ * 检索两路：①book.douban.com suggest（书籍专用 host——影院 suggest 走 movie host 且只留
+ * movie/tv 条目，书条目被滤，不能直接复用链体；头构造复用 cinema doubanHeaders + 同一
+ * Cookie 设置键 cinemaDoubanCookie）→ ②m.douban rexxar search（target_type='book' 滤条）。
+ * **ISBN 反查接口已废**（suggest 恒 []，2026-11-08 实测），检索键只认书名（书名尾贴的
+ * ISBN 自动剥——带着只会搜不到）；ISBN 反过来是**补写字段**：详情 JSON 里没有，走详情页
+ * HTML 尽力而为（第三腿，被风控静默跳过——缺 ISBN 不影响其余字段落袋）。
+ * 详情 = rexxar api/v2/subject/<sid>（书籍条目扁平键 author/translator/press/pubdate/
+ * pages/price/rating/cover_url/url，无 attrs 包裹）+ tags 子端点（分类回填 = 首个非书名/
+ * 作者 tag——豆瓣 tags[0] 常是书名本身）。
+ * 写回口径沿影院 C8/C9：除豆瓣链接（修正脏值）一律「缺失才填」，md 书直接复用影院
+ * updateFrontmatterFields 行级口径；封面 downloadBinary 写 CONFIG/BOOK/<书名>/。
+ * EPUB 不是 md 没处写 frontmatter → bookshelf.json BsMark.douban（借书卡台账消费）。
+ * 纯逻辑 + 依赖注入（httpGet/downloadBinary），node 环境可测。
+ */
+import { requestUrl } from 'obsidian';
+import { doubanHeaders, updateFrontmatterFields, type FmFieldSpec } from '../cinema/douban-fetcher';
+import { sleep } from '../core/utils';
+import { enqueueFileTask, storageFile, jsonFileStore } from '../core/storage';
+import { tryGetSettings } from '../core/settings-provider';
+
+// ---------- 依赖注入（影院 DoubanFetchDeps 的书籍子集；无 ApiZero——书籍不走付费接口） ----------
+
+export type HttpGet = (url: string, headers?: Record<string, string>) => Promise<string | null>;
+export type DownloadBinary = (url: string, headers?: Record<string, string>) => Promise<ArrayBuffer | null>;
+
+export interface DoubanBookDeps {
+  httpGet: HttpGet;
+  downloadBinary: DownloadBinary;
+  writeBinary: (path: string, data: ArrayBuffer) => Promise<void>;
+  mkdir: (path: string) => Promise<void>;
+  /** 豆瓣 Cookie（复用影院设置键 cinemaDoubanCookie——同一豆瓣帐号单一配置） */
+  doubanCookie?: string;
+}
+
+export interface DoubanBookCandidate {
+  sid: string;
+  title: string;
+  author: string;
+  year: string;
+  pic: string;
+}
+
+export interface DoubanBookInfo {
+  sid: string;
+  title: string;
+  author: string;
+  translator: string;
+  press: string;
+  pubDate: string;
+  pages: string;
+  price: string;
+  score: string;
+  scoreCount: string;
+  url: string;
+  coverUrl: string;
+  /** 分类候选（tags 子端点首个非书名/作者 tag；拿不到为空串——缺失才填语义自然兜住） */
+  category: string;
+  /** ISBN13（详情页 HTML 尽力而为；拿不到为空串） */
+  isbn: string;
+}
+
+export type DoubanBookOutcome =
+  | { ok: true; info: DoubanBookInfo }
+  | { ok: false; reason: 'ambiguous'; candidates: DoubanBookCandidate[] }
+  | { ok: false; reason: 'blocked' | 'notfound' | 'network' };
+
+// ---------- 纯解析 ----------
+
+/** suggest 条目（book host；type='b' 才是书） */
+interface BookSuggestItem {
+  title?: string;
+  id?: string;
+  img?: string;
+  author_name?: string;
+  year?: string;
+  type?: string;
+}
+
+/** 纯函数：解析 book.douban.com suggest JSON（只留 type='b' 书条目；sid=id 直取） */
+export function parseBookSuggest(jsonText: string): DoubanBookCandidate[] {
+  let items: unknown;
+  try {
+    items = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(items)) return [];
+  const out: DoubanBookCandidate[] = [];
+  for (const it of items as BookSuggestItem[]) {
+    const sid = String(it?.id ?? '').trim();
+    if (it?.type !== 'b' || !/^\d+$/.test(sid)) continue;
+    out.push({
+      sid,
+      title: String(it?.title ?? '').trim(),
+      author: String(it?.author_name ?? '').trim(),
+      year: String(it?.year ?? '').trim(),
+      pic: String(it?.img ?? '').trim(),
+    });
+  }
+  return out;
+}
+
+/** 纯函数：解析 rexxar v2 search JSON（只留 target_type='book' 条目；与影院 movie/tv 滤条镜像） */
+export function parseBookRexxarSearch(jsonText: string): DoubanBookCandidate[] {
+  let data: any;
+  try {
+    data = JSON.parse(jsonText);
+  } catch {
+    return [];
+  }
+  const items = data?.subjects?.items;
+  if (!Array.isArray(items)) return [];
+  const out: DoubanBookCandidate[] = [];
+  for (const it of items as any[]) {
+    const type = it?.target_type;
+    const sid = String(it?.target?.uri ?? '').match(/\/(\d+)/)?.[1];
+    if (type !== 'book' || !sid) continue;
+    out.push({
+      sid,
+      title: String(it?.target?.title ?? '').trim(),
+      author: String(it?.target?.author_name ?? it?.target?.author ?? '').trim(),
+      year: String(it?.target?.year ?? '').trim(),
+      pic: String(it?.target?.pic ?? it?.target?.cover_url ?? '').trim(),
+    });
+  }
+  return out;
+}
+
+/** 纯函数：详情页 HTML 提 ISBN13（97[89] 开头 13 位首个匹配——唯一来源，尽力而为） */
+export function parseIsbnFromHtml(html: string): string {
+  const m = html.match(/97[89]\d{10}/);
+  return m ? m[0] : '';
+}
+
+/** 纯函数：分类候选 = tags 里首个不与书名/作者重合的 tag（豆瓣 tags[0] 常是书名本身；
+ *  作者名片段也跳——「圣埃克苏佩里」这种 tag 属于作者不是分类） */
+export function pickCategoryTag(tags: string[], title: string, author: string): string {
+  const t = title.trim();
+  const a = author.trim();
+  for (const raw of tags) {
+    const tag = String(raw).trim();
+    if (!tag) continue;
+    if (t && (tag === t || tag.includes(t) || t.includes(tag))) continue;
+    if (a && a.includes(tag)) continue;
+    return tag;
+  }
+  return '';
+}
+
+/** 书名检索键清理：用户把 ISBN 贴在书名尾（「活着 9787506365437」）时剥掉——ISBN 反查
+ *  接口已废，带着尾缀只会搜不到 */
+export function cleanBookQuery(title: string): string {
+  return title.replace(/\s*(?:ISBN|isbn)?[:：]?\s*97[89]\d{10}\s*$/, '').trim();
+}
+
+// ---------- 检索两路（suggest → rexxar search；命中即用） ----------
+
+type BookProbeResult = { kind: 'hit' | 'empty' | 'blocked' | 'network'; results: DoubanBookCandidate[] };
+
+/** 软拒绝形态（沿影院口径）：登录墙 HTML（非 JSON）/ 带 code 的对象响应都算被拦；
+ *  suggest 的「200+空数组」归 empty 交下一路 */
+function bookResponseLooksBlocked(text: string | null): boolean {
+  if (!text) return true;
+  const t = text.trim();
+  if (!t.startsWith('[') && !t.startsWith('{')) return true;
+  try {
+    const j = JSON.parse(t);
+    return Boolean(j && typeof j === 'object' && !Array.isArray(j) && j.code !== undefined);
+  } catch {
+    return true;
+  }
+}
+
+async function probeBookSuggest(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
+  const headers = doubanHeaders('https://book.douban.com/', { doubanCookie: deps.doubanCookie } as never, true);
+  let json: string | null;
+  try {
+    json = await deps.httpGet(`https://book.douban.com/j/subject_suggest?q=${encodeURIComponent(name)}`, headers);
+  } catch {
+    return { kind: 'network', results: [] };
+  }
+  if (bookResponseLooksBlocked(json)) return { kind: 'blocked', results: [] };
+  const results = parseBookSuggest(json!);
+  return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
+}
+
+async function probeBookRexxarSearch(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
+  const headers = doubanHeaders('https://m.douban.com/book/', { doubanCookie: deps.doubanCookie } as never);
+  let json: string | null;
+  try {
+    json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/search?q=${encodeURIComponent(name)}&count=5`, headers);
+  } catch {
+    return { kind: 'network', results: [] };
+  }
+  if (bookResponseLooksBlocked(json)) return { kind: 'blocked', results: [] };
+  const results = parseBookRexxarSearch(json!);
+  return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
+}
+
+/** 书名检索（两路命中即用；全空且有路被拦 → blocked、全空无拦 → notfound） */
+export async function queryBookCandidates(name: string, deps: DoubanBookDeps): Promise<{ kind: 'hit' | 'blocked' | 'notfound' | 'network'; candidates: DoubanBookCandidate[] }> {
+  const q = cleanBookQuery(name);
+  let sawBlocked = false;
+  let sawNetwork = false;
+  for (const probe of [probeBookSuggest, probeBookRexxarSearch]) {
+    const r = await probe(q, deps);
+    if (r.kind === 'hit') return { kind: 'hit', candidates: r.results };
+    if (r.kind === 'blocked') sawBlocked = true;
+    if (r.kind === 'network') sawNetwork = true;
+  }
+  if (sawBlocked) return { kind: 'blocked', candidates: [] };
+  if (sawNetwork) return { kind: 'network', candidates: [] };
+  return { kind: 'notfound', candidates: [] };
+}
+
+// ---------- 详情（扁平键 + tags 子端点 + HTML ISBN 第三腿） ----------
+
+/** rexxar 书籍条目扁平值取串（数组 join「 / 」——消费端列表口径与影院一致；单值直取） */
+function flat(v: unknown): string {
+  if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean).join(' / ');
+  return String(v ?? '').trim();
+}
+
+/** 拉 tags 子端点（分类候选源；被拦/空 → []，缺失才填语义自然兜住） */
+async function fetchBookTags(sid: string, deps: DoubanBookDeps): Promise<string[]> {
+  try {
+    const headers = doubanHeaders(`https://book.douban.com/subject/${sid}/`, { doubanCookie: deps.doubanCookie } as never);
+    const json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/subject/${sid}/tags`, headers);
+    if (!json) return [];
+    const j = JSON.parse(json);
+    const tags = Array.isArray(j?.tags) ? j.tags : [];
+    return tags.map((t: unknown) => (typeof t === 'string' ? t : String((t as any)?.title ?? ''))).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** 详情页 HTML 尽力而为拿 ISBN（唯一来源；被风控/超时 → 空串跳过） */
+async function fetchIsbnFromPage(sid: string, deps: DoubanBookDeps): Promise<string> {
+  try {
+    const headers = doubanHeaders(`https://book.douban.com/subject/${sid}/`, { doubanCookie: deps.doubanCookie } as never);
+    const html = await deps.httpGet(`https://book.douban.com/subject/${sid}/`, headers);
+    if (!html) return '';
+    return parseIsbnFromHtml(html);
+  } catch {
+    return '';
+  }
+}
+
+/** rexxar 书籍详情 → 规范化信息包（title 兜底回检索名；HTTP 失败/登录墙返回 null——
+ *  语义 = blocked，fillBookDouban 据此给「风控」话术；真网络异常**上抛**归 network） */
+export async function fetchBookSubject(sid: string, name: string, deps: DoubanBookDeps): Promise<DoubanBookInfo | null> {
+  const headers = doubanHeaders(`https://book.douban.com/subject/${sid}/`, { doubanCookie: deps.doubanCookie } as never);
+  const json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/subject/${sid}`, headers);
+  if (bookResponseLooksBlocked(json)) return null; // null（HTTP 4xx/5xx）与登录墙都算风控
+  let j: any;
+  try {
+    j = JSON.parse(json!);
+  } catch {
+    return null;
+  }
+  if (!j || typeof j !== 'object') return null;
+  const title = String(j?.title ?? '').trim() || name;
+  const author = flat(j?.author);
+  return {
+    sid,
+    title,
+    author,
+    translator: flat(j?.translator),
+    press: flat(j?.press),
+    pubDate: flat(j?.pubdate),
+    pages: flat(j?.pages),
+    price: flat(j?.price),
+    score: j?.rating?.value !== undefined ? String(j.rating.value) : '',
+    scoreCount: j?.rating?.count !== undefined ? String(j.rating.count) : '',
+    url: String(j?.url ?? `https://book.douban.com/subject/${sid}/`).trim(),
+    coverUrl: String(j?.cover_url ?? j?.pic?.large ?? '').trim(),
+    category: pickCategoryTag(await fetchBookTags(sid, deps), title, author),
+    isbn: await fetchIsbnFromPage(sid, deps),
+  };
+}
+
+// ---------- 写回（缺失才填，豆瓣链接恒写修正脏值；复用影院 updateFrontmatterFields） ----------
+
+/** EPUB 书：bookshelf.json BsMark.douban 包写回（逐字段缺失才填、url 恒写）——
+ *  不是 md 没处写 frontmatter；rebuildItems 覆盖并入后借书卡台账消费 */
+export async function applyDoubanFieldsMark(app: any, key: string, info: DoubanBookInfo): Promise<void> {
+  if (!key) return;
+  const filePath = storageFile('bookshelf.json');
+  await enqueueFileTask(filePath, async () => {
+    const data = await jsonFileStore<Record<string, unknown>>(filePath, { defaultValue: {}, app }).read();
+    const raw = data[key];
+    const mark: Record<string, unknown> =
+      raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : raw === true ? { fav: true } : {};
+    const prev = (mark.douban && typeof mark.douban === 'object' ? mark.douban : {}) as Record<string, unknown>;
+    const next: Record<string, unknown> = { ...prev };
+    const put = (k: string, v: string, ifMissing = true) => {
+      if (!v) return;
+      const cur = prev[k];
+      const missing = cur === undefined || String(cur).trim() === '';
+      if (ifMissing ? missing : true) next[k] = v;
+    };
+    put('press', info.press);
+    put('pubDate', info.pubDate);
+    put('translator', info.translator);
+    put('isbn', info.isbn);
+    put('score', info.score);
+    put('scoreCount', info.scoreCount);
+    put('url', info.url, false); // 修正脏值
+    mark.douban = next;
+    data[key] = mark;
+    await jsonFileStore<Record<string, unknown>>(filePath, { defaultValue: {}, app }).write(data);
+  });
+}
+
+/** md 书：frontmatter 字段写回（vault.process + updateFrontmatterFields 缺失才填）+ 封面
+ *  downloadBinary（CONFIG/BOOK/<书名>/douban-cover.jpg，cover 键缺失才填） */
+export async function applyDoubanFieldsMd(app: any, file: { path: string }, info: DoubanBookInfo, hasCover: boolean): Promise<void> {
+  const fields: Record<string, FmFieldSpec> = {
+    作者: { value: info.author, ifMissing: true },
+    出版社: { value: info.press, ifMissing: true },
+    出版时间: { value: info.pubDate, ifMissing: true },
+    译者: { value: info.translator, ifMissing: true },
+    isbn: { value: info.isbn, ifMissing: true },
+    页数: { value: info.pages, ifMissing: true },
+    定价: { value: info.price, ifMissing: true },
+    豆瓣评分: { value: info.score, ifMissing: true },
+    评分人数: { value: info.scoreCount, ifMissing: true },
+    豆瓣链接: info.url, // string = 已有则原地更新（修正脏值）
+    category: { value: info.category, ifMissing: true }, // 分类缺失才用豆瓣标签回填
+  };
+  if (!hasCover) fields['cover'] = { value: 'douban-cover.jpg', ifMissing: true };
+  const realFile = app.vault.getAbstractFileByPath(file.path);
+  if (!realFile) return;
+  await app.vault.process(realFile, (c: string) => updateFrontmatterFields(c, fields));
+}
+
+/** md 封面下载（CONFIG/BOOK/<书名>/douban-cover.jpg；文件已存在跳过） */
+export async function downloadBookCover(deps: DoubanBookDeps, title: string, coverUrl: string): Promise<boolean> {
+  if (!coverUrl) return false;
+  const dir = `CONFIG/BOOK/${title}`;
+  const path = `${dir}/douban-cover.jpg`;
+  const buf = await deps.downloadBinary(coverUrl, doubanHeaders('https://book.douban.com/', { doubanCookie: deps.doubanCookie } as never));
+  if (!buf) return false;
+  try {
+    await deps.mkdir(dir);
+    await deps.writeBinary(path, buf);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------- 运行时 deps（requestUrl + vault adapter；影院 douban-queue 同款构造） ----------
+
+export function bookDepsFromSettings(app: any): DoubanBookDeps {
+  const s = (tryGetSettings() ?? {}) as Record<string, unknown>;
+  const adapter = (app?.vault as unknown as { adapter?: { writeBinary?: (p: string, d: ArrayBuffer) => Promise<void>; mkdir?: (p: string) => Promise<void> } })?.adapter;
+  // 2026-11-08 实测：豆瓣 suggest/rexxar 对 UA 不敏感（curl 无 UA 也 200）——**不发自定义
+  // User-Agent**（requestUrl 对受限头的处理是故障面；Electron 自带 UA 豆瓣照收）。
+  // throw:false：HTTP 错误状态（403/418 风控）不再抛错，返回 null 交 probe 层归「blocked」；
+  // 真网络异常（DNS/socket）让 requestUrl 的 throw **上抛**——probe 层 catch 归「network」，
+  // 两种失败模式语义分开（此前统一吞成 null，403 也报「网络不通」，误导排查）。
+  const httpGet: HttpGet = async (url, headers) => {
+    const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, throw: false });
+    return res.status >= 200 && res.status < 300 ? res.text : null;
+  };
+  const downloadBinary: DownloadBinary = async (url, headers) => {
+    const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, responseType: 'arrayBuffer', throw: false } as any);
+    return res.status >= 200 && res.status < 300 ? (res.arrayBuffer as ArrayBuffer) : null;
+  };
+  return {
+    httpGet,
+    downloadBinary,
+    writeBinary: async (path, data) => {
+      if (!adapter?.writeBinary) throw new Error('adapter.writeBinary 不可用');
+      await adapter.writeBinary(path, data);
+    },
+    mkdir: async (path) => {
+      await adapter?.mkdir?.(path);
+    },
+    doubanCookie: typeof s.cinemaDoubanCookie === 'string' ? s.cinemaDoubanCookie.trim() : '',
+  };
+}
+
+// ---------- 单本编排 ----------
+
+/** 编排层最小条目面（真 BookshelfItem 天然兼容） */
+export interface BookshelfItemLike {
+  title: string;
+  isEpub: boolean;
+  file?: { path: string } | null;
+  epubVaultPath?: string | null;
+  cover?: string | null;
+  doubanUrl?: string | null;
+}
+
+/** 单本补全（md/EPUB 同口）：检索 → 唯一命中直取 / 多候选交 UI 确认（ambiguous）→
+ *  详情 → 写回（md frontmatter + 封面；EPUB BsMark.douban）。
+ *  失败语义（ADR-0291 修订）：HTTP 失败/登录墙 = blocked（风控话术 + Cookie 建议）；
+ *  真网络异常（DNS/socket，requestUrl 上抛）= network（检查网络话术）——此前 403 被
+ *  requestUrl 抛错吞成 null 统一报「网络不通」，误导排查（2026-11-08 用户实测踩坑）。 */
+export async function fillBookDouban(app: any, it: BookshelfItemLike, deps: DoubanBookDeps, sid?: string): Promise<DoubanBookOutcome> {
+  try {
+    let candidates: DoubanBookCandidate[] = [];
+    if (sid) {
+      candidates = [{ sid, title: it.title, author: '', year: '', pic: '' }];
+    } else {
+      const q = await queryBookCandidates(it.title, deps);
+      if (q.kind !== 'hit') return { ok: false, reason: q.kind };
+      if (q.candidates.length === 1) {
+        candidates = q.candidates;
+      } else {
+        return { ok: false, reason: 'ambiguous', candidates: q.candidates };
+      }
+    }
+    const info = await fetchBookSubject(candidates[0].sid, it.title, deps);
+    if (!info) return { ok: false, reason: 'blocked' }; // HTTP 4xx/5xx 或登录墙 = 风控
+    if (it.isEpub) {
+      await applyDoubanFieldsMark(app, it.epubVaultPath || '', info);
+    } else if (it.file) {
+      await applyDoubanFieldsMd(app, it.file, info, Boolean(it.cover));
+      if (!it.cover && info.coverUrl) await downloadBookCover(deps, it.title, info.coverUrl);
+    }
+    return { ok: true, info };
+  } catch {
+    return { ok: false, reason: 'network' }; // requestUrl 上抛 = 真网络异常（DNS/socket 断）
+  }
+}
+
+// ---------- 批量补全（串行防风控；影院批量口径同值） ----------
+
+/** 批量条目间隔 ms：影院实测（2026-10-31，带登录 cookie + Chrome UA）2~4s 随机间隔
+ *  连续几十次不触发风控，取安全区上沿 4s */
+export const BOOK_FILL_GAP_MS = 4000;
+/** 被风控拦截后的退避时长：豆瓣软拒绝窗口实测「以分钟计」，停一拍再试能救回大半 */
+export const BOOK_FILL_BLOCK_BACKOFF_MS = 45000;
+
+export async function fillShelfDouban(
+  app: any,
+  items: BookshelfItemLike[],
+  deps: DoubanBookDeps,
+  onProgress?: (done: number, total: number, title: string) => void,
+  shouldStop?: () => boolean
+): Promise<{ filled: number; blocked: number; notfound: number; ambiguous: number }> {
+  const targets = items.filter((it) => !it.doubanUrl);
+  let filled = 0;
+  let blocked = 0;
+  let notfound = 0;
+  let ambiguous = 0;
+  for (let i = 0; i < targets.length; i++) {
+    if (shouldStop?.()) break;
+    const it = targets[i];
+    onProgress?.(i, targets.length, it.title);
+    const r = await fillBookDouban(app, it, deps);
+    if (r.ok) filled++;
+    else if (r.reason === 'blocked') {
+      blocked++;
+      await sleep(BOOK_FILL_BLOCK_BACKOFF_MS);
+    } else if (r.reason === 'ambiguous') {
+      ambiguous++; // 批量不弹候选：同名书交单本手动（弹窗确认）
+    } else notfound++;
+    if (i < targets.length - 1) await sleep(BOOK_FILL_GAP_MS);
+  }
+  onProgress?.(targets.length, targets.length, '');
+  return { filled, blocked, notfound, ambiguous };
+}

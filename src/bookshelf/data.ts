@@ -124,6 +124,14 @@ export function parseBookFile(file: TFile, app: App, folderPath: string, bookTag
     // 书脊厚度量（issue 218）：字数（缺省 0，UI 层回退批注密度）
     wordCount: Number(fm.wordCount) || 0,
     pages: Number(fm.pages) || 0,
+    // 豆瓣补全字段（ADR-0291）：frontmatter 中文键直读（douban-fetcher 写侧同键）
+    publisher: fm['出版社']?.toString() || null,
+    pubDate: fm['出版时间']?.toString() || null,
+    translator: fm['译者']?.toString() || null,
+    isbn: fm.isbn?.toString() || null,
+    doubanScore: fm['豆瓣评分']?.toString() || null,
+    doubanCount: fm['评分人数']?.toString() || null,
+    doubanUrl: /^https?:\/\//.test(String(fm['豆瓣链接'] ?? '')) ? String(fm['豆瓣链接']) : null,
     favorite: false, // rebuildItems 统一并入 bookshelf.json 标记（珍藏/弃读）
     favReason: null,
     abandonedDate: null,
@@ -286,6 +294,14 @@ function buildEpubItem(app: App, aggregate: any): BookshelfItem | null {
     thinks: Array.isArray(notes?.excerpts) ? notes.excerpts.length : 0,
     wordCount: 0,
     pages: 0,
+    // 豆瓣补全字段（ADR-0291）：EPUB 由 BsMark.douban 在 rebuildItems 覆盖并入
+    publisher: null,
+    pubDate: null,
+    translator: null,
+    isbn: null,
+    doubanScore: null,
+    doubanCount: null,
+    doubanUrl: null,
     favorite: false, // rebuildItems 统一并入 bookshelf.json 标记（珍藏/弃读）
     favReason: null,
     abandonedDate: null,
@@ -357,6 +373,17 @@ export interface BsMark {
   /** 弃读日（localDayKey，动作当天；不改 frontmatter 的 readingDate——起读史料不动） */
   abandonedDate?: string;
   abandonedReason?: string;
+  /** 豆瓣补全信息（ADR-0291；EPUB 书不是 md 没处写 frontmatter，落标记文件随条目走。
+   *  逐字段缺失才填、url 恒写——douban-fetcher applyDoubanFieldsMark 写侧） */
+  douban?: {
+    press?: string;
+    pubDate?: string;
+    translator?: string;
+    isbn?: string;
+    score?: string;
+    scoreCount?: string;
+    url?: string;
+  };
 }
 
 /** 盘值归一：旧布尔 true → {fav:true}；对象原样（未知键透传，写时自愈收口） */
@@ -477,8 +504,9 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
   const [epubItems, marks] = await Promise.all([loadEpubItems(app), readBookMarks(app)]);
   if (seq !== rebuildSeq) return M.items; // 过期在途重建：已被更新一次的重建取代
   const merged = [...mdItems, ...epubItems];
-  // 标记覆盖（ADR-0287/0289）：珍藏/理由并字段；弃读标记**优先于**三态派生——以用户
-  // 最后一次显式动作为准（frontmatter 又有完成日期也照弃读显示）
+  // 标记覆盖（ADR-0287/0289/0291）：珍藏/理由并字段；弃读标记**优先于**三态派生——以用户
+  // 最后一次显式动作为准（frontmatter 又有完成日期也照弃读显示）；豆瓣信息 EPUB 从
+  // BsMark.douban 并入（md 已在 parseBookFile 从 frontmatter 直读）
   for (const it of merged) {
     const mark = marks.get(bookKey(it));
     it.favorite = mark?.fav === true;
@@ -490,6 +518,16 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
     } else {
       it.abandonedDate = null;
       it.abandonedReason = null;
+    }
+    if (mark?.douban && it.isEpub) {
+      const d = mark.douban;
+      it.publisher = d.press || null;
+      it.pubDate = d.pubDate || null;
+      it.translator = d.translator || null;
+      it.isbn = d.isbn || null;
+      it.doubanScore = d.score || null;
+      it.doubanCount = d.scoreCount || null;
+      it.doubanUrl = /^https?:\/\//.test(String(d.url ?? '')) ? String(d.url) : null;
     }
   }
   M.items.length = 0;

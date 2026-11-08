@@ -73,7 +73,7 @@ import { openCollectPanel, openCollectCapture, captureSelection, categoryCommand
 // 游戏库（gameshelf 域，issue 368：Steam 直连自动拉库，我的/游戏/*.md 一作一笔记）
 import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf, unloadGameshelf } from './gameshelf';
 // 书架墙（bookshelf 域，新域与书库并存；不修改旧书库代码；读书报告内嵌为面板内视图）
-import { openBookshelf, openBookshelfReport, continueReading, unloadBookshelf } from './bookshelf';
+import { openBookshelf, openBookshelfReport, continueReading, unloadBookshelf, fillShelfDoubanCommand } from './bookshelf';
 // 影视分析报告独立域已退役（ADR-0090：报告窗并入影院内嵌分析页，命令直达 bz-cinema-analysis）
 import { openReviewPanel, openReviewReport, openReviewAnalysis, openQuizPractice, reviewAddCurrent, reviewRemoveCurrent, reviewJumpOverdue, reviewMarkDialog, reviewMarkRating, reviewStart, reviewCountStart, openTodayReviewed, openReviewBatchRemove, reviewAddCurrentWithLinks, ensureReview, ensureReviewEditorMenu, unloadReview } from './review';
 import {
@@ -210,6 +210,8 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-bookshelf-open', name: '书库', icon: DOMAIN_ICONS.bookshelf, callback: () => openBookshelf(getApp()) },
   // 继续在读（2026-09-11 首页入口菜单）：开书架墙并落到「在读」分栏
   { id: 'bz-bookshelf-continue', name: '继续在读', icon: 'book-open', callback: () => void continueReading(getApp()) },
+  // 豆瓣批量补全（ADR-0291）：全库扫缺豆瓣链接的书，串行队列防风控
+  { id: 'bz-bookshelf-douban-fill', name: '书库豆瓣批量补全', icon: 'cloud-download', callback: () => fillShelfDoubanCommand(getApp()) },
   // 复习计划（10 命令；评级四命令原拟裁撤，issue 362 做题家面板起依赖评级动作——保留）
 
   { id: 'bz-review-open', name: '复习计划', icon: DOMAIN_ICONS.review, callback: () => openReviewPanel(getApp()) },

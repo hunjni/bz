@@ -45,6 +45,16 @@ export interface BookshelfItem {
   abandonedDate: string | null;
   /** 弃读理由（ADR-0289 弹窗必填；改回在读即整段撤掉，再弃读重新收） */
   abandonedReason: string | null;
+  /** 豆瓣补全字段（ADR-0291）：md 书 = frontmatter 中文键直读；EPUB = BsMark.douban 覆盖并入
+   *  （bookshelf.json，不是 md 没处写）。未补全为 null */
+  publisher: string | null;
+  pubDate: string | null;
+  translator: string | null;
+  isbn: string | null;
+  doubanScore: string | null;
+  doubanCount: string | null;
+  /** 豆瓣条目链接（补全判据——批量扫描以此判定「缺豆瓣信息的书」） */
+  doubanUrl: string | null;
   /** 派生展示态：未读 / 在读 / 已读 / 弃读（弃读为 bookshelf.json 标记覆盖态，ADR-0289） */
   status: string;
   /** true = Weave 数据驱动的 EPUB 条目（ADR-0013 口径） */

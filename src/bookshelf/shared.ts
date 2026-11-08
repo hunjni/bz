@@ -140,15 +140,20 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
       : '';
   const hoursText = it.readingTimeFormat || (it.readingTimeMs > 0 ? (it.readingTimeMs / 3600000).toFixed(1) + ' 小时' : '—');
   const prog = Math.round(it.progress);
-  /* 借书卡操作行（ADR-0287）：「珍藏」全程可点（data-bs-d-fav，标签随终态翻转）；
-     「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，手标越契约）——
-     issue 223「纯只读」拍板在此只开这两口写动作，编辑/删除仍然禁止；
-     行为接线在 ui.ts openBookDetail（data-bs-d-fav / data-bs-d-done） */
+  /* 借书卡操作行（ADR-0287/0291）：「珍藏」全程可点（data-bs-d-fav，标签随终态翻转）；
+     「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，手标越契约）；
+     「豆瓣补全」全程可点（data-bs-d-douban，缺失才填可重复补）——issue 223「纯只读」
+     拍板在此只开这些口写动作，编辑/删除仍然禁止；
+     行为接线在 ui.ts openBookDetail（data-bs-d-fav / data-bs-d-done / data-bs-d-douban） */
   const favBtn = it.favorite
     ? `<button type="button" class="bz-bs-d-act on" data-bs-d-fav title="取消珍藏">${iconSpan(ICON.fav)}<span>已珍藏</span></button>`
     : `<button type="button" class="bz-bs-d-act" data-bs-d-fav title="收藏为好书">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
   const doneBtn = !it.isEpub && it.file && it.status === '在读'
     ? `<button type="button" class="bz-bs-d-act" data-bs-d-done title="标记读完">${iconSpan(ICON.done)}<span>标记读完</span></button>`
+    : '';
+  const doubanBtn = `<button type="button" class="bz-bs-d-act" data-bs-d-douban title="从豆瓣补全出版信息与评分">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
+  const doubanScore = it.doubanScore
+    ? `<tr><td>豆瓣评分</td><td>${esc(it.doubanScore)}${it.doubanCount ? `（${esc(it.doubanCount)} 人）` : ''}</td></tr>`
     : '';
   /* 「× 关闭」（issue 223 拍板保留项，深审 ui F8 补齐）：移动端无 ESC、遮罩只剩窄边可点；
      行为接线在 ui.ts openBookDetail（data-bs-d-close → 关闭弹窗） */
@@ -160,7 +165,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
       <div class="bz-bs-d-info">
         <h2 class="bz-bs-d-title">${esc(it.title)}</h2>
         <div class="bz-bs-d-sub">${esc(it.author)} · ${esc(it.category || '未分类')}${it.isEpub ? ' · EPUB' : ''}</div>
-        <div class="bz-bs-d-acts">${favBtn}${doneBtn}</div>
+        <div class="bz-bs-d-acts">${favBtn}${doneBtn}${doubanBtn}</div>
         <div class="bz-bs-d-body">
         ${review}
         <table class="bz-bs-d-ledger">
@@ -170,6 +175,11 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
           ${it.status === '弃读' ? `<tr><td>弃读日</td><td>${esc(it.abandonedDate || '—')}</td></tr>` : ''}
           ${it.abandonedReason ? `<tr><td>弃读理由</td><td>${esc(it.abandonedReason)}</td></tr>` : ''}
           ${it.favorite && it.favReason ? `<tr><td>珍藏理由</td><td>${esc(it.favReason)}</td></tr>` : ''}
+          ${it.publisher ? `<tr><td>出版社</td><td>${esc(it.publisher)}</td></tr>` : ''}
+          ${it.pubDate ? `<tr><td>出版时间</td><td>${esc(it.pubDate)}</td></tr>` : ''}
+          ${it.translator ? `<tr><td>译者</td><td>${esc(it.translator)}</td></tr>` : ''}
+          ${it.isbn ? `<tr><td>ISBN</td><td>${esc(it.isbn)}</td></tr>` : ''}
+          ${doubanScore}
           <tr><td>划线 / 想法</td><td>${it.highlights} 条 / ${it.thinks} 条</td></tr>
           ${it.pages ? `<tr><td>页 数</td><td>${it.pages} 页</td></tr>` : ''}
           ${it.wordCount ? `<tr><td>字 数</td><td>${it.wordCount.toLocaleString()} 字</td></tr>` : ''}
@@ -206,6 +216,7 @@ export function ctxMenuHtml(it: BookshelfItem): string {
   const fav = it.favorite
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
     : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
+  const douban = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="douban">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
   const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>${it.status === '未读' ? '开始阅读' : '打开原书'}</span></button>`;
-  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${open}</div>`;
+  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${douban}${open}</div>`;
 }

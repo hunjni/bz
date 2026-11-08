@@ -136,6 +136,11 @@ const WHITELIST: Array<{ file: RegExp; reason: string; /** 防回归哨兵：预
     reason: '海报图片二进制附件写（ADR-0129 adapter.writeBinary 至 CONFIG/MOVIE POSTER，用户附件非插件私有数据，同 vector-store 先例）',
   },
   {
+    file: /^src\/bookshelf\/douban-fetcher\.ts$/,
+    reason: '书目 md 用户文档写（ADR-0291 豆瓣补全：vault.process + updateFrontmatterFields 缺失才填，同 bookshelf/notes 先例）' +
+      '+ 豆瓣封面图片二进制附件写（adapter.writeBinary 至 CONFIG/BOOK/<书名>/douban-cover.jpg，用户附件非插件私有数据，同 cinema/douban-queue 先例）',
+  },
+  {
     file: /^src\/bookshelf\/notes\.ts$/,
     reason: '书评/划线 md 用户笔记写，vault.process 原子读改写（audit D 已收口，Obsidian 内建单步语义）',
   },

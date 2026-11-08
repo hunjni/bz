@@ -104,6 +104,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-bookshelf-open',
   // 继续在读（2026-09-11 首页入口菜单；开书架墙落「在读」分栏）
   'bz-bookshelf-continue',
+  // 豆瓣批量补全（ADR-0291：全库扫缺豆瓣链接的书，串行防风控）
+  'bz-bookshelf-douban-fill',
   'bz-review-open', 'bz-review-report', 'bz-review-start', 'bz-review-add', 'bz-review-remove', 'bz-review-overdue', 'bz-review-rate',
   // 记忆分析特刊（analysis/）：全屏逐幕分析层入口
   'bz-review-analysis',

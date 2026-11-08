@@ -397,8 +397,9 @@ export type DoubanFetchOutcome =
   | { ok: false; reason: 'blocked' | 'notfound' | 'network' | 'write' };
 
 /** 字段值形态：string = 已有则原地更新；{ value, ifMissing } = 仅当字段缺失时写入（审查
- *  C8/C9 拍板口径：防重抓覆盖用户手工修正，缺失才填） */
-type FmFieldSpec = string | { value: string; ifMissing: boolean };
+ *  C8/C9 拍板口径：防重抓覆盖用户手工修正，缺失才填）。导出（ADR-0291）：书库 md 写回
+ *  复用同一字段规格与 updateFrontmatterFields 行级口径。 */
+export type FmFieldSpec = string | { value: string; ifMissing: boolean };
 
 /** frontmatter 更新（纯函数，照搬 note-processor updateFrontmatterFields 的行级口径）：
  *  string 字段已有则原地更新、新字段插到 tags 列表后；ifMissing 字段已有则跳过；空值跳过。
@@ -508,8 +509,9 @@ export type DoubanQueryOutcome =
 // ---------- 检索三路（ADR-0178：suggest → rexxar search → 搜索页） ----------
 
 /** 检索公共头：各路自带业务 Referer（withLang = 附 Accept-Language）；配了 Cookie 就带
- *  （登录态提高过风控率——单一写点，三路共用） */
-function doubanHeaders(referer: string, deps: DoubanFetchDeps, withLang = false): Record<string, string> {
+ *  （登录态提高过风控率——单一写点，三路共用）。
+ *  导出（ADR-0291）：书库书籍检索链复用同一 Cookie/UA 头构造（同一豆瓣帐号）。 */
+export function doubanHeaders(referer: string, deps: DoubanFetchDeps, withLang = false): Record<string, string> {
   const headers: Record<string, string> = withLang
     ? { Referer: referer, 'Accept-Language': 'zh-CN,zh;q=0.9' }
     : { Referer: referer };

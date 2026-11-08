@@ -38,6 +38,7 @@ export const ICON = {
   open: 'book-open',
   abandon: 'book-x',
   unabandon: 'undo-2',
+  douban: 'cloud-download',
 } as const;
 
 /** 空态/搜索空态图标（lucide） */
