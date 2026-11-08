@@ -24,7 +24,7 @@ import { isRemoteSkinReady } from '../core/skin-pack';
 import { uiModal, mountIcons, uiResizable, bindFormSubmit, closeAllModals } from '../core/ui';
 import { notice } from '../core/notice';
 import { esc } from '../core/ui/str';
-import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate } from './douban-fetcher';
+import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate, type DoubanBookInfo } from './douban-fetcher';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
 import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading } from './data';
@@ -515,17 +515,45 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
 
 // ---------- 豆瓣补全（ADR-0291） ----------
 
-/** 豆瓣补全单本流程：检索 → 唯一命中直抓 / 多候选弹确认 → 详情 → 写回 → 通知 + 墙刷新。
- *  借书卡钮与书脊菜单项同走此口；详情卡静态 HTML 就地作废（成功后关卡重开见新台账）。 */
+/** 补全成功 → 内存条目同步（镜像磁盘「缺失才填」：空位才填、豆瓣链接恒写、分类缺失才回填）。
+ *  磁盘落的是豆瓣侧的值，内存条目不同步的话墙与借书卡要等下一次 rebuild 才见新数据。 */
+function syncDoubanToItem(it: BookshelfItem, info: DoubanBookInfo): void {
+  if (!it.publisher && info.press) it.publisher = info.press;
+  if (!it.pubDate && info.pubDate) it.pubDate = info.pubDate;
+  if (!it.translator && info.translator) it.translator = info.translator;
+  if (!it.isbn && info.isbn) it.isbn = info.isbn;
+  if (!it.doubanScore && info.score) it.doubanScore = info.score;
+  if (!it.doubanCount && info.scoreCount) it.doubanCount = info.scoreCount;
+  it.doubanUrl = info.url; // 恒写
+  if ((!it.category || it.category === '未分类') && info.category) it.category = info.category;
+  // 页数（number 字段）：md 书 frontmatter 页数缺失才写，内存同步同口径
+  if (!it.pages && info.pages) it.pages = parseInt(info.pages, 10) || 0;
+}
+
+/** 补全成功 → 自动重开借书卡：新台账当场可见（出版社/评分/分类落了哪些一目了然），
+ *  不让用户「显示成功但不知道写了啥」。spine 传 null——renderAll 后旧书脊节点已换血。 */
+function showFilledDetail(app: App, it: BookshelfItem): void {
+  if (!M.currentOverlay) return;
+  openBookDetail(it, app, null);
+}
+
+/** 豆瓣补全单本流程：检索 → 唯一命中直抓 / 多候选弹确认 → 详情 → 写回 → 内存同步 +
+ *  重开借书卡展示新台账。借书卡钮与书脊菜单项同走此口。 */
 function fillOne(app: App, it: BookshelfItem, sid?: string): void {
   const deps = bookDepsFromSettings(app);
   notice(it.doubanUrl ? '正在重新补全（缺失才填，手工值不动）…' : '正在从豆瓣检索…');
   void fillBookDouban(app, it, deps, sid)
     .then((r) => {
       if (r.ok) {
-        notice(`豆瓣信息已写入：${it.title}`);
-        closeDomainModals();
-        renderAll();
+        syncDoubanToItem(it, r.info);
+        const landed: string[] = [];
+        if (r.info.score) landed.push(`评分 ${r.info.score}`);
+        if (r.info.press) landed.push(r.info.press);
+        if (r.info.pubDate) landed.push(r.info.pubDate);
+        if (r.info.category) landed.push(`分类「${r.info.category}」`);
+        notice(`豆瓣信息已写入：${it.title}${landed.length ? '（' + landed.join(' · ') + '）' : ''}`);
+        renderAll(); // 墙刷新（分类分区/统计标签行同步）
+        showFilledDetail(app, it); // 重开借书卡——新台账当场可查
         return;
       }
       if (r.reason === 'ambiguous') {
@@ -604,6 +632,8 @@ export async function fillShelfDoubanBatch(app: App): Promise<void> {
   if (r.ambiguous) parts.push(`同名多版本 ${r.ambiguous}（单本手动补）`);
   if (r.notfound) parts.push(`没找到 ${r.notfound}`);
   if (r.blocked) parts.push(`被风控 ${r.blocked}`);
+  // 收尾重建：批量写的 frontmatter/mark 落进 M.items，下次开面板即见新数据
+  await rebuildItems(app);
   notice(`豆瓣批量补全完成：${parts.join('，')}`);
 }
 

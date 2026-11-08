@@ -411,6 +411,28 @@ describe('bookshelf 数据层', () => {
     expect(items[0].favReason).toBeNull();
   });
 
+  it('EPUB 分类回填（ADR-0291 补）：rebuildItems 从 BsMark.douban.category 并入——weave 无分类才用', async () => {
+    const vault = new MockVault();
+    // weave subjects 无分类（category null）+ mark.douban.category 有值 → 回填
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: {
+        a: { meta: { title: '无分类书' }, file: { vaultPath: 'books/a.epub' }, reading: { position: { percent: 0.5 } } },
+        b: { meta: { title: '有分类书', subjects: ['科幻'] }, file: { vaultPath: 'books/b.epub' }, reading: { position: { percent: 0.5 } } },
+      },
+    }));
+    vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({
+      'books/a.epub': { douban: { url: 'https://book.douban.com/subject/1/', score: '9.1', press: '社X', category: '外国文学' } },
+      'books/b.epub': { douban: { url: 'https://book.douban.com/subject/2/', category: '魔幻' } },
+    }));
+    const items = await rebuildItems(makeApp(vault));
+    const byTitle = Object.fromEntries(items.map((i) => [i.title, i]));
+    expect(byTitle['无分类书'].category).toBe('外国文学'); // weave 缺分类 → 豆瓣 tag 回填
+    expect(byTitle['无分类书'].doubanScore).toBe('9.1');
+    expect(byTitle['无分类书'].publisher).toBe('社X');
+    expect(byTitle['有分类书'].category).toBe('科幻'); // weave 已有分类不动
+    expect(byTitle['有分类书'].doubanScore).toBeNull();
+  });
+
   it('markBookDone（ADR-0287）：md 在读书写 completionDate + progress=100 进 frontmatter，内存同步翻已读；EPUB 不受理', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');

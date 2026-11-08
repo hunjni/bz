@@ -193,6 +193,26 @@ describe('写回「缺失才填」（C8/C9 口径）', () => {
     expect(mark.douban).toMatchObject({ press: '社', pubDate: '2020-1', translator: '译', score: '8.5', scoreCount: '12345', url: 'https://book.douban.com/subject/1/' });
     expect(mark.douban.pages).toBeUndefined(); // 空值不写
   });
+
+  it('EPUB 分类回填（ADR-0291 补）：现有分类（weave subjects）缺失才写、有则不动', async () => {
+    const vault = new MockVault();
+    const app = mockAppWithVault(vault);
+    // 无分类：回填进 mark.douban.category
+    await applyDoubanFieldsMark(app, 'books/a.epub', {
+      sid: '1', title: 'A', author: '', translator: '', press: '', pubDate: '',
+      pages: '', price: '', score: '8', scoreCount: '1', url: 'https://book.douban.com/subject/1/',
+      coverUrl: '', category: '外国文学', isbn: '',
+    }, null);
+    // 已有分类（weave subjects 给了）：不回填
+    await applyDoubanFieldsMark(app, 'books/b.epub', {
+      sid: '2', title: 'B', author: '', translator: '', press: '', pubDate: '',
+      pages: '', price: '', score: '7', scoreCount: '2', url: 'https://book.douban.com/subject/2/',
+      coverUrl: '', category: '科幻', isbn: '',
+    }, '推理');
+    const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw['books/a.epub'].douban.category).toBe('外国文学');
+    expect(raw['books/b.epub'].douban.category).toBeUndefined();
+  });
 });
 
 describe('单本编排（fillBookDouban）', () => {

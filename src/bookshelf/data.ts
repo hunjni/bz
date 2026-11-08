@@ -383,6 +383,8 @@ export interface BsMark {
     score?: string;
     scoreCount?: string;
     url?: string;
+    /** 分类候选（豆瓣 tags 回填；rebuildItems 只在条目无分类（weave subjects 缺）时并入） */
+    category?: string;
   };
 }
 
@@ -416,7 +418,7 @@ export async function readBookMarks(app?: any): Promise<Map<string, BsMark>> {
   const out = new Map<string, BsMark>();
   for (const [k, raw] of Object.entries(data)) {
     const mark = normalizeMark(raw);
-    if (mark.fav || mark.abandoned) out.set(k, mark);
+    if (mark.fav || mark.abandoned || mark.douban) out.set(k, mark);
   }
   return out;
 }
@@ -528,6 +530,9 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
       it.doubanScore = d.score || null;
       it.doubanCount = d.scoreCount || null;
       it.doubanUrl = /^https?:\/\//.test(String(d.url ?? '')) ? String(d.url) : null;
+      // 分类回填（ADR-0291）：EPUB 现有分类来自 weave subjects[0]，缺失（null）才用
+      // 豆瓣 tags 候选——weave 有分类的书不动
+      if (!it.category && d.category) it.category = d.category;
     }
   }
   M.items.length = 0;
