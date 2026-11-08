@@ -39,6 +39,7 @@ export const ICON = {
   abandon: 'book-x',
   unabandon: 'undo-2',
   douban: 'cloud-download',
+  category: 'tags',
 } as const;
 
 /** 空态/搜索空态图标（lucide） */

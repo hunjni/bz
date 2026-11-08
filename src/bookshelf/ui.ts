@@ -27,7 +27,7 @@ import { esc } from '../core/ui/str';
 import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate, type DoubanBookInfo } from './douban-fetcher';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
-import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading } from './data';
+import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory } from './data';
 import { localDayKey } from '../core/utils';
 import {
   detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
@@ -446,6 +446,10 @@ function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
     closeCtxMenu();
     fillOne(app, it);
   });
+  menu.querySelector('[data-bs-ctx="category"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    openCategoryDialog(app, it);
+  });
   menu.querySelector('[data-bs-ctx="open"]')?.addEventListener('click', () => {
     closeCtxMenu();
     openOrStart(app, it);
@@ -511,6 +515,103 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
   cancel.addEventListener('click', () => close());
   bindFormSubmit(popup, submit);
   area.focus();
+}
+
+// ---------- 分类调整对话框（ADR-0292） ----------
+
+/** 分类调整：已有分类作点选块（按册数降序，排除「未分类」——那是无分类的展示态不是分类），
+ *  自定义输入优先（输入非空时忽略块选）；保存走 setBookCategory（md frontmatter /
+ *  EPUB BsMark.userCategory，用户手选覆盖一切派生），内存同步 + 墙重排（书挪分区）。 */
+function openCategoryDialog(app: App, it: BookshelfItem): void {
+  const counts = new Map<string, number>();
+  for (const x of M.items) {
+    const c = x.category || '未分类';
+    if (c === '未分类') continue;
+    counts.set(c, (counts.get(c) || 0) + 1);
+  }
+  const existing = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh'));
+
+  const body = document.createElement('div');
+  body.className = 'bz-bs-cat';
+  const tip = document.createElement('div');
+  tip.className = 'bz-bs-reason-label';
+  tip.textContent = '已有分类（点选）';
+  body.appendChild(tip);
+  const chips = document.createElement('div');
+  chips.className = 'bz-bs-cat-chips';
+  body.appendChild(chips);
+  const inputTip = document.createElement('div');
+  inputTip.className = 'bz-bs-reason-label';
+  inputTip.textContent = '自定义分类（输入则优先）';
+  body.appendChild(inputTip);
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'bz-bs-cat-input';
+  input.placeholder = '输入新分类名';
+  body.appendChild(input);
+  const foot = document.createElement('div');
+  foot.className = 'bz-bs-reason-foot';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'bz-bs-reason-btn';
+  cancel.textContent = '取消';
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'bz-bs-reason-btn primary';
+  ok.textContent = '保存';
+  foot.appendChild(cancel);
+  foot.appendChild(ok);
+  body.appendChild(foot);
+
+  let picked = '';
+  const renderChips = () => {
+    chips.innerHTML = existing
+      .map(([c, n]) => `<button type="button" class="bz-bs-cat-chip${picked === c ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}<span class="n">${n}</span></button>`)
+      .join('');
+  };
+  renderChips();
+  chips.addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest('[data-cat]') as HTMLElement | null;
+    if (!chip) return;
+    picked = chip.dataset.cat || '';
+    input.value = '';
+    sync();
+    renderChips();
+  });
+  input.addEventListener('input', () => {
+    if (input.value.trim()) picked = '';
+    sync();
+    renderChips();
+  });
+  const sync = () => {
+    const custom = input.value.trim();
+    ok.disabled = !custom && !picked;
+    ok.textContent = custom ? `保存为「${custom}」` : picked ? `归入「${picked}」` : '保存';
+  };
+  sync();
+
+  const { popup, close } = uiModal({
+    content: body,
+    maxWidth: 480,
+    head: true,
+    title: `调整分类：${it.title}`,
+    className: `bz-bs-cat-popup ${bsSkinClass()}`,
+  });
+  const submit = () => {
+    const value = input.value.trim() || picked;
+    if (!value) return;
+    close();
+    void setBookCategory(app, it, value)
+      .then((okDone) => {
+        if (!okDone) { notice('分类没写成，再试一次', 'warning'); return; }
+        notice(`分类已调整：「${value}」——${it.title}`);
+        renderAll(); // 墙按分类分区重排 + 标签行册数刷新
+      })
+      .catch(() => notice('分类没写成，书目笔记可能被占用了', 'warning'));
+  };
+  ok.addEventListener('click', submit);
+  cancel.addEventListener('click', () => close());
+  input.focus();
 }
 
 // ---------- 豆瓣补全（ADR-0291） ----------
