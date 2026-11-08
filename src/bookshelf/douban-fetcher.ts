@@ -131,9 +131,12 @@ export function cleanBookQuery(title: string): string {
   return title.replace(/\s*(?:ISBN|isbn)?[:：]?\s*97[89]\d{10}\s*$/, '').trim();
 }
 
-// ---------- 检索两路（suggest → www 搜索页 HTML；命中即用） ----------
-// rexxar search 对书已废（2026-11-09 实测任何 Referer 全 403；subject 详情接口仍活）——
-// 兜底路换成 www.douban.com/search?cat=1001 结果页 HTML（结构见 parseBookSearchPage）。
+// ---------- 检索链（suggest 全名 → 主书名变体 → 2s 重试 → subject_search 限流感知） ----------
+// rexxar search 对书已废（2026-11-09 实测任何 Referer 全 403；subject 详情接口仍活）；
+// www.douban.com/search 结果页走 Node https 恒 403（TLS 指纹级拦截，curl 同头 200——
+// 网页端点对非浏览器客户端更严），两者均不设路。suggest 是宽松池（实测限流窗口内
+// rexxar/search 全挂时 suggest 仍 200 命中）；subject_search 内嵌 __DATA__ 带「搜索
+// 访问太频繁」限流信号，作末路兜底并给用户限流话术。
 
 type BookProbeResult = { kind: 'hit' | 'empty' | 'blocked' | 'network'; results: DoubanBookCandidate[] };
 
@@ -164,66 +167,93 @@ async function probeBookSuggest(name: string, deps: DoubanBookDeps): Promise<Boo
   return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
 }
 
-/** HTML 实体最小解码（搜索页标题/信息行用：&amp; &nbsp; &#39; 数字/十六进制字符引用） */
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
-}
-
-/** 纯函数：解析 www.douban.com/search 结果页 HTML（cat=1001 书籍过滤；每块 = 一个候选）。
- *  块内可提：sid（moreurl 的 `sid: 数字`）、标题（h3 首个锚文本）、作者/译者/出版社/年份
- *  （subject-cast 行「A / B / C / 2003」斜杠串）、封面（doubanio img）。无 sid 的块跳过。 */
-export function parseBookSearchPage(html: string): DoubanBookCandidate[] {
-  const blocks = html.split('<div class="result"');
-  const out: DoubanBookCandidate[] = [];
-  for (let i = 1; i < blocks.length; i++) {
-    const b = blocks[i].slice(0, 3000); // 单块头部足以覆盖 sid/标题/信息行
-    const sid = b.match(/sid:\s*(\d+)/)?.[1] ?? b.match(/book\.douban\.com(?:%2F|\/)subject(?:%2F|\/)(\d+)/)?.[1];
-    if (!sid) continue;
-    const title = decodeEntities(b.match(/<h3>[\s\S]*?<a[^>]*>([^<]+)<\/a>/)?.[1] ?? '').trim();
-    const cast = decodeEntities(b.match(/class="subject-cast">([^<]*)</)?.[1] ?? '');
-    const castParts = cast.split('/').map((s) => s.trim()).filter(Boolean);
-    const year = castParts.find((s) => /^\d{4}$/.test(s)) ?? '';
-    const pic = b.match(/src="(https:\/\/img\d+\.doubanio\.com[^"]+)"/)?.[1] ?? '';
-    out.push({ sid, title, author: castParts[0] ?? '', year, pic });
+/** 纯函数：解析 book.douban.com/subject_search 内嵌 window.__DATA__（书籍搜索页）。
+ *  error_info 含「频繁」= 搜索限流（返回 throttled）；items 形状防御式解析
+ *  （id/title/url/img/author_name/year 缺项跳过）。 */
+export function parseSubjectSearchData(jsonText: string): { candidates: DoubanBookCandidate[]; throttled: boolean } {
+  let j: any;
+  try {
+    j = JSON.parse(jsonText);
+  } catch {
+    return { candidates: [], throttled: false };
   }
-  return out;
+  if (!j || typeof j !== 'object') return { candidates: [], throttled: false };
+  if (String(j.error_info ?? '').includes('频繁')) return { candidates: [], throttled: true };
+  const items = Array.isArray(j.items) ? j.items : [];
+  const out: DoubanBookCandidate[] = [];
+  for (const it of items as any[]) {
+    const sid = String(it?.id ?? '').trim() || String(it?.url ?? '').match(/subject\/(\d+)/)?.[1] || '';
+    if (!sid) continue;
+    out.push({
+      sid,
+      title: String(it?.title ?? '').trim(),
+      author: Array.isArray(it?.author_name) ? it.author_name.map((x: unknown) => String(x).trim()).join(' / ') : String(it?.author_name ?? '').trim(),
+      year: String(it?.year ?? '').trim(),
+      pic: String(it?.img ?? '').trim(),
+    });
+  }
+  return { candidates: out, throttled: false };
 }
 
-/** 三路单发：www 搜索页 HTML（书籍兜底路；rexxar search 对书 403 已废——2026-11-09
- *  实测任何 Referer 全 403，subject 详情接口仍活）。cat=1001 服务端滤书；登录墙 =
- *  跳 accounts.douban.com 且无结果块。 */
-async function probeBookSearchPage(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
-  const headers = doubanHeaders('https://www.douban.com/', { doubanCookie: deps.doubanCookie } as never, true);
+/** 三路单发：book.douban.com/subject_search（内嵌 __DATA__；同 host 宽松池；带限流感知） */
+async function probeBookSubjectSearch(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
+  const headers = doubanHeaders('https://book.douban.com/', { doubanCookie: deps.doubanCookie } as never, true);
   let html: string | null;
   try {
-    html = await deps.httpGet(`https://www.douban.com/search?q=${encodeURIComponent(name)}&cat=1001`, headers);
+    html = await deps.httpGet(`https://book.douban.com/subject_search?search_text=${encodeURIComponent(name)}&cat=1001`, headers);
   } catch {
     return { kind: 'network', results: [] };
   }
   if (!html) return { kind: 'blocked', results: [] };
-  const loginWall = /accounts\.douban\.com\/(login|passport)/.test(html.slice(0, 3000));
-  if (loginWall && !/<div class="result"/.test(html)) return { kind: 'blocked', results: [] };
-  const results = parseBookSearchPage(html);
-  return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
+  // __DATA__ 提取：花括号惰性配对到 `};`，边界容忍（后面接 window./</script>/var 或文末）——
+  // 不依赖换行（页面/夹具的序列化形态可能不同）；JSON 内层对象的 `}` 后面跟的是 `,` 或键名，
+  // 不会被误认成顶层收尾
+  const m = html.match(/window\.__DATA__\s*=\s*(\{[\s\S]*?\});\s*(?:window\.|<\/script>|var\b|let\b|const\b|$)/);
+  if (!m) return /accounts\.douban\.com\/(login|passport)/.test(html.slice(0, 3000)) && !/items/.test(html)
+    ? { kind: 'blocked', results: [] }
+    : { kind: 'empty', results: [] };
+  const { candidates, throttled } = parseSubjectSearchData(m[1]);
+  if (candidates.length > 0) return { kind: 'hit', results: candidates };
+  return { kind: throttled ? 'blocked' : 'empty', results: [] };
 }
 
-/** 书名检索（两路命中即用；全空且有路被拦 → blocked、全空无拦 → notfound） */
+/** 主书名变体：剥副标题/版次括号（「击败庄家：21点的有利策略」→「击败庄家」、
+ *  「学会提问（原书第11版）」→「学会提问」）——suggest 对长名/带副名命中率更低 */
+function mainTitleVariant(q: string): string | null {
+  const v = q.split(/[：:（(]/)[0].trim();
+  return v && v !== q ? v : null;
+}
+
+/** 书名检索链（ADR-0291 修订 5）：suggest(全名) → suggest(主书名变体) → 2s 后 suggest 重试
+ *  → subject_search（限流感知兜底）。全空且有路被拦 → blocked、全空无拦 → notfound。 */
 export async function queryBookCandidates(name: string, deps: DoubanBookDeps): Promise<{ kind: 'hit' | 'blocked' | 'notfound' | 'network'; candidates: DoubanBookCandidate[] }> {
   const q = cleanBookQuery(name);
+  const variant = mainTitleVariant(q);
   let sawBlocked = false;
   let sawNetwork = false;
-  for (const probe of [probeBookSuggest, probeBookSearchPage]) {
-    const r = await probe(q, deps);
+  const suggestProbe = async (query: string) => {
+    const r = await probeBookSuggest(query, deps);
+    if (r.kind === 'hit') return { kind: 'hit' as const, candidates: r.results };
+    if (r.kind === 'blocked') sawBlocked = true;
+    if (r.kind === 'network') sawNetwork = true;
+    return null;
+  };
+  // ① 全名 → ② 主书名变体 → ③ 2s 后全名重试（软拒绝窗口边缘）
+  for (const query of [q, ...(variant ? [variant] : [])]) {
+    const hit = await suggestProbe(query);
+    if (hit) return hit;
+  }
+  await sleep(1500);
+  const retry = await suggestProbe(q);
+  if (retry) return retry;
+  // ④ subject_search 末路（同 host 宽松池，带限流信号）
+  try {
+    const r = await probeBookSubjectSearch(q, deps);
     if (r.kind === 'hit') return { kind: 'hit', candidates: r.results };
     if (r.kind === 'blocked') sawBlocked = true;
     if (r.kind === 'network') sawNetwork = true;
+  } catch {
+    sawNetwork = true;
   }
   if (sawBlocked) return { kind: 'blocked', candidates: [] };
   if (sawNetwork) return { kind: 'network', candidates: [] };
