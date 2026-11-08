@@ -366,7 +366,8 @@ export default class BzPlugin extends Plugin {
    *  只挂 openTermNote / openPassageNote 两个既有导出——签名与 KnowledgeEntryPrefill 契约不变，
    *  不发明新入口。同步函数引用（非 getter / 非 Promise，外部 typeof 探测
    *  `plugin.knowledge?.openTermNote === 'function'` 语义成立）；懒初始化仍在函数内部
-   *  ensureKnowledge（与命令入口同款），挂载本身零初始化成本。 */
+   *  ensureKnowledge（与命令入口同款），挂载本身零初始化成本。
+   *  ADR-0286 起 weave 查词写入经 opts.summary 直填名词正文（KnowledgeEntryPrefill 可选字段，非破坏）。 */
   knowledge: { openTermNote: typeof openTermNote; openPassageNote: typeof openPassageNote } | null = null;
   /** 小橘域开关上次落到运行时的值（ADR-0254）：saveSettings 里比对，拨动即挂/卸，
    *  不靠面板 onChange 钩子——命令面板外部调用 saveSettings 的路径也一样生效 */

@@ -1128,6 +1128,42 @@ describe('知识盒 UI（ADR-0112 三部）', () => {
     expect(popup.style.display).toBe('none');
   });
 
+  // ==================== 外部正文预填（ADR-0286 weave 查词写入） ====================
+
+  it('summary 预填：预览直接以已完整态成立，不跑生成 AI，领域留空、写入可用（ADR-0286 决策 2）', async () => {
+    ui.showTermEntry('量子纠缠', null, { summary: '量子纠缠：两个粒子的关联态。音标 / 词性 / 释义分条略。' });
+    await vi.waitFor(() => expect(document.getElementById('knowledge-term-popup')!.style.display).toBe('flex'));
+    await vi.waitFor(() => expect(document.getElementById('lit-term-preview')!.style.display).toBe('flex'));
+    expect(noteGen.generateTermDraft).not.toHaveBeenCalled(); // 外部终稿不进生成流
+    expect(document.getElementById('lit-term-content')!.textContent).toBe('量子纠缠：两个粒子的关联态。音标 / 词性 / 释义分条略。');
+    expect(document.getElementById('lit-term-content')!.classList.contains('bz-lit-term-pending')).toBe(false);
+    expect(document.getElementById('lit-term-meta-term')!.textContent).toBe('量子纠缠');
+    expect(document.getElementById('lit-term-meta-domain')!.textContent).toBe('—'); // 领域 v1 留空，主面板「改领域」可补
+    expect((document.getElementById('lit-term-save') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('summary 预填确认写入：所见即所得（summary 原文 + domain 空串），书目来源照常落库（ADR-0215 口径）', async () => {
+    ui.showTermEntry('量子纠缠', { kind: 'note', path: '相对论.epub#weave-cfi=abc&chapter=3', name: '量子纠缠' }, { summary: '词典式释义正文' });
+    await vi.waitFor(() => expect((document.getElementById('lit-term-save') as HTMLButtonElement).disabled).toBe(false));
+    (document.getElementById('lit-term-save') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(noteGen.generateTermNote).toHaveBeenCalled());
+    expect(noteGen.generateTermNote).toHaveBeenCalledWith({
+      term: '量子纠缠',
+      summary: '词典式释义正文',
+      domain: '',
+      source: { kind: 'note', path: '相对论.epub#weave-cfi=abc&chapter=3', name: '量子纠缠' },
+    });
+  });
+
+  it('summary 预填后「重新生成」仍走 AI 重跑：外部终稿让位新一轮流式（ADR-0152 语义不破）', async () => {
+    ui.showTermEntry('量子纠缠', null, { summary: '外部终稿' });
+    await vi.waitFor(() => expect(document.getElementById('lit-term-content')!.textContent).toBe('外部终稿'));
+    (document.getElementById('lit-term-regenerate') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(noteGen.generateTermDraft).toHaveBeenCalledWith('量子纠缠', expect.anything()));
+    await vi.waitFor(() => expect(document.getElementById('lit-term-content')!.textContent).toBe('AI 简介'));
+    expect(document.getElementById('lit-term-meta-domain')!.textContent).toBe('心理');
+  });
+
   // ==================== 录入草稿流式成形（ADR-0152 / issue 343） ====================
 
   it('点下即开界面：预览区立刻展开，属性行「分析中…」、正文区「正在生成…」，写入禁用（ADR-0152 决策 4）', async () => {
