@@ -57,9 +57,9 @@ export function sortItems(list: BookshelfItem[], key: SortKey | string): Bookshe
     });
   } else if (key === 'progress-first') {
     sorted.sort((a, b) => {
-      const ar = a.status === '已读' ? 1 : 0;
-      const br = b.status === '已读' ? 1 : 0;
-      if (ar !== br) return ar - br; // 已读永远垫底——已读 progress 恒 100%，不垫底会霸占最前、毁掉「优先看完快看完的」意图（ADR-0288）
+      const ar = a.status === '已读' || a.status === '弃读' ? 1 : 0;
+      const br = b.status === '已读' || b.status === '弃读' ? 1 : 0;
+      if (ar !== br) return ar - br; // 已读/弃读永远垫底——进度恒定不再增长的书不进「快看完」队列（ADR-0288/0289）
       return (b.progress - a.progress) || (primaryDate(b) - primaryDate(a));
     });
   } else if (key === 'title') {
@@ -81,11 +81,11 @@ function readingRecency(it: BookshelfItem): number {
   return isNaN(t) ? 0 : t;
 }
 
-/** 当前状态筛（全部 = 不过滤；'fav' = 好书珍藏——与阅读状态并列的标记筛，ADR-0287） */
+/** 当前状态筛（全部 = 不过滤；'fav' = 好书珍藏标记筛（ADR-0287）；'abandoned' = 弃读状态筛（ADR-0289）） */
 export function currentSideItems(items: BookshelfItem[], side: SideId | string): BookshelfItem[] {
   if (side === 'all') return items;
   if (side === 'fav') return items.filter((it) => it.favorite);
-  const status = side === 'reading' ? '在读' : side === 'unread' ? '未读' : '已读';
+  const status = side === 'reading' ? '在读' : side === 'unread' ? '未读' : side === 'abandoned' ? '弃读' : '已读';
   return items.filter((it) => it.status === status);
 }
 
@@ -130,7 +130,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
     ? `<div class="bz-bs-d-quote">“${esc(it.bookReview)}”</div>`
     : '<div class="bz-bs-d-quote dim">——尚无书评——</div>';
   const dense = it.highlights + it.thinks;
-  const seal = it.status === '已读' ? '讫' : it.status === '在读' ? '阅' : '藏';
+  const seal = it.status === '已读' ? '讫' : it.status === '弃读' ? '弃' : it.status === '在读' ? '阅' : '藏';
   /* 「继续」：在读条目行内跳书钮（点击回到原文；行为接线在 ui.ts openBookDetail） */
   const go = it.status === '在读'
     ? ` <button type="button" class="bz-bs-d-go" data-bs-d-continue title="继续阅读">继续</button>`
@@ -164,6 +164,9 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
           <tr><td>状 态</td><td><span class="bz-bs-d-nowrap"><span class="bz-bs-d-stdot" style="background:${statusColor(it.status)}"></span>${esc(it.status)}${go}</span></td></tr>
           <tr><td>累计时长</td><td>${esc(hoursText)}</td></tr>
           <tr><td>起读 · 读完</td><td>${esc(it.readingDate || '—')} · ${esc(it.completionDate || '—')}</td></tr>
+          ${it.status === '弃读' ? `<tr><td>弃读日</td><td>${esc(it.abandonedDate || '—')}</td></tr>` : ''}
+          ${it.abandonedReason ? `<tr><td>弃读理由</td><td>${esc(it.abandonedReason)}</td></tr>` : ''}
+          ${it.favorite && it.favReason ? `<tr><td>珍藏理由</td><td>${esc(it.favReason)}</td></tr>` : ''}
           <tr><td>划线 / 想法</td><td>${it.highlights} 条 / ${it.thinks} 条</td></tr>
           ${it.pages ? `<tr><td>页 数</td><td>${it.pages} 页</td></tr>` : ''}
           ${it.wordCount ? `<tr><td>字 数</td><td>${it.wordCount.toLocaleString()} 字</td></tr>` : ''}
@@ -183,16 +186,23 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
 }
 export interface RenderHooks { mountIcons(root: HTMLElement): void }
 
-/** 书脊右键/长按菜单 HTML（ADR-0288；行为接线在 ui.ts openCtxMenu）。
- *  三项按条目状态裁剪：「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，
- *  手标越契约——ADR-0287 决策 5 同口径）；珍藏钮文案随当前终态；「打开原书」恒有。 */
+/** 书脊右键/长按菜单 HTML（ADR-0288/0289；行为接线在 ui.ts openCtxMenu）。
+ *  项按条目状态裁剪：「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，
+ *  手标越契约——ADR-0287 决策 5 同口径）；「中途弃读」给在读书（md/EPUB 都可——弃读是
+ *  bz 侧标记不越任何契约），弃读书变「改回在读」（撤销不弹理由）；珍藏钮文案随终态；
+ *  「打开原书」恒有。 */
 export function ctxMenuHtml(it: BookshelfItem): string {
   const done = !it.isEpub && it.file && it.status === '在读'
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="done">${iconSpan(ICON.done)}<span>标记读完</span></button>`
     : '';
+  const abandon = it.status === '在读'
+    ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="abandon">${iconSpan(ICON.abandon)}<span>中途弃读</span></button>`
+    : it.status === '弃读'
+      ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="unabandon">${iconSpan(ICON.unabandon)}<span>改回在读</span></button>`
+      : '';
   const fav = it.favorite
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
     : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
   const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>打开原书</span></button>`;
-  return `<div class="bz-bs-ctx-menu">${done}${fav}${open}</div>`;
+  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${open}</div>`;
 }

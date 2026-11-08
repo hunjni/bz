@@ -115,18 +115,20 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     expect(header.querySelector('#bz-bs-labels')).toBeTruthy();
     // 无筛选时无弱化（原型 .off 口径）
     expect(overlay.querySelectorAll('.bz-bs-taglabel.off').length).toBe(0);
-    // 标签行：全馆 3 / 已读 1 / 在读 1 / 未读 1 / 好书珍藏 0（ADR-0287 第 5 张）+ 分类（成长/科幻）
+    // 标签行：全馆 3 / 已读 1 / 在读 1 / 未读 1 / 弃读 0（ADR-0289 第 6 张）/ 好书珍藏 0 + 分类（成长/科幻）
     const labels = Array.from(overlay.querySelectorAll('.bz-bs-taglabel'));
     // 分类标签计数与筛选同口径（深审 func F6 翻转：旧板排除未读致「3 册」点开 5 本——
     // catFilter 过滤含未读，标签册数一并计入；科幻是未读书专属分类 → 出「1 册」标签）
-    expect(labels.length).toBe(8);
+    expect(labels.length).toBe(9);
     expect(labels[0].textContent).toContain('全馆藏书');
     expect(labels[0].textContent).toContain('3');
     expect(labels[1].textContent).toContain('已读 · 讫');
     expect(labels[2].textContent).toContain('在读 · 抽出');
     expect(labels[3].textContent).toContain('未读 · 倒叠');
-    expect(labels[4].textContent).toContain('好书 · 珍藏');
+    expect(labels[4].textContent).toContain('弃读 · 折角');
     expect(labels[4].textContent).toContain('0');
+    expect(labels[5].textContent).toContain('好书 · 珍藏');
+    expect(labels[5].textContent).toContain('0');
     expect(labels.some((l) => l.textContent?.includes('成长'))).toBe(true);
     expect(labels.some((l) => l.textContent?.includes('未分类'))).toBe(true);
     expect(labels.some((l) => l.textContent?.includes('科幻'))).toBe(true);
@@ -136,7 +138,7 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     const catsBox = header.querySelector('.bz-bs-cats');
     expect(catsBox?.querySelectorAll('[data-bs-cat]').length).toBe(3); // 成长/未分类/科幻（含未读口径）
     expect(catsBox?.querySelectorAll('[data-bs-side]').length).toBe(0);
-    expect(header.querySelectorAll('#bz-bs-labels > .bz-bs-taglabel[data-bs-side]').length).toBe(5); // 全馆/已读/在读/未读/好书珍藏（ADR-0287 第 5 张）
+    expect(header.querySelectorAll('#bz-bs-labels > .bz-bs-taglabel[data-bs-side]').length).toBe(6); // 全馆/已读/在读/未读/弃读/好书珍藏（ADR-0289 第 6 张）
     // 工具行：检索 + 四档排序 + 在墙计数
     expect(overlay.querySelector('#bz-bs-dsearch')).toBeTruthy();
     const segBtns = Array.from(overlay.querySelectorAll('#bz-bs-sortseg button')).map((b) => b.textContent);
@@ -291,11 +293,18 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     expect(favBtn).toBeTruthy();
     expect(favBtn.textContent).toContain('珍藏');
     expect(popup.querySelector('[data-bs-d-done]')).toBeTruthy();
-    // 珍藏：落盘 + 内存翻转 + 按钮原位换标签
+    // 珍藏：必填理由弹窗（ADR-0289）→ 落盘 + 内存翻转 + 按钮原位换标签
     favBtn.click();
+    const reasonDlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect(reasonDlg).toBeTruthy();
+    const rArea = reasonDlg.querySelector('textarea') as HTMLTextAreaElement;
+    rArea.value = '值得反复读';
+    rArea.dispatchEvent(new Event('input', { bubbles: true }));
+    (reasonDlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
     await waitFor(() => favBtn.classList.contains('on'));
     expect(favBtn.textContent).toContain('已珍藏');
     expect(M.items.find((i) => i.title === '认知觉醒')!.favorite).toBe(true);
+    expect(M.items.find((i) => i.title === '认知觉醒')!.favReason).toBe('值得反复读');
     // 墙静默重渲 → 书脊挂星标
     await waitFor(() => !!document.querySelector('.bz-panel-overlay .bz-bs-spine-fav'));
     // 收卡重开：星标书脊依旧在
@@ -315,7 +324,7 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
-  it('书脊右键菜单（ADR-0288）：三项按状态裁剪、动作走既有写链路；点外面即收', async () => {
+  it('书脊右键菜单（ADR-0288/0289）：项按状态裁剪、动作走既有写链路；点外面即收', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
     vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
@@ -329,35 +338,86 @@ describe('bookshelf 书脊墙（issue 218）', () => {
       const sp = spines(overlay).find((s) => s.title?.includes(title)) as HTMLElement;
       sp.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
     };
-    // 在读 md 书：三项齐
+    // 在读 md 书：标记读完 + 中途弃读 + 珍藏 + 打开原书
     openMenuAt('认知觉醒');
     let menu = ctx();
     expect(menu).toBeTruthy();
     expect(menu!.querySelector('[data-bs-ctx="done"]')).toBeTruthy();
+    expect(menu!.querySelector('[data-bs-ctx="abandon"]')).toBeTruthy();
     expect(menu!.querySelector('[data-bs-ctx="fav"]')?.textContent).toContain('珍藏');
     expect(menu!.querySelector('[data-bs-ctx="open"]')).toBeTruthy();
     // 点外面（document pointerdown 捕获，diary 同款）即收
     document.dispatchEvent(new Event('pointerdown'));
     expect(ctx()).toBeFalsy();
-    // EPUB（在读）：不给「标记读完」——读完由 Weave 报 completedTime
+    // EPUB（在读）：不给「标记读完」（读完由 Weave 报），给「中途弃读」（bz 侧标记不越契约）
     openMenuAt('百年孤独');
     menu = ctx();
     expect(menu).toBeTruthy();
     expect(menu!.querySelector('[data-bs-ctx="done"]')).toBeFalsy();
+    expect(menu!.querySelector('[data-bs-ctx="abandon"]')).toBeTruthy();
     document.dispatchEvent(new Event('pointerdown'));
     expect(ctx()).toBeFalsy();
-    // 「珍藏」→ 落盘 + 内存翻转（菜单先收、写链异步——等终态不是等菜单消失）；再开文案翻「取消珍藏」
+    // 「珍藏」→ 必填理由弹窗 → 落盘 + 内存翻转；再开菜单文案翻「取消珍藏」
     openMenuAt('认知觉醒');
     menu = ctx();
     (menu!.querySelector('[data-bs-ctx="fav"]') as HTMLElement).click();
+    const dlg1 = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect(dlg1).toBeTruthy();
+    const area1 = dlg1.querySelector('textarea') as HTMLTextAreaElement;
+    expect((dlg1.querySelector('.bz-bs-reason-btn.primary') as HTMLButtonElement).disabled).toBe(true); // 空值置灰
+    area1.value = '值得反复读';
+    area1.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlg1.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
     await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.favorite === true);
-    expect(ctx()).toBeFalsy();
+    expect(M.items.find((i) => i.title === '认知觉醒')!.favReason).toBe('值得反复读');
     openMenuAt('认知觉醒');
     menu = ctx();
     expect(menu!.querySelector('[data-bs-ctx="fav"]')?.textContent).toContain('取消珍藏');
-    (menu!.querySelector('[data-bs-ctx="fav"]') as HTMLElement).click();
-    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.favorite === false);
-    expect(ctx()).toBeFalsy();
+    document.dispatchEvent(new Event('pointerdown'));
+    closeOverlay();
+  });
+
+  it('中途弃读（ADR-0289）：菜单 → 必填理由弹窗 → 状态覆盖弃读 + 书脊盖「弃」印 + 借书卡台账显弃读行；「改回在读」直执行还原', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const ctx = () => overlay.querySelector('.bz-bs-ctx') as HTMLElement | null;
+    const spineOf = () => spines(overlay).find((s) => s.title?.includes('认知觉醒')) as HTMLElement;
+    // 弃读：菜单 → 弹窗空值置灰 → 填理由 → 落笔
+    spineOf().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    (ctx()!.querySelector('[data-bs-ctx="abandon"]') as HTMLElement).click();
+    const dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect(dlg.querySelector('.bz-dialog-title')?.textContent).toContain('弃读理由');
+    const area = dlg.querySelector('textarea') as HTMLTextAreaElement;
+    const okBtn = dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLButtonElement;
+    expect(okBtn.disabled).toBe(true);
+    area.value = '案例太水读不下去';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    okBtn.click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.status === '弃读');
+    // 墙重渲：书脊盖「弃」印
+    expect(overlay.querySelector('.bz-bs-spine.abandoned .stamp')?.textContent).toBe('弃');
+    // 落盘确认（bookshelf.json 对象形态）
+    const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw['书库/认知觉醒.md']).toMatchObject({ abandoned: true, abandonedReason: '案例太水读不下去' });
+    // 弃读书借书卡：印章「弃」+ 台账弃读行 + 理由行
+    spineOf().click();
+    const popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    expect(popup.querySelector('.bz-bs-d-seal')?.textContent).toBe('弃');
+    expect(popup.textContent).toContain('弃读日');
+    expect(popup.textContent).toContain('案例太水读不下去');
+    (popup.querySelector('[data-bs-d-close]') as HTMLElement).click();
+    // 菜单变「改回在读」：直执行（无弹窗）→ 状态还原在读 + 盘上整段撤掉
+    spineOf().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    const menu = ctx()!;
+    expect(menu.querySelector('[data-bs-ctx="unabandon"]')).toBeTruthy();
+    expect(menu.querySelector('[data-bs-ctx="abandon"]')).toBeFalsy();
+    (menu.querySelector('[data-bs-ctx="unabandon"]') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.status === '在读');
+    const raw2 = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw2['书库/认知觉醒.md']).toBeUndefined();
     closeOverlay();
   });
 

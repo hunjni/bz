@@ -21,11 +21,12 @@ import { allocZ } from '../core/z-order';
 import { isMobileEnv } from '../core/mobile';
 import { tryGetSettings, panelSizePersist } from '../core/settings-provider';
 import { isRemoteSkinReady } from '../core/skin-pack';
-import { uiModal, mountIcons, uiResizable } from '../core/ui';
+import { uiModal, mountIcons, uiResizable, bindFormSubmit } from '../core/ui';
 import { notice } from '../core/notice';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
-import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone } from './data';
+import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned } from './data';
+import { localDayKey } from '../core/utils';
 import {
   detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
   getDisplayItems as pipeDisplay,
@@ -283,19 +284,30 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
     close();
   });
   popup.querySelector('[data-bs-d-continue]')?.addEventListener('click', () => continueBook(app, it));
-  // 珍藏：落盘（bookshelf.json 串行队列）→ 内存条目翻转 → 按钮原位换标签 + 墙静默重挂星标
+  // 珍藏（ADR-0289）：设为珍藏先弹必填理由框（预填旧理由）；取消珍藏直执行不弹框。
+  // 落盘（bookshelf.json 串行队列）→ 内存翻转 → 按钮原位换标签 + 墙静默重挂星标
   const favBtn = popup.querySelector('[data-bs-d-fav]');
+  const favFlush = (next: { favorite: boolean; favReason: string | null }) => {
+    it.favorite = next.favorite;
+    it.favReason = next.favReason;
+    favBtn?.classList.toggle('on', next.favorite);
+    const label = favBtn?.querySelector('span');
+    if (label) label.textContent = next.favorite ? '已珍藏' : '珍藏';
+    favBtn?.setAttribute('title', next.favorite ? '取消珍藏' : '收藏为好书');
+    renderAll();
+  };
   favBtn?.addEventListener('click', () => {
-    void toggleBookFavorite(app, bookKey(it))
-      .then((next) => {
-        it.favorite = next;
-        favBtn.classList.toggle('on', next);
-        const label = favBtn.querySelector('span');
-        if (label) label.textContent = next ? '已珍藏' : '珍藏';
-        favBtn.setAttribute('title', next ? '取消珍藏' : '收藏为好书');
-        renderAll();
-      })
-      .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+    if (it.favorite) {
+      void toggleBookFavorite(app, bookKey(it))
+        .then(favFlush)
+        .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+      return;
+    }
+    openReasonDialog('珍藏理由', it.favReason || '', (reason) => {
+      void toggleBookFavorite(app, bookKey(it), reason)
+        .then(favFlush)
+        .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+    });
   });
   // 标记读完：写 frontmatter（completionDate + progress=100，内存先行同步改）→ 关卡 + 墙重排
   popup.querySelector('[data-bs-d-done]')?.addEventListener('click', () => {
@@ -364,18 +376,121 @@ function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
   });
   menu.querySelector('[data-bs-ctx="fav"]')?.addEventListener('click', () => {
     closeCtxMenu();
-    void toggleBookFavorite(app, bookKey(it))
-      .then((next) => {
-        it.favorite = next;
-        notice(next ? '已珍藏' : '已取消珍藏');
+    if (it.favorite) {
+      // 撤销动作不弹理由框（ADR-0289 口径对称：正面动作收理由、撤销直执行）
+      void toggleBookFavorite(app, bookKey(it))
+        .then((next) => {
+          it.favorite = next.favorite;
+          it.favReason = next.favReason;
+          notice('已取消珍藏');
+          renderAll();
+        })
+        .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+      return;
+    }
+    openReasonDialog('珍藏理由', it.favReason || '', (reason) => {
+      void toggleBookFavorite(app, bookKey(it), reason)
+        .then((next) => {
+          it.favorite = next.favorite;
+          it.favReason = next.favReason;
+          notice('已珍藏');
+          renderAll();
+        })
+        .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+    });
+  });
+  // 中途弃读（在读 → 弃读）：必填理由弹窗；弃读书菜单是「改回在读」撤销，不弹框
+  menu.querySelector('[data-bs-ctx="abandon"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    openReasonDialog('弃读理由', it.abandonedReason || '', (reason) => {
+      void setBookAbandoned(app, bookKey(it), true, reason)
+        .then(() => {
+          it.status = '弃读';
+          it.abandonedDate = localDayKey(Date.now());
+          it.abandonedReason = reason;
+          notice('已记中途弃读');
+          renderAll();
+        })
+        .catch(() => notice('弃读标记没写成，再点一次试试', 'warning'));
+    });
+  });
+  menu.querySelector('[data-bs-ctx="unabandon"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    void setBookAbandoned(app, bookKey(it), false)
+      .then(() => {
+        it.abandonedDate = null;
+        it.abandonedReason = null;
+        it.status = rederiveStatus(it);
+        notice('已改回在读');
         renderAll();
       })
-      .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
+      .catch(() => notice('改回在读没写成，再点一次试试', 'warning'));
   });
   menu.querySelector('[data-bs-ctx="open"]')?.addEventListener('click', () => {
     closeCtxMenu();
     continueBook(app, it);
   });
+}
+
+/** 弃读撤销后的状态重derive（标记只在内存里动过，盘上派生基据未变——按原口径还原） */
+function rederiveStatus(it: BookshelfItem): string {
+  if (it.completionDate) return '已读';
+  if (it.isEpub) return it.progress > 0 ? '在读' : '未读';
+  return it.readingDate ? '在读' : '未读';
+}
+
+// ---------- 理由弹窗（ADR-0289：珍藏/弃读的必填理由收口；collect 域 textarea 弹窗同款范式） ----------
+
+/** 必填理由输入框：穿本域皮（bz-bs-reason-popup + 书架墙肤类），空值确认钮置灰；
+ *  预填旧理由便于修改；Ctrl/⌘+Enter 提交（textarea 单行回车换行不拦，core bindFormSubmit）。
+ *  「取消珍藏」「改回在读」这类撤销动作不走本框——正面动作收理由、撤销直执行。 */
+function openReasonDialog(title: string, initial: string, onConfirm: (reason: string) => void): void {
+  const body = document.createElement('div');
+  body.className = 'bz-bs-reason';
+  const label = document.createElement('div');
+  label.className = 'bz-bs-reason-label';
+  label.textContent = title;
+  const area = document.createElement('textarea');
+  area.className = 'bz-bs-reason-area';
+  area.rows = 4;
+  area.placeholder = '写一句理由（必填）——为什么珍藏 / 为什么读不下去';
+  area.value = initial;
+  body.appendChild(label);
+  body.appendChild(area);
+  const foot = document.createElement('div');
+  foot.className = 'bz-bs-reason-foot';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'bz-bs-reason-btn';
+  cancel.textContent = '取消';
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'bz-bs-reason-btn primary';
+  ok.textContent = '落笔';
+  foot.appendChild(cancel);
+  foot.appendChild(ok);
+  body.appendChild(foot);
+
+  const { popup, close } = uiModal({
+    content: body,
+    maxWidth: 480,
+    head: true,
+    title,
+    className: `bz-bs-reason-popup ${bsSkinClass()}`,
+  });
+  const sync = () => { ok.disabled = !area.value.trim(); };
+  area.addEventListener('input', sync);
+  sync();
+  const submit = () => {
+    const reason = area.value.trim();
+    if (!reason) return;
+    close();
+    onConfirm(reason);
+  };
+  ok.addEventListener('click', submit);
+  cancel.addEventListener('click', () => close());
+  bindFormSubmit(popup, submit);
+  area.focus();
 }
 
 /** 面板内书脊菜单事件（contextmenu + 长按计时），随 createOverlay 挂、closeOverlay 摘 */

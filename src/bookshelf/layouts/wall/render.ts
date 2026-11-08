@@ -94,10 +94,11 @@ export function fitTitle(spine: HTMLElement, it: BookshelfItem): void {
  *  主点击目标，触屏（pointer:coarse）经 core 热区类外扩命中面 ≥40px，视觉 1:1 不变；
  *  桌面该类不生成伪元素，覆盖层本身与书脊同面，行为无差 */
 export function spineHTML(it: BookshelfItem, scale: BsWallScale): string {
-  const cls = it.status === '已读' ? 'read' : it.status === '在读' ? 'reading' : 'unread';
+  const cls = it.status === '已读' ? 'read' : it.status === '弃读' ? 'abandoned' : it.status === '在读' ? 'reading' : 'unread';
   return `<div class="bz-bs-spine ${cls}" style="${spineVars(it, scale)}" data-bs-id="${esc(itemId(it))}" data-bs-epub="${it.isEpub ? '1' : ''}" title="${esc(it.title)} · ${esc(it.status)}${it.progress > 0 ? ' ' + it.progress + '%' : ''}">
     <span class="bz-bs-spine-title"></span>
     ${it.status === '已读' ? '<span class="stamp">讫</span>' : ''}
+    ${it.status === '弃读' ? '<span class="stamp">弃</span>' : ''}
     ${it.status === '在读' ? '<span class="ribbon"></span>' : ''}
     ${it.favorite ? `<span class="bz-bs-spine-fav" aria-hidden="true">${iconSpan('star')}</span>` : ''}
     <span class="bz-bs-touch bz-touch-target--xl" aria-hidden="true"></span>
@@ -172,6 +173,7 @@ export function labelsHtml(items: BookshelfItem[], side: SideId, catFilter: stri
     { f: 'done', n: items.filter((x) => x.status === '已读').length, t: '已读 · 讫' },
     { f: 'reading', n: items.filter((x) => x.status === '在读').length, t: '在读 · 抽出' },
     { f: 'unread', n: items.filter((x) => x.status === '未读').length, t: '未读 · 倒叠' },
+    { f: 'abandoned', n: items.filter((x) => x.status === '弃读').length, t: '弃读 · 折角' },
     { f: 'fav', n: items.filter((x) => x.favorite).length, t: '好书 · 珍藏' },
   ];
   // 分类标签计数与筛选同口径（深审 func F6：旧板排除未读致「3 册」点开 5 本——

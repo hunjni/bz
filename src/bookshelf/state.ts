@@ -35,10 +35,17 @@ export interface BookshelfItem {
   wordCount: number;
   /** 页数（md 书 frontmatter pages；EPUB 无则 0）——详情台账展示 */
   pages: number;
-  /** 好书珍藏标记（ADR-0287；与阅读状态正交——在读/已读/未读都可珍藏。
+  /** 好书珍藏标记（ADR-0287；与阅读状态正交——任何状态都可珍藏。
    *  落盘 = 数据目录 bookshelf.json，键口径见 data.ts bookKey；rebuildItems 统一并入） */
   favorite: boolean;
-  /** 派生展示态：未读 / 在读 / 已读 */
+  /** 珍藏理由（ADR-0289；珍藏动作弹窗必填收口，取消珍藏即清；无理由的存量珍藏为 null） */
+  favReason: string | null;
+  /** 中途弃读日（ADR-0289；bookshelf.json 标记，rebuildItems 并入；非弃读为 null。
+   *  弃读标记**优先于**三态派生——status 由 rebuildItems 改写为「弃读」） */
+  abandonedDate: string | null;
+  /** 弃读理由（ADR-0289 弹窗必填；改回在读即整段撤掉，再弃读重新收） */
+  abandonedReason: string | null;
+  /** 派生展示态：未读 / 在读 / 已读 / 弃读（弃读为 bookshelf.json 标记覆盖态，ADR-0289） */
   status: string;
   /** true = Weave 数据驱动的 EPUB 条目（ADR-0013 口径） */
   isEpub: boolean;
@@ -46,8 +53,9 @@ export interface BookshelfItem {
   epubVaultPath: string | null;
 }
 
-/** 侧栏/抽屉筛选视图（'fav' = 好书珍藏，与四个状态值并列单选——ADR-0287 拍板珍藏不是第 4 状态） */
-export type SideId = 'all' | 'reading' | 'unread' | 'done' | 'fav';
+/** 侧栏/抽屉筛选视图（'fav' = 好书珍藏、'abandoned' = 弃读——状态值并列单选；
+ *  珍藏仍是标记不是状态，弃读是第 4 个阅读状态（ADR-0289）） */
+export type SideId = 'all' | 'reading' | 'unread' | 'done' | 'abandoned' | 'fav';
 
 /** 排序键（对应 SORT_LABEL；issue 218 书脊墙三档 + ADR-0287「在读优先」缺省档 + ADR-0288「进度优先」档。
  *  注意 'progress' 是已退役的存量设置值（旧选项名，applyDefaultView 映射到 time），
@@ -96,7 +104,7 @@ export const M: BookshelfState = {
 export function applyDefaultView(): void {
   const s = tryGetSettings() as Record<string, unknown>;
   const side = s.bookshelfDefaultSide;
-  M.side = side === 'reading' || side === 'unread' || side === 'done' ? side : 'all';
+  M.side = side === 'reading' || side === 'unread' || side === 'done' || side === 'abandoned' ? side : 'all';
   M.catFilter = 'all';
   const sort = s.bookshelfSortMode;
   if (sort === 'reading-first') M.sortMode = 'reading-first';

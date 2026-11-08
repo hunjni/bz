@@ -10,7 +10,7 @@ import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
@@ -334,7 +334,7 @@ describe('bookshelf 数据层', () => {
     for (const it of items) expect(bookKey(it)).toBe(itemId(it));
   });
 
-  it('好书珍藏（ADR-0287）：toggleBookFavorite 翻转落盘 + rebuildItems 并入 favorite 字段（md/EPUB 同一机制、bookshelf.json 键值对）', async () => {
+  it('好书珍藏（ADR-0287）：toggleBookFavorite 翻转落盘（带理由）+ rebuildItems 并入 favorite 字段（md/EPUB 同一机制）', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\n---');
     vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
@@ -343,24 +343,72 @@ describe('bookshelf 数据层', () => {
     const app = makeApp(vault);
     let items = await rebuildItems(app);
     expect(items.every((i) => !i.favorite)).toBe(true);
-    // 翻转两本（md 键 = 文件路径；EPUB 键 = epubVaultPath）
-    expect(await toggleBookFavorite(app, '书库/认知觉醒.md')).toBe(true);
-    expect(await toggleBookFavorite(app, 'books/x.epub')).toBe(true);
+    // 翻转两本（md 键 = 文件路径；EPUB 键 = epubVaultPath），珍藏理由随正面动作落盘
+    expect((await toggleBookFavorite(app, '书库/认知觉醒.md', '值得反复读')).favorite).toBe(true);
+    expect((await toggleBookFavorite(app, 'books/x.epub', '提高认知')).favorite).toBe(true);
     items = await rebuildItems(app);
     const byTitle = Object.fromEntries(items.map((i) => [i.title, i]));
     expect(byTitle['认知觉醒'].favorite).toBe(true);
+    expect(byTitle['认知觉醒'].favReason).toBe('值得反复读');
     expect(byTitle['百年孤独'].favorite).toBe(true);
     // 珍藏筛收两本（状态各异同一只筛）
     expect(currentSideItems(items, 'fav').length).toBe(2);
-    // 再翻一次 = 取消珍藏
-    expect(await toggleBookFavorite(app, '书库/认知觉醒.md')).toBe(false);
+    // 再翻一次 = 取消珍藏（理由一并清）
+    const off = await toggleBookFavorite(app, '书库/认知觉醒.md');
+    expect(off.favorite).toBe(false);
     items = await rebuildItems(app);
-    expect(items.find((i) => i.title === '认知觉醒')!.favorite).toBe(false);
+    const gone = items.find((i) => i.title === '认知觉醒')!;
+    expect(gone.favorite).toBe(false);
+    expect(gone.favReason).toBeNull();
     expect(currentSideItems(items, 'fav').map((i) => i.title)).toEqual(['百年孤独']);
-    // 落盘文件确有记录（数据目录 bookshelf.json；未配 storagePath 时落缺省数据根）
+    // 落盘文件确有记录（数据目录 bookshelf.json；未配 storagePath 时落缺省数据根；对象形态）
     const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
-    expect(raw['books/x.epub']).toBe(true);
+    expect(raw['books/x.epub']).toEqual({ fav: true, favReason: '提高认知' });
     expect(raw['书库/认知觉醒.md']).toBeUndefined();
+  });
+
+  it('中途弃读（ADR-0289）：setBookAbandoned 落盘 + rebuildItems 状态覆盖为弃读（md/EPUB 同一机制）；弃读+珍藏可并存', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: '百年孤独' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    // md 在读 → 弃读（带理由）
+    await setBookAbandoned(app, '书库/认知觉醒.md', true, '案例太水读不下去');
+    // EPUB 在读 → 弃读 + 珍藏并存（正交标记，各自理由）
+    await setBookAbandoned(app, 'books/x.epub', true, '翻译太差');
+    await toggleBookFavorite(app, 'books/x.epub', '前两章有价值');
+    const items = await rebuildItems(app);
+    const byTitle = Object.fromEntries(items.map((i) => [i.title, i]));
+    expect(byTitle['认知觉醒'].status).toBe('弃读');
+    expect(byTitle['认知觉醒'].abandonedReason).toBe('案例太水读不下去');
+    expect(byTitle['认知觉醒'].abandonedDate).toBeTruthy();
+    expect(byTitle['百年孤独'].status).toBe('弃读');
+    expect(byTitle['百年孤独'].favorite).toBe(true);
+    expect(byTitle['百年孤独'].favReason).toBe('前两章有价值');
+    // 弃读筛
+    expect(currentSideItems(items, 'abandoned').length).toBe(2);
+    // 改回在读 = 弃读整段撤掉（理由不留档），状态按原口径还原
+    await setBookAbandoned(app, '书库/认知觉醒.md', false);
+    const items2 = await rebuildItems(app);
+    const back = items2.find((i) => i.title === '认知觉醒')!;
+    expect(back.status).toBe('在读');
+    expect(back.abandonedDate).toBeNull();
+    expect(back.abandonedReason).toBeNull();
+    // 落盘形态：弃读+珍藏同条目共存于一个 BsMark 对象
+    const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw['books/x.epub']).toMatchObject({ abandoned: true, fav: true, favReason: '前两章有价值' });
+    expect(raw['书库/认知觉醒.md']).toBeUndefined();
+  });
+
+  it('bookshelf.json 旧布尔格式读侧兼容（ADR-0289 条目升级零迁移）：true 归一为 {fav:true}', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\nreadingDate: 2026-08-01\n---');
+    vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({ '书库/A.md': true }));
+    const items = await rebuildItems(makeApp(vault));
+    expect(items[0].favorite).toBe(true);
+    expect(items[0].favReason).toBeNull();
   });
 
   it('markBookDone（ADR-0287）：md 在读书写 completionDate + progress=100 进 frontmatter，内存同步翻已读；EPUB 不受理', async () => {
@@ -398,7 +446,7 @@ describe('bookshelf 数据层', () => {
     expect(spineHTML(mkItem() as any, scale)).not.toContain('bz-bs-spine-fav');
   });
 
-  it('进度优先排序（ADR-0288）：已读永远垫底，其余进度从大到小——快看完的书浮前、未读自然沉底', () => {
+  it('进度优先排序（ADR-0288/0289）：已读/弃读永远垫底，其余进度从大到小——快看完的书浮前、未读自然沉底', () => {
     const { app } = seedVault(); // 认知觉醒 在读 60%、围城 已读 100%、算法导论 未读 0%
     const items = scanMarkdownBooks(app);
     expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['认知觉醒', '算法导论', '围城']);
@@ -407,27 +455,41 @@ describe('bookshelf 数据层', () => {
     ren.status = '已读';
     ren.progress = 100;
     expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['算法导论', '围城', '认知觉醒']);
+    // 弃读的书（九成进度也不回队列）→ 同样垫底
+    ren.status = '弃读';
+    expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['算法导论', '围城', '认知觉醒']);
   });
 
-  it('书脊菜单 markup（ADR-0288）：在读 md 三项齐；EPUB 与已读不给「标记读完」；珍藏文案随终态', () => {
+  it('书脊菜单 markup（ADR-0288/0289）：在读 md 四项齐（含中途弃读）；EPUB 在读可弃读不可标读完；弃读书变「改回在读」；珍藏文案随终态', () => {
     const mkItem = (over: Record<string, unknown> = {}) => ({
       file: { path: '书库/x.md' }, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
       readingDate: null, completionDate: null, progress: 0, readingTimeFormat: null, readingTimeMs: 0,
-      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite: false, status: '未读', isEpub: false, epubVaultPath: null,
+      highlights: 0, thinks: 0, wordCount: 0, pages: 0, favorite: false, status: '未读',
+      favReason: null, abandonedDate: null, abandonedReason: null, isEpub: false, epubVaultPath: null,
       ...over,
     });
-    // 在读 md 书：标记读完 + 珍藏 + 打开原书
+    // 在读 md 书：标记读完 + 中途弃读 + 珍藏 + 打开原书
     const reading = ctxMenuHtml(mkItem({ status: '在读' }) as any);
     expect(reading).toContain('data-bs-ctx="done"');
+    expect(reading).toContain('data-bs-ctx="abandon"');
+    expect(reading).toContain('中途弃读');
     expect(reading).toContain('data-bs-ctx="fav"');
     expect(reading).toContain('data-bs-ctx="open"');
     expect(reading).toContain('>珍藏<');
-    // EPUB（哪怕在读）：不给手标——读完由 Weave 报 completedTime
+    // EPUB 在读：不给「标记读完」（读完由 Weave 报 completedTime）但**给中途弃读**（bz 侧标记不越契约）
     const epub = ctxMenuHtml(mkItem({ status: '在读', isEpub: true, epubVaultPath: 'books/x.epub', file: null }) as any);
     expect(epub).not.toContain('data-bs-ctx="done"');
+    expect(epub).toContain('data-bs-ctx="abandon"');
     expect(epub).toContain('data-bs-ctx="open"');
-    // 已读：同样不给「标记读完」
-    expect(ctxMenuHtml(mkItem({ status: '已读' }) as any)).not.toContain('data-bs-ctx="done"');
+    // 已读/未读：不给「标记读完」也不给弃读（没读谈不上中途弃）
+    const doneMenu = ctxMenuHtml(mkItem({ status: '已读' }) as any);
+    expect(doneMenu).not.toContain('data-bs-ctx="done"');
+    expect(doneMenu).not.toContain('data-bs-ctx="abandon"');
+    // 弃读书：菜单变「改回在读」撤销，不再出弃读项
+    const abandonedMenu = ctxMenuHtml(mkItem({ status: '弃读', abandonedDate: '2026-11-08' }) as any);
+    expect(abandonedMenu).not.toContain('data-bs-ctx="abandon"');
+    expect(abandonedMenu).toContain('data-bs-ctx="unabandon"');
+    expect(abandonedMenu).toContain('改回在读');
     // 珍藏态：文案翻「取消珍藏」
     expect(ctxMenuHtml(mkItem({ favorite: true }) as any)).toContain('>取消珍藏<');
   });

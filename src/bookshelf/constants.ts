@@ -9,12 +9,14 @@ import type { SortKey } from './state';
 const STATUS_UNREAD = '未读';
 const STATUS_READING = '在读';
 const STATUS_DONE = '已读';
+const STATUS_ABANDONED = '弃读';
 
 /** 状态 → 展示色 token 映射（徽章/色点/统计条用；css 变量名不带 var() 包裹，由调用处内联） */
 export const STATUS_COLORS: Record<string, string> = {
   [STATUS_UNREAD]: 'var(--bz-text-3)',
   [STATUS_READING]: 'var(--bz-brand)',
   [STATUS_DONE]: 'var(--bz-success)',
+  [STATUS_ABANDONED]: 'var(--bz-warning)',
 };
 
 /** 排序键 → 展示文案（书脊墙工具行；issue 218 三档 + ADR-0287「在读优先」缺省 + ADR-0288「进度优先」）。
@@ -34,6 +36,8 @@ export const ICON = {
   fav: 'star',
   done: 'check',
   open: 'book-open',
+  abandon: 'book-x',
+  unabandon: 'undo-2',
 } as const;
 
 /** 空态/搜索空态图标（lucide） */

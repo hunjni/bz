@@ -183,11 +183,16 @@
   box-shadow: inset -3px 0 6px rgba(0, 0, 0, 0.35), 0 14px 22px rgba(0, 0, 0, 0.6);
 }
 }
-.bz-bs-spine.read .stamp {
+/* 印章（ADR-0287/0289）：已读盖「讫」、弃读盖「弃」——同款样式不同字 */
+.bz-bs-spine.read .stamp,
+.bz-bs-spine.abandoned .stamp {
   position: absolute; top: 10px; right: 4px; writing-mode: horizontal-tb;
   font-size: 10px; color: var(--bsw-accent); border: 1px solid var(--bsw-accent);
   border-radius: 2px; padding: 1px 3px; opacity: 0.85; transform: rotate(-8deg);
 }
+/* 弃读书脊：整条压暗 + 微斜（书架上半途撤下的书），与未读倒扣灰区分靠「弃」印 */
+.bz-bs-spine.abandoned { filter: grayscale(0.65) brightness(0.7); }
+.bz-bs-spine.abandoned .bz-bs-spine-title { opacity: 0.7; }
 .bz-bs-spine.reading { transform: translateY(-22px); }@media (hover: hover) {
 
 .bz-bs-spine.reading:hover { transform: translateY(-34px); }
@@ -231,6 +236,30 @@
 @media (hover: hover) {
 .bz-bs-ctx-item:hover { background: color-mix(in srgb, var(--bsw-paper) 72%, var(--bsw-muted)); }
 .bz-bs-ctx-item:hover .bz-ic { color: var(--bsw-accent); }
+}
+
+/* ==================== 理由弹窗（ADR-0289：珍藏/弃读必填理由；书架墙纸面 token 随肤） ==================== */
+.bz-bs-reason { display: flex; flex-direction: column; gap: var(--bz-space-sm); }
+.bz-bs-reason-label { font-size: var(--bz-font-label); color: var(--bsw-muted); letter-spacing: 1px; }
+.bz-bs-reason-area {
+  width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box;
+  background: color-mix(in srgb, var(--bsw-paper) 85%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 4px;
+  color: var(--bsw-ink); font: inherit; padding: 8px 10px;
+}
+.bz-bs-reason-area:focus { outline: none; border-color: var(--bsw-accent); }
+.bz-bs-reason-foot { display: flex; justify-content: flex-end; gap: var(--bz-space-sm); }
+.bz-bs-reason-btn {
+  display: inline-flex; align-items: center;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 5px 14px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+}
+.bz-bs-reason-btn.primary { color: var(--bsw-accent); border-color: color-mix(in srgb, var(--bsw-accent) 60%, transparent); font-weight: 600; }
+.bz-bs-reason-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (hover: hover) {
+.bz-bs-reason-btn:hover { filter: brightness(1.06); }
 }
 
 .bz-bs-wallnote {

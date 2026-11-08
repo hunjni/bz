@@ -46,7 +46,7 @@ export type { BzHelpTipOpts } from './help-tip';
 export { uiSuggest } from './suggest';
 export { openLightbox, closeLightbox } from './lightbox';
 export type { BzLightboxOpts } from './lightbox';
-export { uiModal } from './modal';
+export { uiModal, bindFormSubmit } from './modal';
 export type { BzModalOpts } from './modal';
 export { uiResizable } from './resize';
 export type { BzResizableOpts, BzResizablePersist } from './resize';

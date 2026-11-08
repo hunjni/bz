@@ -124,7 +124,10 @@ export function parseBookFile(file: TFile, app: App, folderPath: string, bookTag
     // 书脊厚度量（issue 218）：字数（缺省 0，UI 层回退批注密度）
     wordCount: Number(fm.wordCount) || 0,
     pages: Number(fm.pages) || 0,
-    favorite: false, // rebuildItems 统一并入 bookshelf.json 珍藏集
+    favorite: false, // rebuildItems 统一并入 bookshelf.json 标记（珍藏/弃读）
+    favReason: null,
+    abandonedDate: null,
+    abandonedReason: null,
     status: parseStatus(readingDate, completionDate),
     isEpub: false,
     epubVaultPath: null,
@@ -283,7 +286,10 @@ function buildEpubItem(app: App, aggregate: any): BookshelfItem | null {
     thinks: Array.isArray(notes?.excerpts) ? notes.excerpts.length : 0,
     wordCount: 0,
     pages: 0,
-    favorite: false, // rebuildItems 统一并入 bookshelf.json 珍藏集
+    favorite: false, // rebuildItems 统一并入 bookshelf.json 标记（珍藏/弃读）
+    favReason: null,
+    abandonedDate: null,
+    abandonedReason: null,
     status: completionDate ? '已读' : progress > 0 ? '在读' : '未读',
     isEpub: true,
     epubVaultPath: vaultPath,
@@ -334,14 +340,32 @@ export async function loadEpubItems(app: App): Promise<BookshelfItem[]> {
  *  不得回写覆盖新数据；参照 library ui 的 bookNotesLoadSeq 先例 */
 let rebuildSeq = 0;
 
-// ---------- 好书珍藏（ADR-0287；与 favorites 域「收藏本」无关，域内自有标记） ----------
-// 落盘 = 数据目录 bookshelf.json（Record<键, true>）：md 书键 = 文件路径、EPUB 键 =
+// ---------- 好书珍藏 / 中途弃读（ADR-0287/0289；与 favorites 域「收藏本」无关，域内自有标记） ----------
+// 落盘 = 数据目录 bookshelf.json（Record<键, BsMark>）：md 书键 = 文件路径、EPUB 键 =
 // epubVaultPath（与 shared.ts itemId 同口径，契约对照测试锁死）。不写 frontmatter——
 // EPUB 不是 md 没处写；也不写 weave-data.json——那是 Weave 的数据契约（fork-weave-src 043），
 // 越界写会被 Weave 侧升级踩掉。书删除/改名后键悬挂：读侧容忍（墙上看不见即可，盘上不清理，
 // 书回来还能用）。
+// ADR-0289 条目升级：true → BsMark 对象（fav/favReason/abandoned/abandonedDate/abandonedReason）。
+// 读侧兼容旧布尔（true 归一为 {fav:true}），写侧恒写对象形态；两形态并存由归一吸收，无需迁移。
 
-/** 条目收藏键（bookshelf.json 键口径；md=文件路径、EPUB=epubVaultPath。
+/** 条目标记（bookshelf.json 值形态）：珍藏与弃读互不排斥（正交标记），各有独立理由 */
+export interface BsMark {
+  fav?: boolean;
+  favReason?: string;
+  abandoned?: boolean;
+  /** 弃读日（localDayKey，动作当天；不改 frontmatter 的 readingDate——起读史料不动） */
+  abandonedDate?: string;
+  abandonedReason?: string;
+}
+
+/** 盘值归一：旧布尔 true → {fav:true}；对象原样（未知键透传，写时自愈收口） */
+function normalizeMark(raw: unknown): BsMark {
+  if (raw === true) return { fav: true };
+  return raw && typeof raw === 'object' ? { ...(raw as BsMark) } : {};
+}
+
+/** 条目标记键（bookshelf.json 键口径；md=文件路径、EPUB=epubVaultPath。
  *  与渲染纯层 shared.ts 的 itemId 同源同语义——data.ts 不依赖渲染层（深审 arch A1），
  *  故此处独立实现，两侧恒等由 tests/bookshelf/data.test.ts 契约对照锁死 */
 export function bookKey(it: Pick<BookshelfItem, 'file' | 'epubVaultPath'>): string {
@@ -349,32 +373,70 @@ export function bookKey(it: Pick<BookshelfItem, 'file' | 'epubVaultPath'>): stri
 }
 
 function favStore(app: any) {
-  return jsonFileStore<Record<string, boolean>>(storageFile('bookshelf.json'), { defaultValue: {}, app });
+  return jsonFileStore<Record<string, unknown>>(storageFile('bookshelf.json'), { defaultValue: {}, app });
 }
 
-/** 珍藏键集合（缺失/损坏降级空集；损坏留档重建走 jsonFileStore 缺省语义，人话通知由 core 发）。
- *  读侧**不建文件**（news.json「文件缺失不建」同口径）——空库/从未珍藏过的库不落盘：
+/** 标记表（键 → 归一 BsMark；缺失/损坏降级空表，损坏留档重建走 jsonFileStore 缺省语义）。
+ *  读侧**不建文件**（news.json「文件缺失不建」同口径）——空库/从未标记过的库不落盘：
  *  home 时间线只读采集断言「不创建任何文件」（tests/home/river.test.ts），rebuildItems
  *  又被 timeline-collect 复用，读时建文件会破那条契约。索引与盘上两查（启动扫描窗口内索引滞后）。 */
-export async function readFavoriteKeys(app?: any): Promise<Set<string>> {
+export async function readBookMarks(app?: any): Promise<Map<string, BsMark>> {
   const filePath = storageFile('bookshelf.json');
   if (app?.vault) {
-    if (!app.vault.getAbstractFileByPath(filePath) && !(await diskPathExists(app, filePath))) return new Set();
+    if (!app.vault.getAbstractFileByPath(filePath) && !(await diskPathExists(app, filePath))) return new Map();
   }
   const data = await favStore(app).read();
-  return new Set(Object.keys(data).filter((k) => data[k] === true));
+  const out = new Map<string, BsMark>();
+  for (const [k, raw] of Object.entries(data)) {
+    const mark = normalizeMark(raw);
+    if (mark.fav || mark.abandoned) out.set(k, mark);
+  }
+  return out;
 }
 
-/** 翻转珍藏标记（读改写整体入 per-path 串行队列，自写并发不互踩）。返回翻转后的终态。 */
-export async function toggleBookFavorite(app: any, key: string): Promise<boolean> {
-  if (!key) return false;
+/** 翻转珍藏标记（读改写整体入 per-path 串行队列，自写并发不互踩）。
+ *  设为珍藏时带理由（必填，ADR-0289 弹窗收口）；取消珍藏清 fav/favReason，abandoned 侧不动。
+ *  返回翻转后的终态。 */
+export async function toggleBookFavorite(app: any, key: string, reason?: string): Promise<{ favorite: boolean; favReason: string | null }> {
+  if (!key) return { favorite: false, favReason: null };
   const filePath = storageFile('bookshelf.json');
   return enqueueFileTask(filePath, async () => {
     const data = await favStore(app).read();
-    if (data[key]) delete data[key];
-    else data[key] = true;
+    const mark = normalizeMark(data[key]);
+    if (mark.fav) {
+      delete mark.fav;
+      delete mark.favReason;
+    } else {
+      mark.fav = true;
+      mark.favReason = String(reason ?? '').trim();
+    }
+    if (mark.fav || mark.abandoned) data[key] = mark;
+    else delete data[key];
     await favStore(app).write(data);
-    return data[key] === true;
+    return { favorite: mark.fav === true, favReason: mark.fav ? mark.favReason || null : null };
+  });
+}
+
+/** 设置/清除中途弃读（ADR-0289）：设置 = 记当天日期 + 必填理由；清除 = 整段撤掉（理由不留档，
+ *  再弃读时弹窗重新收）——正面动作有理由、撤销动作无弹窗，两侧口径对称。 */
+export async function setBookAbandoned(app: any, key: string, abandoned: boolean, reason?: string): Promise<void> {
+  if (!key) return;
+  const filePath = storageFile('bookshelf.json');
+  await enqueueFileTask(filePath, async () => {
+    const data = await favStore(app).read();
+    const mark = normalizeMark(data[key]);
+    if (abandoned) {
+      mark.abandoned = true;
+      mark.abandonedDate = localDayKey(Date.now());
+      mark.abandonedReason = String(reason ?? '').trim();
+    } else {
+      delete mark.abandoned;
+      delete mark.abandonedDate;
+      delete mark.abandonedReason;
+    }
+    if (mark.fav || mark.abandoned) data[key] = mark;
+    else delete data[key];
+    await favStore(app).write(data);
   });
 }
 
@@ -394,14 +456,28 @@ export async function markBookDone(app: App, it: BookshelfItem): Promise<boolean
   return true;
 }
 
-/** 重建条目列表（md 同步 + EPUB/珍藏集异步并入；返回 promise 供 UI 层完成后统一渲染） */
+/** 重建条目列表（md 同步 + EPUB/标记表异步并入；返回 promise 供 UI 层完成后统一渲染） */
 export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
   const seq = ++rebuildSeq;
   const mdItems = scanMarkdownBooks(app);
-  const [epubItems, favKeys] = await Promise.all([loadEpubItems(app), readFavoriteKeys(app)]);
+  const [epubItems, marks] = await Promise.all([loadEpubItems(app), readBookMarks(app)]);
   if (seq !== rebuildSeq) return M.items; // 过期在途重建：已被更新一次的重建取代
   const merged = [...mdItems, ...epubItems];
-  for (const it of merged) it.favorite = favKeys.has(bookKey(it));
+  // 标记覆盖（ADR-0287/0289）：珍藏/理由并字段；弃读标记**优先于**三态派生——以用户
+  // 最后一次显式动作为准（frontmatter 又有完成日期也照弃读显示）
+  for (const it of merged) {
+    const mark = marks.get(bookKey(it));
+    it.favorite = mark?.fav === true;
+    it.favReason = mark?.fav ? mark.favReason || null : null;
+    if (mark?.abandoned) {
+      it.abandonedDate = mark.abandonedDate || null;
+      it.abandonedReason = mark.abandonedReason || null;
+      it.status = '弃读';
+    } else {
+      it.abandonedDate = null;
+      it.abandonedReason = null;
+    }
+  }
   M.items.length = 0;
   M.items.push(...merged);
   return merged;
