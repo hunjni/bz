@@ -5,8 +5,7 @@
  *    按动作日聚合（时间线一天一条）、金额打码；
  *  - collectRiver 集成（MockVault）：磁贴计数与快照卡数据、缺失/坏数据容错、只读不建文件；
  *  - collectTimelineEvents 集成：一天一条聚合、窗口过滤（补记的历史消费不进时间线）；
- *  - 快照卡渲染：打码/揭示两态、总账没接过整卡不出、预告栏拼位；
- *  - 时间线渲染打码：FlowOpts.maskAccounting 只改 accounting 域文案；
+ *  - 快照卡渲染：金额明文（补记二打码撤销）、点卡拉程序、总账没接过整卡不出、预告栏拼位；
  *  - 命令转发解析：quickadd:choice:* 按名认领（uuid 机器本地，不能写死）。
  * （自动打卡的写入语义在 tests/diary/daily-auto-check.test.ts。）
  */
@@ -26,7 +25,7 @@ import {
   LEDGER_PATH,
 } from '../../src/home/accounting';
 import {
-  accountingHtml, nextHtml, flowHtml, maskAmounts,
+  accountingHtml, nextHtml,
   EMPTY_COUNTS as SHARED_EMPTY_COUNTS,
 } from '../../src/home/render';
 import type { RiverData } from '../../src/home/render';
@@ -86,10 +85,9 @@ describe('记账纯函数（ADR-0292 口径分家）', () => {
     expect(recordAmount({ amount: 'x' })).toBe(0);
   });
 
-  it('maskAmounts：¥ 金额一律换 ¥**（整数/小数都吃，笔数数字不动）', () => {
-    expect(maskAmounts('记了 3 笔账，支出 ¥42.50，收入 ¥100')).toBe('记了 3 笔账，支出 ¥**，收入 ¥**');
-    expect(maskAmounts('黄油 ¥25.81')).toBe('黄油 ¥**');
-    expect(maskAmounts('记了 12 笔账')).toBe('记了 12 笔账'); // 不带 ¥ 的数字不碰
+  it('金额不做正则改写（补记二）：记账文案原样带真金额', () => {
+    // 打码已撤销（maskAmounts 退役）——这里锁「聚合文案原样进时间线」的口径
+    expect(aggregateByActionDay(RECORDS).get(TODAY)).toMatchObject({ spend: 42.5, income: 100 });
   });
 });
 
@@ -168,42 +166,23 @@ function riverData(overrides?: { accountingSeen?: boolean; accounting?: RiverDat
 describe('记账快照卡渲染（ADR-0292）', () => {
   const acc = { todaySpend: 12.5, monthSpend: 42.5, recent: [{ name: '黄油', amount: 12.5 }] };
 
-  it('默认打码：金额全是 ¥**，看不到真实数字；点卡揭示后出真金额', () => {
+  it('金额明文（补记二：打码撤销）：真实数字直接出，点卡 = 拉起记账程序', () => {
     const data = riverData({ accountingSeen: true, accounting: acc });
-    const masked = accountingHtml(data, false);
-    expect(masked).toContain('data-home-acc');
-    expect(masked).toContain('¥**');
-    expect(masked).toContain('本月支出');
-    expect(masked).toContain('点卡显示金额');
-    expect(masked).not.toContain('12.5');
-    const revealed = accountingHtml(data, true);
-    expect(revealed).toContain('¥12.50');
-    expect(revealed).toContain('¥42.50');
-    expect(revealed).toContain('点卡收起金额');
-    expect(revealed).not.toContain('¥**');
+    const html = accountingHtml(data);
+    expect(html).toContain('data-home-go="accounting"');
+    expect(html).toContain('¥12.50');
+    expect(html).toContain('¥42.50');
+    expect(html).toContain('本月支出');
+    expect(html).toContain('去记账 →');
+    expect(html).not.toContain('¥**');
   });
 
   it('总账没接过（seen=false）→ 整卡不出；拼位在 nextHtml 预告栏尾部', () => {
-    expect(accountingHtml(riverData(), false)).toBe('');
-    expect(accountingHtml(riverData({ accountingSeen: true }), false)).toBe(''); // 有 seen 无数据同样不出
+    expect(accountingHtml(riverData())).toBe('');
+    expect(accountingHtml(riverData({ accountingSeen: true }))).toBe(''); // 有 seen 无数据同样不出
     const data = riverData({ accountingSeen: true, accounting: acc });
-    expect(nextHtml(data, true, false)).toContain('bz-home-acc');
-    expect(nextHtml(data, false, false)).toBe(''); // homeNextCards 关 → 整栏消隐
-  });
-
-  it('时间线打码：FlowOpts.maskAccounting 只改 accounting 域文案，其他域不动', () => {
-    const text = '记了 3 笔账，支出 ¥42.50，收入 ¥100';
-    const mkEvents = (domain: string): RiverData['today']['events'] => [
-      { domain, ts: NOW, timeLabel: '12:00', text, kind: 'produce' },
-    ];
-    const masked = flowHtml(riverData({ events: mkEvents('accounting') }), TODAY, { maskAccounting: true });
-    expect(masked).toContain('¥**');
-    expect(masked).not.toContain('¥42.50');
-    const shown = flowHtml(riverData({ events: mkEvents('accounting') }), TODAY, { maskAccounting: false });
-    expect(shown).toContain('¥42.50');
-    // 其他域金额（如归物本登记价）不在打码约束内
-    const other = flowHtml(riverData({ events: mkEvents('belongings') }), TODAY, { maskAccounting: true });
-    expect(other).toContain('¥42.50');
+    expect(nextHtml(data, true)).toContain('bz-home-acc');
+    expect(nextHtml(data, false)).toBe(''); // homeNextCards 关 → 整栏消隐
   });
 });
 

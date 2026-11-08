@@ -867,13 +867,6 @@ export function truncateCollect(text: string, max = 42): string {
   return t.length > max ? t.slice(0, max) + '…' : t;
 }
 
-/** 记账金额打码（ADR-0292）：记账文案里的 ¥ 金额一律换成 ¥**（点快照卡揭示前）。
- *  只对 domain==='accounting' 的机器生成文案使用（渲染层 flowHtml 判域调用）——
- *  其他域的文案不做正则改写，金额（如归物本的登记价）不在此约束内。 */
-export function maskAmounts(text: string): string {
-  return text.replace(/¥\d+(?:\.\d{1,2})?/g, '¥**');
-}
-
 /** 记账快照卡数据（ADR-0292）：金额全部按**消费发生日**（date，可补记）；cancelled 不计 */
 export interface AccountingSnapshot {
   /** 今日消费合计（支出，date=今天） */

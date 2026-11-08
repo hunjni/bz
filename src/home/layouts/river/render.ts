@@ -5,7 +5,7 @@
  */
 import {
   esc, iconSpan, DOMAIN_MAP, domainColor, visibleDomains,
-  buildDots, buildNotes, buildPreviews, dotOf, riverCountText, truncateCollect, maskAmounts,
+  buildDots, buildNotes, buildPreviews, dotOf, riverCountText, truncateCollect,
   DEFAULT_TIMELINE_FILTER, eventVisible,
   type RiverData, type RiverWeekDay, type TimelineFilter,
 } from '../../shared';
@@ -112,9 +112,6 @@ export interface FlowOpts {
   showTime?: boolean;
   /** 字号档（compact/normal/loose → 数据属性，样式见 styles.css）；缺省 normal */
   size?: string;
-  /** 记账事件金额打码（ADR-0292）：true 时 accounting 域事件文案里的 ¥ 金额换 ¥**
-   *  （点快照卡揭示；揭示态是 ui 层的会话内状态，经 FlowOpts 入参进纯层）。缺省 false。 */
-  maskAccounting?: boolean;
 }
 
 /**
@@ -154,13 +151,11 @@ export function flowHtml(data: RiverData, view: string, opts: FlowOpts = {}): st
     const dmColor = domainColor(memoId);
     const dmName = DOMAIN_MAP.get(memoId)?.name ?? e.domain;
     const dmIcon = DOMAIN_MAP.get(memoId)?.icon ?? '';
-    // 记账金额打码（ADR-0292）：只对 accounting 域的机器生成文案做正则改写，其他域不动
-    const tx = e.domain === 'accounting' && opts.maskAccounting ? maskAmounts(e.text) : e.text;
     return '<div class="bz-home-ev' + warn + '">'
       + (showTime ? '<span class="bz-home-ev-tm">' + esc(e.timeLabel) + '</span>' : '')
       + '<div class="bz-home-ev-bd"><div class="bz-home-ev-tx">'
       + '<span class="bz-home-ev-dm" style="background:' + dmColor + '">' + iconSpan(dmIcon) + esc(dmName) + '</span>'
-      + esc(tx) + '</div>'
+      + esc(e.text) + '</div>'
       + (note ? '<div class="bz-home-ev-note">' + esc(note.text) + '</div>' : '')
       + '</div></div>';
   }).join('');
@@ -199,30 +194,28 @@ function fmtMoney(v: number): string {
 }
 
 /** 记账快照卡（ADR-0292，与今日收集卡同位并列拼在预告栏尾部，随 homeNextCards 整栏消隐）：
- *  金额默认打码（¥**），点卡片揭示/收起——揭示态是 ui 层的会话内状态，本层只按入参渲染；
- *  金额口径 = 消费发生日（date，可补记）；卡不带 data-home-go（磁贴管跑、卡片管看）；
+ *  金额明文（ADR-0292 补记二：打码实车一天即撤销——用户自己都看不到，揭示态整体退役）；
+ *  金额口径 = 消费发生日（date，可补记）；点卡 = 拉起记账程序（今日收集卡同款入口语义）；
  *  总账没接过（QuickAdd 没记过账）→ 整卡不出。 */
-export function accountingHtml(data: RiverData, revealed = false): string {
+export function accountingHtml(data: RiverData): string {
   if (!data.counts.accountingSeen || !data.accounting) return '';
   const acc = data.accounting;
-  const m = (v: number): string => (revealed ? fmtMoney(v) : '¥**');
   const recent = acc.recent.map((r) =>
     '<div class="bz-home-acc-row"><span class="bz-home-acc-nm">' + esc(truncateCollect(r.name, 14))
-    + '</span><span class="bz-home-acc-am">' + esc(m(r.amount)) + '</span></div>'
+    + '</span><span class="bz-home-acc-am">' + esc(fmtMoney(r.amount)) + '</span></div>'
   ).join('');
-  const body = (recent || '<div class="bz-home-acc-empty">最近还没有记账，点磁贴记一笔。</div>')
+  const body = (recent || '<div class="bz-home-acc-empty">最近还没有记账，点卡记一笔。</div>')
     + '<div class="bz-home-acc-row bz-home-acc-row--sum"><span class="bz-home-acc-nm">本月支出</span>'
-    + '<span class="bz-home-acc-am">' + esc(m(acc.monthSpend)) + '</span></div>';
-  return '<div role="button" tabindex="0" class="bz-home-acc" data-home-acc'
-    + ' title="' + (revealed ? '收起金额' : '显示金额') + '"'
-    + ' aria-label="记账快照卡，点击' + (revealed ? '收起' : '显示') + '金额">'
-    + '<div class="bz-home-acc-h"><span>今 日 消 费</span><span>' + esc(m(acc.todaySpend)) + '</span></div>'
+    + '<span class="bz-home-acc-am">' + esc(fmtMoney(acc.monthSpend)) + '</span></div>';
+  return '<div role="button" tabindex="0" class="bz-home-acc" data-home-go="accounting" title="打开记账"'
+    + ' aria-label="记账快照卡，点击打开记账">'
+    + '<div class="bz-home-acc-h"><span>今 日 消 费</span><span>' + esc(fmtMoney(acc.todaySpend)) + '</span></div>'
     + body
-    + '<div class="bz-home-acc-go">' + (revealed ? '点卡收起金额' : '点卡显示金额') + '</div></div>';
+    + '<div class="bz-home-acc-go">去记账 →</div></div>';
 }
 
 /** 明天预告卡（第三栏；issue 287 起整块可由设置关掉 → 关时返回空串，ui 层据此连栏一起收敛） */
-export function nextHtml(data: RiverData, enabled = true, accountingRevealed = false): string {
+export function nextHtml(data: RiverData, enabled = true): string {
   if (!enabled) return '';
   return '<div class="bz-home-sec-t bz-home-sec-t--ai">明 天 预 告</div>'
     + buildPreviews(data).map((pr) =>
@@ -231,7 +224,7 @@ export function nextHtml(data: RiverData, enabled = true, accountingRevealed = f
         + '<span class="bz-home-pr-go">' + esc(pr.goLabel) + '</span></div>'
       ).join('')
     + collectHtml(data) // 今日收集快照卡拼在预告栏尾部（bz 同位；随整栏消隐）
-    + accountingHtml(data, accountingRevealed); // 记账快照卡（ADR-0292，同位并列）
+    + accountingHtml(data); // 记账快照卡（ADR-0292，同位并列）
 }
 
 /* ---------- 移动端全部域单列瓦片（桌面隐藏；单列顺序 时间线 → 预告 → 瓦片） ----------
