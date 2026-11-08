@@ -262,6 +262,34 @@
 .bz-bs-reason-btn:hover { filter: brightness(1.06); }
 }
 
+/* ==================== 分类调整弹窗（ADR-0292：已有分类块点选 + 自定义输入；纸面 token 随肤） ==================== */
+.bz-bs-cat { display: flex; flex-direction: column; gap: var(--bz-space-sm); }
+.bz-bs-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 180px; overflow-y: auto; }
+.bz-bs-cat-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+}
+.bz-bs-cat-chip .n { font-size: var(--bz-font-meta); color: var(--bsw-muted); }
+@media (hover: hover) {
+.bz-bs-cat-chip:hover { border-color: var(--bsw-accent); }
+}
+.bz-bs-cat-chip.on {
+  color: var(--bsw-accent); border-color: var(--bsw-accent);
+  background: color-mix(in srgb, var(--bsw-accent) 12%, var(--bsw-paper));
+  font-weight: 600;
+}
+.bz-bs-cat-chip.on .n { color: var(--bsw-accent); }
+.bz-bs-cat-input {
+  width: 100%; box-sizing: border-box;
+  background: color-mix(in srgb, var(--bsw-paper) 85%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 4px;
+  color: var(--bsw-ink); font: inherit; padding: 8px 10px;
+}
+.bz-bs-cat-input:focus { outline: none; border-color: var(--bsw-accent); }
+
 .bz-bs-wallnote {
   max-width: 1180px; margin: 18px auto var(--bz-space-sm); text-align: center;
   color: var(--bsw-muted); font-size: var(--bz-font-label); letter-spacing: 4px; font-family: var(--bsw-sans);

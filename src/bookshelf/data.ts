@@ -386,6 +386,10 @@ export interface BsMark {
     /** 分类候选（豆瓣 tags 回填；rebuildItems 只在条目无分类（weave subjects 缺）时并入） */
     category?: string;
   };
+  /** 用户手动分类（ADR-0292）：借书卡/书脊菜单「调整分类」写——**用户手选永远优先**，
+   *  rebuildItems 对 EPUB 直接覆盖（weave subjects 与豆瓣回填都让位）；md 书走
+   *  frontmatter（数据源真相在 md），不落此处 */
+  userCategory?: string;
 }
 
 /** 盘值归一：旧布尔 true → {fav:true}；对象原样（未知键透传，写时自愈收口） */
@@ -418,7 +422,7 @@ export async function readBookMarks(app?: any): Promise<Map<string, BsMark>> {
   const out = new Map<string, BsMark>();
   for (const [k, raw] of Object.entries(data)) {
     const mark = normalizeMark(raw);
-    if (mark.fav || mark.abandoned || mark.douban) out.set(k, mark);
+    if (mark.fav || mark.abandoned || mark.douban || mark.userCategory) out.set(k, mark);
   }
   return out;
 }
@@ -467,6 +471,33 @@ export async function setBookAbandoned(app: any, key: string, abandoned: boolean
     else delete data[key];
     await favStore(app).write(data);
   });
+}
+
+/** 手动调整分类（ADR-0292）：md 书写 frontmatter `category`（数据源真相在 md，用户显式
+ *  动作直接覆盖——非缺失才填）；EPUB 书落 BsMark.userCategory（rebuildItems 覆盖并入，
+ *  weave subjects 与豆瓣回填都让位）。内存条目由调用方同步（cinema「内存先行」）。 */
+export async function setBookCategory(app: any, it: BookshelfItem, value: string): Promise<boolean> {
+  const v = value.trim();
+  if (!v) return false;
+  if (it.isEpub) {
+    if (!it.epubVaultPath) return false;
+    const filePath = storageFile('bookshelf.json');
+    await enqueueFileTask(filePath, async () => {
+      const data = await favStore(app).read();
+      const mark = normalizeMark(data[it.epubVaultPath || '']);
+      mark.userCategory = v;
+      data[it.epubVaultPath || ''] = mark;
+      await favStore(app).write(data);
+    });
+    it.category = v;
+    return true;
+  }
+  if (!it.file) return false;
+  await app.fileManager.processFrontMatter(it.file, (fm: Record<string, unknown>) => {
+    fm.category = v;
+  });
+  it.category = v;
+  return true;
 }
 
 /** md 书标记读完（借书卡唯一写动作，issue 223「纯只读」拍板在此开一口：写 completionDate +
@@ -534,6 +565,9 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
       // 豆瓣 tags 候选——weave 有分类的书不动
       if (!it.category && d.category) it.category = d.category;
     }
+    // 用户手动分类（ADR-0292）：**永远优先**——EPUB 直接覆盖（weave subjects 与豆瓣
+    // 回填都让位）；md 书 frontmatter 是数据源真相（UI 写侧已同步），不走此覆盖
+    if (it.isEpub && mark?.userCategory) it.category = mark.userCategory;
   }
   M.items.length = 0;
   M.items.push(...merged);

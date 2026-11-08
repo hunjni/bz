@@ -10,7 +10,7 @@ import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
@@ -411,6 +411,33 @@ describe('bookshelf 数据层', () => {
     expect(items[0].favReason).toBeNull();
   });
 
+  it('手动调整分类（ADR-0292）：md 写 frontmatter、EPUB 落 userCategory；EPUB userCategory 覆盖 weave subjects 与豆瓣回填', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: '百年孤独', subjects: ['外国小说'] }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    const md = items.find((i) => i.title === 'A')!;
+    const epub = items.find((i) => i.title === '百年孤独')!;
+    // md：写 frontmatter（用户显式动作直接覆盖）+ 内存同步
+    expect(await setBookCategory(app, md, '心理学')).toBe(true);
+    expect(md.category).toBe('心理学');
+    expect(parseFrontmatter(vault.files.get('书库/A.md')!)!.category).toBe('心理学');
+    // EPUB：落 BsMark.userCategory（weave subjects 让位）
+    expect(await setBookCategory(app, epub, '魔幻现实')).toBe(true);
+    expect(epub.category).toBe('魔幻现实');
+    const raw = JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!);
+    expect(raw['books/x.epub'].userCategory).toBe('魔幻现实');
+    // rebuild 后覆盖语义仍在：weave subjects（外国小说）与豆瓣回填都让位 userCategory
+    const items2 = await rebuildItems(app);
+    expect(items2.find((i) => i.title === '百年孤独')!.category).toBe('魔幻现实');
+    // 空值不受理
+    expect(await setBookCategory(app, md, '  ')).toBe(false);
+    expect(md.category).toBe('心理学');
+  });
+
   it('EPUB 分类回填（ADR-0291 补）：rebuildItems 从 BsMark.douban.category 并入——weave 无分类才用', async () => {
     const vault = new MockVault();
     // weave subjects 无分类（category null）+ mark.douban.category 有值 → 回填
@@ -518,6 +545,8 @@ describe('bookshelf 数据层', () => {
     expect(reading).toContain('data-bs-ctx="abandon"');
     expect(reading).toContain('中途弃读');
     expect(reading).toContain('data-bs-ctx="fav"');
+    expect(reading).toContain('data-bs-ctx="category"');
+    expect(reading).toContain('调整分类');
     expect(reading).toContain('data-bs-ctx="open"');
     expect(reading).toContain('>珍藏<');
     // EPUB 在读：不给「标记读完」（读完由 Weave 报 completedTime）但**给中途弃读**（bz 侧标记不越契约）

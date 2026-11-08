@@ -217,6 +217,7 @@ export function ctxMenuHtml(it: BookshelfItem): string {
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
     : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
   const douban = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="douban">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
+  const cat = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="category">${iconSpan(ICON.category)}<span>调整分类</span></button>`;
   const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>${it.status === '未读' ? '开始阅读' : '打开原书'}</span></button>`;
-  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${douban}${open}</div>`;
+  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${douban}${cat}${open}</div>`;
 }

@@ -399,6 +399,64 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('调整分类（ADR-0292）：菜单 → 已有分类块点选 + 自定义输入 → md 写 frontmatter + 内存同步 + 墙重排', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');
+    vault.files.set('书库/B.md', '---\ntags: [book]\ncategory: 历史\n---');
+    vault.files.set('书库/C.md', '---\ntags: [book]\ncategory: 心理学\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const ctx = () => overlay.querySelector('.bz-bs-ctx') as HTMLElement | null;
+    const spineA = spines(overlay).find((s) => s.title?.includes('A')) as HTMLElement;
+    spineA.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    const menu = ctx()!;
+    expect(menu.querySelector('[data-bs-ctx="category"]')).toBeTruthy();
+    (menu.querySelector('[data-bs-ctx="category"]') as HTMLElement).click();
+    const dlg = document.querySelector('.bz-bs-cat-popup') as HTMLElement;
+    expect(dlg).toBeTruthy();
+    // 候选块 = 全馆已有分类（册数降序：历史 2 → 心理学 1），排除「未分类」
+    const chips = Array.from(dlg.querySelectorAll('.bz-bs-cat-chip')).map((c) => c.textContent);
+    expect(chips[0]).toContain('历史');
+    expect(chips.some((c) => c?.includes('心理学'))).toBe(true);
+    // 点选已有分类块 → 保存
+    const histChip = dlg.querySelector('[data-cat="历史"]') as HTMLElement;
+    histChip.click();
+    expect((dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).textContent).toContain('归入「历史」');
+    (dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === 'A')!.category === '历史');
+    const fm = parseFrontmatter(vault.files.get('书库/A.md')!)!;
+    expect(fm.category).toBe('历史');
+    closeOverlay();
+  });
+
+  it('调整分类（ADR-0292）：自定义输入优先于块选，保存后墙分区重排', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const spine = spines(overlay).find((s) => s.title?.includes('A')) as HTMLElement;
+    spine.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    const menu = overlay.querySelector('.bz-bs-ctx') as HTMLElement;
+    (menu.querySelector('[data-bs-ctx="category"]') as HTMLElement).click();
+    const dlg = document.querySelector('.bz-bs-cat-popup') as HTMLElement;
+    // 自定义输入（输入非空时忽略块选）
+    const input = dlg.querySelector('.bz-bs-cat-input') as HTMLInputElement;
+    const histChip = dlg.querySelector('[data-cat="历史"]') as HTMLElement;
+    histChip.click();
+    input.value = '我的自创类';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    expect((dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).textContent).toContain('我的自创类');
+    (dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === 'A')!.category === '我的自创类');
+    const fm = parseFrontmatter(vault.files.get('书库/A.md')!)!;
+    expect(fm.category).toBe('我的自创类');
+    // 墙分区重排：新分类分区出现
+    expect(overlay.querySelector('.bz-bs-zone')).toBeTruthy();
+    closeOverlay();
+  });
+
   it('中途弃读（ADR-0289）：菜单 → 必填理由弹窗 → 状态覆盖弃读 + 书脊盖「弃」印 + 借书卡台账显弃读行；「改回在读」直执行还原', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nreadingProgress: 60\n---');
