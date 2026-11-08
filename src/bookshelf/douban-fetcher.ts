@@ -460,6 +460,21 @@ function hasNodeHttp(): boolean {
   }
 }
 
+// ---------- 诊断轨迹（ADR-0291 排障批；插件存储内环形缓冲，最近 30 条） ----------
+// 只经 jsonFileStore 契约写（D3 合规）。排障结束后整文件删除即可。
+
+async function debugLog(entry: Record<string, unknown>): Promise<void> {
+  try {
+    const filePath = storageFile('bookshelf-debug.json');
+    await enqueueFileTask(filePath, async () => {
+      const data = await jsonFileStore<{ items?: unknown[] }>(filePath, { defaultValue: {} }).read();
+      const items = Array.isArray(data.items) ? data.items : [];
+      items.push({ t: new Date().toISOString().slice(11, 23), ...entry });
+      await jsonFileStore<{ items?: unknown[] }>(filePath, { defaultValue: {} }).write({ items: items.slice(-30) });
+    });
+  } catch { /* 诊断日志失败不影响主流程 */ }
+}
+
 export function bookDepsFromSettings(app: any): DoubanBookDeps {
   const s = (tryGetSettings() ?? {}) as Record<string, unknown>;
   const adapter = (app?.vault as unknown as { adapter?: { writeBinary?: (p: string, d: ArrayBuffer) => Promise<void>; mkdir?: (p: string) => Promise<void> } })?.adapter;
@@ -476,15 +491,30 @@ export function bookDepsFromSettings(app: any): DoubanBookDeps {
   // 等价，实测 200），故桌面端直接 Node 优先、requestUrl 只做移动端与 Node 异常时的
   // 兜底——Cookie 从此真的能生效。
   const nodeFirst = hasNodeHttp();
+  const cookieLen = typeof s.cinemaDoubanCookie === 'string' ? s.cinemaDoubanCookie.trim().length : 0;
   const httpGet: HttpGet = async (url, headers) => {
     const h = { ...(headers || {}) };
+    const t0 = Date.now();
+    const short = url.replace(/^https:\/\//, '').split('?')[0];
     if (nodeFirst) {
       const r = await nodeHttpsGet(url, h);
-      if (r !== null) return r.status >= 200 && r.status < 300 ? r.text : null;
+      if (r !== null) {
+        void debugLog({ kind: 'http', via: 'node', url: short, status: r.status, ms: Date.now() - t0, cookieLen });
+        return r.status >= 200 && r.status < 300 ? r.text : null;
+      }
+      void debugLog({ kind: 'http', via: 'node-fail', url: short, status: 'transport-null', ms: Date.now() - t0, cookieLen });
       // Node 直连失败（连不上/超时）→ requestUrl 兜底（throw:false 语义不变）
     }
-    const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
-    return res.status >= 200 && res.status < 300 ? res.text : null;
+    let status: number | string = 'throw';
+    try {
+      const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
+      status = res.status;
+      void debugLog({ kind: 'http', via: 'reqUrl', url: short, status, ms: Date.now() - t0, cookieLen });
+      return res.status >= 200 && res.status < 300 ? res.text : null;
+    } catch (e) {
+      void debugLog({ kind: 'http', via: 'reqUrl', url: short, status: 'throw', err: String((e as Error)?.message || e).slice(0, 120), ms: Date.now() - t0, cookieLen });
+      throw e;
+    }
   };
   const downloadBinary: DownloadBinary = async (url, headers) => {
     if (nodeFirst) {
