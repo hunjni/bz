@@ -287,7 +287,10 @@ export async function fetchBookSubject(sid: string, name: string, deps: DoubanBo
 
 /** EPUB 书：bookshelf.json BsMark.douban 包写回（逐字段缺失才填、url 恒写）——
  *  不是 md 没处写 frontmatter；rebuildItems 覆盖并入后借书卡台账消费 */
-export async function applyDoubanFieldsMark(app: any, key: string, info: DoubanBookInfo): Promise<void> {
+/** EPUB 书：bookshelf.json BsMark.douban 包写回（逐字段缺失才填、url 恒写）——
+ *  不是 md 没处写 frontmatter；rebuildItems 覆盖并入后借书卡台账消费。
+ *  currentCategory = 条目现有分类（weave subjects[0]）：非空则分类不回填（缺失才填）。 */
+export async function applyDoubanFieldsMark(app: any, key: string, info: DoubanBookInfo, currentCategory?: string | null): Promise<void> {
   if (!key) return;
   const filePath = storageFile('bookshelf.json');
   await enqueueFileTask(filePath, async () => {
@@ -310,6 +313,7 @@ export async function applyDoubanFieldsMark(app: any, key: string, info: DoubanB
     put('score', info.score);
     put('scoreCount', info.scoreCount);
     put('url', info.url, false); // 修正脏值
+    if (!currentCategory || !currentCategory.trim()) put('category', info.category); // 分类缺失才回填
     mark.douban = next;
     data[key] = mark;
     await jsonFileStore<Record<string, unknown>>(filePath, { defaultValue: {}, app }).write(data);
@@ -464,6 +468,8 @@ export interface BookshelfItemLike {
   epubVaultPath?: string | null;
   cover?: string | null;
   doubanUrl?: string | null;
+  /** 现有分类（EPUB 分类回填判据：缺失才填；md 侧 frontmatter 缺失判断在写回内） */
+  category?: string | null;
 }
 
 /** 单本补全（md/EPUB 同口）：检索 → 唯一命中直取 / 多候选交 UI 确认（ambiguous）→
@@ -488,7 +494,7 @@ export async function fillBookDouban(app: any, it: BookshelfItemLike, deps: Doub
     const info = await fetchBookSubject(candidates[0].sid, it.title, deps);
     if (!info) return { ok: false, reason: 'blocked' }; // HTTP 4xx/5xx 或登录墙 = 风控
     if (it.isEpub) {
-      await applyDoubanFieldsMark(app, it.epubVaultPath || '', info);
+      await applyDoubanFieldsMark(app, it.epubVaultPath || '', info, it.category);
     } else if (it.file) {
       await applyDoubanFieldsMd(app, it.file, info, Boolean(it.cover));
       if (!it.cover && info.coverUrl) await downloadBookCover(deps, it.title, info.coverUrl);
