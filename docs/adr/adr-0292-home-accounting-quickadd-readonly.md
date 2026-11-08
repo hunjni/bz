@@ -26,3 +26,7 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 ## 补记（2026-11-09）：宏主菜单四项进首页右键
 
 用户要求把宏主菜单四项（记账/数据报告/现有资金/清除历史数据）放进记账磁贴的右键/长按。QuickAdd 只注册一条命令、子菜单在脚本内部，直达契约 = **bz 设标记、脚本认标记**：bz 的四条转发命令（`bz-home-accounting-{record,report,assets,clear}`）执行前放 `globalThis.__BZ_ACCOUNTING_SUB__`（子功能名），宏主入口 `accountingMain` 头部钩子读到即跳过主菜单直进子功能、读完即清；**未打补丁的旧脚本无视标记回落主菜单**（优雅降级，bz 无需感知脚本版本），转发失败时 bz 撤回未读走的标记防劫持下一次主菜单。子功能名与宏主菜单同字（脚本按字认领）。「清除历史数据」菜单标 danger（宏内另有双重确认）。accounting 成为 DOMAIN_MENU **唯一不追加「设置」尾项**的域——它的设置面在宏里，bz 没有设置页。脚本侧改动仅 accountingMain 头部 8 行（vault 内 `CONFIG/SCRIPTS/记账/记账.js`，改前留底 `记账.js.bz-backup-v10.9`）。
+
+## 补记二（2026-11-09）：撤销金额打码
+
+决策 4 的「金额默认打码」实车一天即撤销：用户原话「打码了我自己都看不到了」——快照卡与时间线金额改**明文**，揭示态（ui 会话内状态）、`maskAmounts`、`FlowOpts.maskAccounting`、点卡切换整体退役；快照卡点击改回「拉起记账程序」（`data-home-go="accounting"`，与今日收集卡同款入口语义，磁贴与卡片同路）。口径分家与 cancelled 排除不变。
