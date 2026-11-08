@@ -131,10 +131,13 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
     : '<div class="bz-bs-d-quote dim">——尚无书评——</div>';
   const dense = it.highlights + it.thinks;
   const seal = it.status === '已读' ? '讫' : it.status === '弃读' ? '弃' : it.status === '在读' ? '阅' : '藏';
-  /* 「继续」：在读条目行内跳书钮（点击回到原文；行为接线在 ui.ts openBookDetail） */
+  /* 「继续 / 开始阅读」：在读=回到原文、未读=开书起读（md 补写 readingDate，ADR-0290）；
+     行为接线在 ui.ts openBookDetail（data-bs-d-continue → openOrStart） */
   const go = it.status === '在读'
     ? ` <button type="button" class="bz-bs-d-go" data-bs-d-continue title="继续阅读">继续</button>`
-    : '';
+    : it.status === '未读'
+      ? ` <button type="button" class="bz-bs-d-go" data-bs-d-continue title="开始阅读">开始阅读</button>`
+      : '';
   const hoursText = it.readingTimeFormat || (it.readingTimeMs > 0 ? (it.readingTimeMs / 3600000).toFixed(1) + ' 小时' : '—');
   const prog = Math.round(it.progress);
   /* 借书卡操作行（ADR-0287）：「珍藏」全程可点（data-bs-d-fav，标签随终态翻转）；
@@ -190,7 +193,7 @@ export interface RenderHooks { mountIcons(root: HTMLElement): void }
  *  项按条目状态裁剪：「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，
  *  手标越契约——ADR-0287 决策 5 同口径）；「中途弃读」给在读书（md/EPUB 都可——弃读是
  *  bz 侧标记不越任何契约），弃读书变「改回在读」（撤销不弹理由）；珍藏钮文案随终态；
- *  「打开原书」恒有。 */
+ *  「打开原书」恒有，未读书改名「开始阅读」（md 点下补写 readingDate，ADR-0290）。 */
 export function ctxMenuHtml(it: BookshelfItem): string {
   const done = !it.isEpub && it.file && it.status === '在读'
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="done">${iconSpan(ICON.done)}<span>标记读完</span></button>`
@@ -203,6 +206,6 @@ export function ctxMenuHtml(it: BookshelfItem): string {
   const fav = it.favorite
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
     : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
-  const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>打开原书</span></button>`;
+  const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>${it.status === '未读' ? '开始阅读' : '打开原书'}</span></button>`;
   return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${open}</div>`;
 }

@@ -257,6 +257,28 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('开始阅读（ADR-0290）：未读书借书卡「开始阅读」→ md 补写 readingDate + 翻在读 + 关卡跳书', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/新书.md', '---\ntags: [book]\nauthor: 新人\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const spine = spines(overlay).find((s) => s.title?.includes('新书')) as HTMLElement;
+    spine.click();
+    const popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    expect(popup.querySelector('.bz-bs-d-seal')?.textContent).toBe('藏'); // 未读印
+    const go = popup.querySelector('[data-bs-d-continue]') as HTMLElement;
+    expect(go?.textContent).toContain('开始阅读');
+    go.click();
+    await waitFor(() => M.items.find((i) => i.title === '新书')!.status === '在读');
+    expect(M.items.find((i) => i.title === '新书')!.readingDate).toBeTruthy();
+    const fm = parseFrontmatter(vault.files.get('书库/新书.md')!)!;
+    expect(fm.readingDate).toBeTruthy();
+    // 关卡收卡（continueBook 收弹窗与面板）
+    await waitFor(() => !document.querySelector('.bz-bs-d-popup'));
+    closeOverlay();
+  });
+
   it('借书卡只读化（issue 223）：点书脊弹出纯展示卡——台账/进度条/印章齐备，无任何编辑控件', async () => {
     const { vault, app } = seedVault();
     await openPanel(vault, app);

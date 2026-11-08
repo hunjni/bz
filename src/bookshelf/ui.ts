@@ -25,7 +25,7 @@ import { uiModal, mountIcons, uiResizable, bindFormSubmit } from '../core/ui';
 import { notice } from '../core/notice';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
-import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned } from './data';
+import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading } from './data';
 import { localDayKey } from '../core/utils';
 import {
   detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
@@ -259,6 +259,14 @@ function continueBook(app: App, it: BookshelfItem): void {
   void app.workspace.openLinkText(target, '', true);
 }
 
+/** 开始阅读（ADR-0290）：未读书先记起读（md 补写 readingDate=今天并翻在读；EPUB 无需写，
+ *  Weave 报进度自动派生），随后跳回原文——借书卡「开始阅读」钮与书脊菜单「开始阅读」项同走此口 */
+function openOrStart(app: App, it: BookshelfItem): void {
+  void Promise.resolve(startBookReading(app, it))
+    .catch(() => notice('起读日期没写成，书目笔记可能被占用了', 'warning'))
+    .then(() => continueBook(app, it));
+}
+
 /** 借书卡（issue 223 只读版：pull-note + 纸卡双栏 + 台账 + 静态进度条 + 批注密度条 + 印章；
  *  markup 走 render.ts detailBodyHtml，本层只负责封面资源与 uiModal 壳）。
  *  深审 ui F8（issue 223 拍板保留项补齐）：补「× 关闭」钮——移动端无 ESC、遮罩只剩
@@ -283,7 +291,7 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
     if (detailModalClose === close) detailModalClose = null;
     close();
   });
-  popup.querySelector('[data-bs-d-continue]')?.addEventListener('click', () => continueBook(app, it));
+  popup.querySelector('[data-bs-d-continue]')?.addEventListener('click', () => openOrStart(app, it));
   // 珍藏（ADR-0289）：设为珍藏先弹必填理由框（预填旧理由）；取消珍藏直执行不弹框。
   // 落盘（bookshelf.json 串行队列）→ 内存翻转 → 按钮原位换标签 + 墙静默重挂星标
   const favBtn = popup.querySelector('[data-bs-d-fav]');
@@ -428,7 +436,7 @@ function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
   });
   menu.querySelector('[data-bs-ctx="open"]')?.addEventListener('click', () => {
     closeCtxMenu();
-    continueBook(app, it);
+    openOrStart(app, it);
   });
 }
 

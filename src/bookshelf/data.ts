@@ -456,6 +456,20 @@ export async function markBookDone(app: App, it: BookshelfItem): Promise<boolean
   return true;
 }
 
+/** 未读 → 开始阅读（ADR-0290，镜像 EPUB「打开即开始」语义）：md 书补写 readingDate=今天
+ *  （EPUB 开书后 Weave 自动报进度派生起读，md 没有阅读器只能界面写）+ 内存翻在读；
+ *  EPUB 无需写。只处理没写过的——completionDate 已在（脏数据半成品书）只开不写，
+ *  状态交还原派生口径。 */
+export async function startBookReading(app: App, it: BookshelfItem): Promise<void> {
+  if (it.isEpub || !it.file || it.readingDate || it.completionDate) return;
+  const today = localDayKey(Date.now());
+  await app.fileManager.processFrontMatter(it.file, (fm: Record<string, unknown>) => {
+    if (!fm.readingDate) fm.readingDate = today;
+  });
+  it.readingDate = today;
+  it.status = it.completionDate ? '已读' : '在读';
+}
+
 /** 重建条目列表（md 同步 + EPUB/标记表异步并入；返回 promise 供 UI 层完成后统一渲染） */
 export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
   const seq = ++rebuildSeq;

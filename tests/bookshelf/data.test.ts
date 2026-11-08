@@ -10,13 +10,13 @@ import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
 // 数据层测试改断言纯管道形态（显式入参，语义等价）
 import {
-  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML, ctxMenuHtml,
+  sortItems, kwFilter, currentSideItems, catFilterItems, getDisplayItems, itemId, spineHTML, ctxMenuHtml, detailBodyHtml,
 } from '../../src/bookshelf/render';
 
 
@@ -434,6 +434,28 @@ describe('bookshelf 数据层', () => {
     expect(epub.status).toBe('在读');
   });
 
+  it('开始阅读（ADR-0290）：md 未读书补写 readingDate=今天并翻在读；已有日期的不动（EPUB 靠 Weave 派生无需写）', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/新书.md', '---\ntags: [book]\n---');
+    vault.files.set('书库/已有起读.md', '---\ntags: [book]\nreadingDate: 2026-08-01\n---');
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    const fresh = items.find((i) => i.title === '新书')!;
+    expect(fresh.status).toBe('未读');
+    await startBookReading(app, fresh);
+    expect(fresh.status).toBe('在读');
+    expect(fresh.readingDate).toBe(localDayKey(Date.now()));
+    const fm = parseFrontmatter(vault.files.get('书库/新书.md')!)!;
+    expect(fm.readingDate).toBe(localDayKey(Date.now()));
+    // 已有起读日期的书：不重写（幂等，镜像 EPUB「进度在派生」的免写语义）
+    const started = items.find((i) => i.title === '已有起读')!;
+    const before = started.readingDate;
+    await startBookReading(app, started);
+    expect(started.readingDate).toBe(before);
+    const fm2 = parseFrontmatter(vault.files.get('书库/已有起读.md')!)!;
+    expect(fm2.readingDate).toBe('2026-08-01');
+  });
+
   it('珍藏书脊挂星标（ADR-0287）：favorite 条目出 .bz-bs-spine-fav（左上角，与右上「讫」印对角）；未珍藏不出', () => {
     const mkItem = (over: Record<string, unknown> = {}) => ({
       file: null, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
@@ -485,6 +507,10 @@ describe('bookshelf 数据层', () => {
     const doneMenu = ctxMenuHtml(mkItem({ status: '已读' }) as any);
     expect(doneMenu).not.toContain('data-bs-ctx="done"');
     expect(doneMenu).not.toContain('data-bs-ctx="abandon"');
+    // 未读书：打开项改名「开始阅读」（ADR-0290）；已读仍叫「打开原书」
+    expect(ctxMenuHtml(mkItem({ status: '未读' }) as any)).toContain('开始阅读');
+    expect(ctxMenuHtml(mkItem({ status: '未读' }) as any)).not.toContain('打开原书');
+    expect(doneMenu).toContain('打开原书');
     // 弃读书：菜单变「改回在读」撤销，不再出弃读项
     const abandonedMenu = ctxMenuHtml(mkItem({ status: '弃读', abandonedDate: '2026-11-08' }) as any);
     expect(abandonedMenu).not.toContain('data-bs-ctx="abandon"');
@@ -492,6 +518,10 @@ describe('bookshelf 数据层', () => {
     expect(abandonedMenu).toContain('改回在读');
     // 珍藏态：文案翻「取消珍藏」
     expect(ctxMenuHtml(mkItem({ favorite: true }) as any)).toContain('>取消珍藏<');
+    // 借书卡状态行跳书钮：在读=继续、未读=开始阅读（ADR-0290）
+    expect(detailBodyHtml(mkItem({ status: '在读' }) as any, null)).toContain('data-bs-d-continue');
+    expect(detailBodyHtml(mkItem({ status: '未读' }) as any, null)).toContain('开始阅读');
+    expect(detailBodyHtml(mkItem({ status: '已读' }) as any, null)).not.toContain('data-bs-d-continue');
   });
 
   it('catFilterItems + getDisplayItems：分类与状态正交叠加', () => {
