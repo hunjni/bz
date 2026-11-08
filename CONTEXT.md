@@ -177,6 +177,9 @@ _Avoid_: 在读书重复记起读（已有 readingDate 一律不写）、把「�
 
 **Weave 数据路径**: bz 设置中指向 Weave 阅读数据文件（`weave-data.json`）所在数据路径的设置项；书库据此读取 EPUB 书目数据。Weave 未启用或路径失效时 EPUB 条目静默缺省，markdown 部分照常。
 
+**豆瓣补全 (Douban fill, ADR-0291)**: 书库条目从豆瓣抓取出版信息的一键动作——字段集 = 作者/出版社/出版时间/译者/ISBN/页数/定价/豆瓣评分（含人数）/豆瓣链接/分类回填/封面。入口 = 借书卡「豆瓣补全」钮 + 书脊菜单同名项（单本，md/EPUB 全状态可点）+ 命令 `bz-bookshelf-douban-fill`（批量扫缺豆瓣链接的书，串行 4s 间隔防风控）。检索 = 书名走 book suggest → rexxar search 两路（**ISBN 反查接口已废**，检索键只认书名；ISBN 反过来是补写字段，走详情页 HTML 尽力而为）；唯一命中自动采用、多候选弹确认。写回沿影院「缺失才填」口径（豆瓣链接恒写修正脏值，用户手工值永不覆盖）：md 书 → frontmatter 中文键（作者/出版社/出版时间/译者/isbn/页数/定价/豆瓣评分/评分人数/豆瓣链接）；EPUB 书 → bookshelf.json BsMark.douban（借书卡台账展示）。豆瓣 Cookie 复用影院设置键 `cinemaDoubanCookie`（一个豆瓣帐号一份配置）。
+_Avoid_: ISBN 反查检索（接口已废）、覆盖手工值（缺失才填是红线）、打开面板自动批量扫（风控风险，批量只走手动命令）
+
 **阅读数据分析报告 (Reading Analytics, ADR-0091 内嵌化)**: 基于 metadataCache 统计的阅读报告生成器（年度统计、热力图、习惯分析等），无 __utils 依赖。自 ADR-0013 扩展起报告并入 EPUB 书目（全库 weave 书、不筛目录；缺字段按报告口径补齐后并入同一张报告）。**ADR-0091（2026-09-04）读书报告内嵌化**：独立弹窗退役，报告改为书库面板内视图（`M.view='shelf'|'report'`，reading-report 域只保留 stats/report 纯函数 + 面板内容区渲染器 index.ts）——命令 `bz-reading-report-open`（id/名称不变）= 打开书库面板并切报告视图（home 报告卡/剪藏本深链/书架左栏入口同一去向）；左栏报告入口与移动头行报告钮面板内互切、报告视图右上角「返回书库」钮桌面+移动恒可见（2026-09-20 深审批终态：原「左栏返回入口/关闭钮仅移动端」随左栏退役作废）；报告内点作者行回书架预填搜索、点分类行回书架预填分类筛（原跨面板深链作废）；统计口径只算书库目录（bookshelfFolderPath 回落链，库外 book 标签笔记不混入）；时段/分类/互动环形图升级水平条形行（core/chart-palette 粉彩系列）、热力图段头 ‹ › 翻月（去 slice(0,1)）、年卡点击展开该年 12 月柱（getYearMonthBars 与趋势月柱共用 generateMonthBarColumns）；报告视图存续期间书库变化自动重算只更新内容区；分片渲染/progress toast/错误人话化机制保留，cancelReadingReport 在切视图/关面板/卸载三路收口；空库空态带「去书库添加」主按钮；🧮/❌/🏆 emoji 换 lucide。
 
 **EPUB 读书笔记**: 书库 EPUB 条目的读书笔记弹窗——划线（`text`）+ 想法（`commentText`）按章节（`chapterTitle`，缺省「第 N 章」）分组的只读视图。单击封面打开；双击划线块经 `weave-cfi` 深链跳回原书；长按内容编辑想法、长按日期删除划线（见「EPUB 想法编辑」）。

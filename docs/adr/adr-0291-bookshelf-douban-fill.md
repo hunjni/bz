@@ -1,0 +1,31 @@
+# ADR-0291 · 书库豆瓣补全——书籍出版信息/评分/ISBN 一键抓取（影院抓取基建的书籍同源兄弟）
+
+日期：2026-11-08 · 状态：已采纳（同日实现） · 关联：ADR-0129/0177/0178（影院豆瓣抓取链与写回口径）、ADR-0287/0289（bookshelf.json 标记文件）、ADR-0290（书库生命周期）
+
+## 背景
+
+书库的书目信息靠手填（author/category），出版社/出版时间/译者/ISBN/豆瓣评分/封面全空白。影院域在 ADR-0129/0177/0178 已把整套豆瓣抓取搬进插件（三路检索链、串行队列防风控、Cookie/UA、移动端可用、「缺失才填」写回）——书籍走同一个 rexxar subject 接口，书籍条目自带 出版社/出版年/译者/页数/定价 扁平字段 + 评分，比影视还全（不需要 ApiZero 付费接口）。
+
+**接口契约实测（2026-11-08，本机网络）**：
+- `book.douban.com/j/subject_suggest?q=<书名>` → `[{title, id(=sid), author_name, year, pic, type:"b"}]`（书条目 type='b'，混条目需滤；**ISBN 反查恒 []——已废**）
+- `m.douban.com/rexxar/api/v2/subject/<sid>`（Referer book.douban.com/subject/<sid>/）→ **扁平键**（非 attrs 包裹）：`author[]/translator[]/press[]/pubdate[]/pages[]/price[]/rating{count,value}/cover_url/url`；**ISBN 不在其中**
+- `…/subject/<sid>/tags` → `{tags:[…]}`（tags[0] 常是书名本身「小王子」）
+- ISBN 唯一来源 = 详情页 HTML（97[89]\\d{10} 正则）——影院当年因风控退役过 HTML 详情页，书籍侧无 JSON 替代，做**尽力而为第三腿**
+
+## 决策
+
+1. **触发面**：单本手动（借书卡「豆瓣补全」钮 + 书脊菜单同名项，md/EPUB 全状态可点——缺失才填可重复补）+ 命令 `bz-bookshelf-douban-fill` 批量补全（全库扫缺豆瓣链接的书，串行 4s 间隔、被拦退避 45s——影院批量口径同值；同名多版本不弹窗计 skipped 交单本手动；面板开着先拒绝）。
+2. **检索两路**：书名（尾贴 ISBN 自动剥）走 book suggest → m.douban rexxar search（target_type='book' 滤条）——与影院三路链同构但 host/滤条相反，**链体不直接复用**；复用的是 `doubanHeaders`（Cookie/UA 构造单点，同一 `cinemaDoubanCookie` 设置键——一个豆瓣帐号一份配置）与「缺失才填」口径。**唯一命中自动采用，多候选弹确认弹窗**（列书名/作者/年份/缩略封面点选）。
+3. **字段与落点**：
+   - md 书 → frontmatter 中文键（影院豆瓣键同风格）：`作者/出版社/出版时间/译者/isbn/页数/定价/豆瓣评分/评分人数/豆瓣链接`（**缺失才填**，豆瓣链接 string 形态恒写修正脏值）+ `category` 缺失才用豆瓣标签回填（首个非书名/作者 tag）+ **封面** downloadBinary 写 `CONFIG/BOOK/<书名>/douban-cover.jpg`（cover 键缺失才填）
+   - EPUB 书 → `bookshelf.json` BsMark.douban 包（逐字段缺失才填、url 恒写）——不是 md 没处写 frontmatter，rebuildItems 覆盖并入后借书卡台账消费
+   - md 写回复用影院 `updateFrontmatterFields`（行级缺失才填已测，vault.process 原子读改写）
+4. **借书卡台账加豆瓣行**：出版社/出版时间/译者/ISBN/豆瓣评分（含人数）——有值才渲染。
+
+## 后果
+
+- 书籍字段解析各归各域（bookshelf/douban-fetcher.ts 新文件），影院 fetcher 仅导出 doubanHeaders/FmFieldSpec/updateFrontmatterFields 三个复用件（零行为变化，影院 453 测试全绿）。
+- ISBN 命中率受详情页 HTML 风控影响（尽力而为）——缺 ISBN 不影响其余字段落袋；ISBN 反查检索不可用（接口已废），检索键只认书名。
+- 豆瓣 Cookie 复用影院设置键——用户在影院配过 Cookie 即直接生效于书库；没配也能用（未登录态过率略低）。
+- 批量补全只扫「缺豆瓣链接」的书（doubanUrl 判据）；已补全的书不重抓，想刷新单本手动（缺失才填，手工值永不覆盖）。
+- CONTEXT.md 新词条「豆瓣补全」；「书库 EPUB 条目」补 BsMark.douban 落点。

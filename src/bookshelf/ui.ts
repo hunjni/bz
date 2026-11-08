@@ -21,8 +21,10 @@ import { allocZ } from '../core/z-order';
 import { isMobileEnv } from '../core/mobile';
 import { tryGetSettings, panelSizePersist } from '../core/settings-provider';
 import { isRemoteSkinReady } from '../core/skin-pack';
-import { uiModal, mountIcons, uiResizable, bindFormSubmit } from '../core/ui';
+import { uiModal, mountIcons, uiResizable, bindFormSubmit, closeAllModals } from '../core/ui';
 import { notice } from '../core/notice';
+import { esc } from '../core/ui/str';
+import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate } from './douban-fetcher';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
 import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading } from './data';
@@ -329,6 +331,12 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
       })
       .catch(() => notice('读完标记没写成，书目笔记可能被占用了', 'warning'));
   });
+  // 豆瓣补全（ADR-0291）：缺失才填可重复补；成功后关卡（静态台账就地作废）+ 墙刷新
+  popup.querySelector('[data-bs-d-douban]')?.addEventListener('click', () => {
+    if (detailModalClose === close) detailModalClose = null;
+    close();
+    fillOne(app, it);
+  });
   bindCoverFallback(popup);
   motionDetailOpen(popup, spine && spine.isConnected ? spine : null);
 }
@@ -434,6 +442,10 @@ function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
       })
       .catch(() => notice('改回在读没写成，再点一次试试', 'warning'));
   });
+  menu.querySelector('[data-bs-ctx="douban"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    fillOne(app, it);
+  });
   menu.querySelector('[data-bs-ctx="open"]')?.addEventListener('click', () => {
     closeCtxMenu();
     openOrStart(app, it);
@@ -499,6 +511,100 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
   cancel.addEventListener('click', () => close());
   bindFormSubmit(popup, submit);
   area.focus();
+}
+
+// ---------- 豆瓣补全（ADR-0291） ----------
+
+/** 豆瓣补全单本流程：检索 → 唯一命中直抓 / 多候选弹确认 → 详情 → 写回 → 通知 + 墙刷新。
+ *  借书卡钮与书脊菜单项同走此口；详情卡静态 HTML 就地作废（成功后关卡重开见新台账）。 */
+function fillOne(app: App, it: BookshelfItem, sid?: string): void {
+  const deps = bookDepsFromSettings(app);
+  notice(it.doubanUrl ? '正在重新补全（缺失才填，手工值不动）…' : '正在从豆瓣检索…');
+  void fillBookDouban(app, it, deps, sid)
+    .then((r) => {
+      if (r.ok) {
+        notice(`豆瓣信息已写入：${it.title}`);
+        closeDomainModals();
+        renderAll();
+        return;
+      }
+      if (r.reason === 'ambiguous') {
+        openDoubanCandidateDialog(app, it, r.candidates);
+        return;
+      }
+      const msg = r.reason === 'blocked'
+        ? '豆瓣风控拦截，稍后再试（可在影院设置里配登录 Cookie 提高过率）'
+        : r.reason === 'notfound'
+          ? '豆瓣没检索到这本书（换个书名或补 ISBN 再试）'
+          : '网络不通，稍后再试';
+      notice(msg, 'warning');
+    })
+    .catch(() => notice('豆瓣补全没写成，再试一次', 'warning'));
+}
+
+/** 多候选确认弹窗（同名书多版本：列书名/作者/年份/封面缩略，点选即抓） */
+function openDoubanCandidateDialog(app: App, it: BookshelfItem, candidates: DoubanBookCandidate[]): void {
+  const body = document.createElement('div');
+  body.className = 'bz-bs-cand';
+  const tip = document.createElement('div');
+  tip.className = 'bz-bs-reason-label';
+  tip.textContent = '豆瓣命中多个版本，选一本：';
+  body.appendChild(tip);
+  for (const c of candidates) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'bz-bs-cand-item';
+    const pic = document.createElement('img');
+    pic.className = 'bz-bs-cand-pic';
+    if (c.pic) pic.src = c.pic;
+    pic.alt = '';
+    const meta = document.createElement('div');
+    meta.className = 'bz-bs-cand-meta';
+    meta.innerHTML = `<div class="bz-bs-cand-title">${esc(c.title)}</div><div class="bz-bs-cand-sub">${esc(c.author || '佚名')}${c.year ? ' · ' + esc(c.year) : ''}</div>`;
+    row.appendChild(pic);
+    row.appendChild(meta);
+    row.addEventListener('click', () => {
+      closeAllModals();
+      fillOne(app, it, c.sid);
+    });
+    body.appendChild(row);
+  }
+  uiModal({
+    content: body,
+    maxWidth: 420,
+    head: true,
+    title: `豆瓣检索：${it.title}`,
+    className: `bz-bs-cand-popup ${bsSkinClass()}`,
+  });
+}
+
+/** 批量补全命令（bz-bookshelf-douban-fill）：全库扫缺豆瓣链接的书，串行 4s 间隔防风控。
+ *  同名书多版本的不弹窗（计 skipped 交单本手动）；完成/风控均人话通知。 */
+export async function fillShelfDoubanBatch(app: App): Promise<void> {
+  if (M.currentOverlay) {
+    notice('书库面板开着，先关掉再批量补全', 'warning');
+    return;
+  }
+  await rebuildItems(app);
+  const targets = M.items.filter((it) => !it.doubanUrl);
+  if (targets.length === 0) {
+    notice('全馆的书都有豆瓣信息了，无需补全');
+    return;
+  }
+  notice(`开始批量补全豆瓣信息（${targets.length} 本，串行防风控，可继续用 Obsidian 干别的）`);
+  let lastNotice = 0;
+  const deps = bookDepsFromSettings(app);
+  const r = await fillShelfDouban(app, targets, deps, (done, total, title) => {
+    if (title && done > 0 && done % 5 === 0 && Date.now() - lastNotice > 20000) {
+      lastNotice = Date.now();
+      notice(`豆瓣补全进度：${done}/${total}`);
+    }
+  });
+  const parts = [`写入 ${r.filled}`];
+  if (r.ambiguous) parts.push(`同名多版本 ${r.ambiguous}（单本手动补）`);
+  if (r.notfound) parts.push(`没找到 ${r.notfound}`);
+  if (r.blocked) parts.push(`被风控 ${r.blocked}`);
+  notice(`豆瓣批量补全完成：${parts.join('，')}`);
 }
 
 /** 面板内书脊菜单事件（contextmenu + 长按计时），随 createOverlay 挂、closeOverlay 摘 */

@@ -13,7 +13,7 @@ import { currentSideItems } from './shared';
 import { isBookshelfPath, resolveFolderPath, rebuildItems, WEAVE_DATA_FILE } from './data';
 import {
   createOverlay, closeOverlay, registerEscapeHandler, unregisterEscapeHandler,
-  renderAll, refreshReportView, openReportView, showView,
+  renderAll, refreshReportView, openReportView, showView, fillShelfDoubanBatch,
 } from './ui';
 import { cancelReadingReport } from '../reading-report';
 import { closeBookNoteModals } from './notes-ui';
@@ -117,6 +117,13 @@ export async function continueReading(app: App): Promise<void> {
     M.view = 'shelf';
     createOverlay(app);
   }
+}
+
+/** 批量补全豆瓣信息（命令 bz-bookshelf-douban-fill；ADR-0291）：全库扫缺豆瓣链接的书，
+ *  串行队列防风控；面板开着先拒绝（批量与墙的自动刷新抢 rebuild） */
+export function fillShelfDoubanCommand(app: App): void {
+  ensureBookshelf(app);
+  void fillShelfDoubanBatch(app);
 }
 
 /** 卸载清理（main.ts onunload 调用） */
