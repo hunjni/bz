@@ -356,6 +356,62 @@ export async function downloadBookCover(deps: DoubanBookDeps, title: string, cov
 
 // ---------- 运行时 deps（requestUrl + vault adapter；影院 douban-queue 同款构造） ----------
 
+// ---------- Node https 直连备用通道（ADR-0291 修订 2；桌面端专属） ----------
+// requestUrl 在个别机器上对豆瓣域名整条抛错（2026-11-08 用户实测：curl 全通、插件恒
+// 「网络不通」——Electron 网络栈/代理/证书的组合故障，无法远程复现）。桌面端 Obsidian
+// 带 Node（window.require），https 模块直连绕开 requestUrl 全部怪癖；移动端没有 Node，
+// 保持 requestUrl 单通道。gzip 明确关（Accept-Encoding: identity，Node 不自动解压）。
+
+/** Node 直连结果：null = 传输层失败（连不上/超时——真网络问题）；{status, text} = HTTP 有响应 */
+type NodeHttpResult = { status: number; text: string | null } | null;
+
+function nodeHttpsGet(url: string, headers: Record<string, string>, timeoutMs = 20000): Promise<NodeHttpResult> {
+  return new Promise((resolve) => {
+    try {
+      const req = (window as any).require('https') as typeof import('https');
+      const u = new URL(url);
+      const r = req.request(
+        {
+          hostname: u.hostname,
+          port: u.port || 443,
+          path: u.pathname + u.search,
+          method: 'GET',
+          headers: { ...headers, 'Accept-Encoding': 'identity' },
+        },
+        (res) => {
+          // 3xx 跟一跳（豆瓣端点偶发 301 到规范化域名）；手动取 Location，Node 不自动跟
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400) {
+            const loc = res.headers.location;
+            res.resume();
+            if (loc) {
+              nodeHttpsGet(new URL(loc, url).toString(), headers, timeoutMs).then(resolve);
+              return;
+            }
+          }
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode || 0, text: Buffer.concat(chunks).toString('utf8') }));
+          res.on('error', () => resolve(null));
+        }
+      );
+      r.setTimeout(timeoutMs, () => { r.destroy(); resolve(null); });
+      r.on('error', () => resolve(null));
+      r.end();
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** 桌面端判定（口径同 settings-main-schema isDesktopShell：window.require 可用） */
+function hasNodeHttp(): boolean {
+  try {
+    return typeof window !== 'undefined' && typeof (window as any).require === 'function';
+  } catch {
+    return false;
+  }
+}
+
 export function bookDepsFromSettings(app: any): DoubanBookDeps {
   const s = (tryGetSettings() ?? {}) as Record<string, unknown>;
   const adapter = (app?.vault as unknown as { adapter?: { writeBinary?: (p: string, d: ArrayBuffer) => Promise<void>; mkdir?: (p: string) => Promise<void> } })?.adapter;
@@ -364,9 +420,21 @@ export function bookDepsFromSettings(app: any): DoubanBookDeps {
   // throw:false：HTTP 错误状态（403/418 风控）不再抛错，返回 null 交 probe 层归「blocked」；
   // 真网络异常（DNS/socket）让 requestUrl 的 throw **上抛**——probe 层 catch 归「network」，
   // 两种失败模式语义分开（此前统一吞成 null，403 也报「网络不通」，误导排查）。
+  // **Node 直连兜底（修订 2）**：requestUrl 抛错且桌面端有 Node → https 直连重试一次——
+  // 个别机器上 Electron 网络栈对豆瓣整条抛错（用户实测），绕开即可用；两者都失败才认败。
   const httpGet: HttpGet = async (url, headers) => {
-    const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, throw: false });
-    return res.status >= 200 && res.status < 300 ? res.text : null;
+    const h = { ...(headers || {}) };
+    try {
+      const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
+      return res.status >= 200 && res.status < 300 ? res.text : null;
+    } catch (e) {
+      if (!hasNodeHttp()) throw e;
+      // Node 直连兜底：连不上（null）保留原异常语义（真网络异常 → network）；
+      // HTTP 有响应（哪怕 403）→ 走状态判定——4xx 归 blocked，不再被误报成 network
+      const r = await nodeHttpsGet(url, h);
+      if (r === null) throw e;
+      return r.status >= 200 && r.status < 300 ? r.text : null;
+    }
   };
   const downloadBinary: DownloadBinary = async (url, headers) => {
     const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, responseType: 'arrayBuffer', throw: false } as any);

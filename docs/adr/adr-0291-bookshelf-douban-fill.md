@@ -30,3 +30,4 @@
 - 批量补全只扫「缺豆瓣链接」的书（doubanUrl 判据）；已补全的书不重抓，想刷新单本手动（缺失才填，手工值永不覆盖）。
 - CONTEXT.md 新词条「豆瓣补全」；「书库 EPUB 条目」补 BsMark.douban 落点。
 - **失败语义修订（2026-11-08 首日实测踩坑）**：requestUrl 加 `throw:false`——HTTP 4xx/5xx（403/418 风控）返回 null 归 **blocked**（风控话术 + Cookie 建议），真网络异常（DNS/socket 抛错）归 **network**（检查网络话术）；此前 403 被抛错吞成 null 统一报「网络不通」，误导排查。**不发自定义 User-Agent**——豆瓣实测不挑 UA（curl 无 UA 也 200），requestUrl 受限头处理是纯故障面。
+- **Node 直连兜底（2026-11-08 修订 2）**：requestUrl 在个别机器上对豆瓣域名整条抛错（用户实测：curl 全通、插件恒「网络不通」——Electron 网络栈/代理/证书组合故障，无法远程复现）。桌面端（window.require 可用）httpGet 在 requestUrl 抛错时用 Node `https` 模块直连重试一次（gzip 关、手动跟一跳 3xx、20s 超时）——HTTP 有响应走状态判定（4xx 归 blocked），直连也连不上才保留原异常（network）；移动端无 Node 保持 requestUrl 单通道。封面二进制下载不接兜底（失败静默跳过，nice-to-have）。
