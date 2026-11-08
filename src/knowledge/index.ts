@@ -28,6 +28,8 @@ let uiManager: UIManager | null = null;
  * - source：来源预填——url 态走外链 chip 管线（无 title 时异步抓页面标题落 sourceTitle），
  *   note 态走内部笔记 chip；显式传入优先，未传时维持各入口既有语义（命令入口带当前笔记）。
  * - text：段落态正文预填（优先于编辑器选区读取）；名词态走 term 参数、图版态无正文。
+ * - summary：名词态正文预填（ADR-0286 weave 查词写入）——视为已生成终稿（所见即所得，不跑生成 AI）；
+ *   仅名词态消费，其余态忽略。外部正文与面板 AI 产出同待遇（ADR-0152 决策 9：正文只读）。
  * - images：图版态 data URL 数组预填进内存图列表（等价粘贴路径，同构校验与 ≤9 张上限）。
  * - onCreated：确认写入成功落盘后回调 notePath；**有回调即不自动打开笔记**（ADR-0144 工具框
  *   流程不打断阅读）；取消 / 写入失败不回调。
@@ -96,6 +98,7 @@ export function openKnowledgeAddTask(app: App, prefill?: { url: string; title?: 
  * 来源预填（ADR-0116）：命令入口带当前笔记上下文（选中词场景十有八九出自正在读的这篇）——
  * 以该笔记为可选「来源」（内部笔记方向），可一键清除；主窗「名词」按钮入口不带上下文、不预填。
  * opts（issue 329 预填扩展）：显式 opts.source 优先于「当前笔记」候选；既有调用（无 opts）零变化。
+ * opts.summary（ADR-0286 weave 查词写入）：名词态正文预填——视为已生成终稿，预览直接成立，不跑生成 AI。
  */
 export function openTermNote(app: App, term?: string, opts?: KnowledgeEntryPrefill): void {
   ensureKnowledge(app);

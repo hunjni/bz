@@ -105,6 +105,10 @@ const ROW_MENU_CLASS = 'kb bz-kb-menu';
 export interface EntryPrefill {
   /** 段落态正文预填（名词态走 term 参数，图版态无正文） */
   text?: string;
+  /** 名词态正文预填（ADR-0286 weave 查词写入）：视为已生成终稿——预览以「已完整」态直接成立、
+   *  不跑生成 AI（所见即所得，P1-4）；领域留空（主面板「改领域」可补），关联预演照常。
+   *  外部正文与面板 AI 产出同待遇（ADR-0152 决策 9：正文只读）；仅名词态消费，其余态忽略 */
+  summary?: string;
   /** 图版态 data URL 图片预填（走 acceptImageFiles 同构校验与上限） */
   images?: string[];
   /** 写入成功落盘后回调笔记路径 */
@@ -3531,7 +3535,11 @@ export class UIManager {
     if (focusEl && !value) setTimeout(() => focusEl.focus(), 100);
     // 三态一致：有预填即自动跑（2026-09-16 用户拍板「统一都自动跑」）——
     // 段落此前要再点一次「生成」，与名词不同款；同一排入口两套节奏对用户是纯记忆负担。
-    if ((mode === 'term' || mode === 'passage') && value) void this.onTermGenerate();
+    if ((mode === 'term' || mode === 'passage') && value) {
+      // 外部正文预填（ADR-0286 weave 查词写入）：正文已是终稿，绕过生成流直接成立
+      if (mode === 'term' && opts?.summary?.trim()) void this.onExternalTermSummary(opts.summary.trim());
+      else void this.onTermGenerate();
+    }
     // 图版图片预填（issue 329）：data URL 数组等价粘贴路径进内存（异步收图，收下即作废旧草稿——全新态无草稿可作废）
     if (mode === 'image' && opts?.images?.length) void this.acceptImageDataUrls(opts.images);
     this.resetTermDupHint(); // 全新态：输入已清空，重名提示一并归位（ADR-0143/issue 328）
@@ -4252,6 +4260,37 @@ export class UIManager {
       this.handleTermGenFailure(e);
     } finally {
       // 只有仍是「当前这一股流」才复位忙态：被取代的那股不得把新一轮的忙态提前解开
+      if (this.termGenAbort === ac) {
+        this.termGenAbort = null;
+        this.termGenerating = false;
+        this.refreshTermActions();
+      }
+    }
+  }
+
+  /**
+   * 外部正文预填（ADR-0286 weave 查词写入）：正文已是终稿（词典式 / 百科式均可，所见即所得），
+   * 不跑生成 AI——预览直接以「已完整」态成立。领域 v1 留空（无独立分类通道，ADR-0173 §8
+   * 不拆生成调用的口径不破；落盘后主面板「改领域」可补）；关联预演照常（与生成路径同一出口）。
+   * 「重新生成」不受影响：点了就走 onTermGenerate 用 AI 重跑。句柄守卫与生成路径同款，
+   * 防外部预填与新一轮生成互相踩（外部门面串入时理论可达，宁可同构）。
+   */
+  private async onExternalTermSummary(body: string): Promise<void> {
+    if (!this.termPopup) return;
+    if (this.termSaving) return;
+    this.abortTermGenerate();
+    this.resetEntryRel(); // issue 327：点下即断在途预演（行归「—」），预演结果回来再分析
+    const ac = new AbortController();
+    this.termGenAbort = ac;
+    this.termGenerating = true;
+    this.beginTermPreview();
+    try {
+      if (this.termGenAbort !== ac) return; // 已被新一轮取代 / 用户已关窗：作废
+      const draft = { summary: body, domain: '' };
+      this.finishTermPreview(draft);
+      // 生成出内容即起关联预演（issue 309）：不 await，关联行自己走 loading → 完成显示
+      this.runEntryRelPreview(draft.summary, this.entryHeadTitle());
+    } finally {
       if (this.termGenAbort === ac) {
         this.termGenAbort = null;
         this.termGenerating = false;
