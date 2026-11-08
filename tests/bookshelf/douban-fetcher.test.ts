@@ -235,6 +235,26 @@ describe('单本编排（fillBookDouban）', () => {
     expect(r.ok).toBe(true);
   });
 
+  it('失败语义分家（ADR-0291 修订）：HTTP 4xx/登录墙 = blocked（风控话术），真网络异常 = network', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/A.md', '---\ntags: [book]\n---');
+    const app = makeApp(vault);
+    // suggest 命中 + 详情 403（httpGet 返回 null = HTTP 错误状态，throw:false 语义）→ blocked
+    const blockedDeps = mkDeps({ routes: {
+      'https://book.douban.com/j/subject_suggest?q=A': JSON.stringify([{ title: 'A', type: 'b', id: '1', author_name: '', year: '', pic: '' }]),
+      '*': '',
+    } });
+    const rBlocked = await fillBookDouban(app, { title: 'A', isEpub: false, file: { path: '书库/A.md' } }, blockedDeps);
+    expect(rBlocked).toMatchObject({ ok: false, reason: 'blocked' });
+    // 真网络异常（httpGet 上抛 DNS 错）→ network
+    const netDeps = mkDeps();
+    netDeps.httpGet = async () => {
+      throw new Error('getaddrinfo ENOTFOUND m.douban.com');
+    };
+    const rNet = await fillBookDouban(app, { title: 'A', isEpub: false, file: { path: '书库/A.md' } }, netDeps);
+    expect(rNet).toMatchObject({ ok: false, reason: 'network' });
+  });
+
   it('批量补全（fillShelfDouban）：只扫缺豆瓣链接的书；单目标无间隔等待即完成', async () => {
     const vault = new MockVault();
     vault.files.set('书库/A.md', '---\ntags: [book]\n---');

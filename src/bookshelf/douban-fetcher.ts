@@ -250,16 +250,12 @@ async function fetchIsbnFromPage(sid: string, deps: DoubanBookDeps): Promise<str
   }
 }
 
-/** rexxar 书籍详情 → 规范化信息包（title 兜底回检索名；主体拿不到返回 null） */
+/** rexxar 书籍详情 → 规范化信息包（title 兜底回检索名；HTTP 失败/登录墙返回 null——
+ *  语义 = blocked，fillBookDouban 据此给「风控」话术；真网络异常**上抛**归 network） */
 export async function fetchBookSubject(sid: string, name: string, deps: DoubanBookDeps): Promise<DoubanBookInfo | null> {
   const headers = doubanHeaders(`https://book.douban.com/subject/${sid}/`, { doubanCookie: deps.doubanCookie } as never);
-  let json: string | null = null;
-  try {
-    json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/subject/${sid}`, headers);
-  } catch {
-    return null;
-  }
-  if (bookResponseLooksBlocked(json)) return null;
+  const json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/subject/${sid}`, headers);
+  if (bookResponseLooksBlocked(json)) return null; // null（HTTP 4xx/5xx）与登录墙都算风控
   let j: any;
   try {
     j = JSON.parse(json!);
@@ -363,22 +359,18 @@ export async function downloadBookCover(deps: DoubanBookDeps, title: string, cov
 export function bookDepsFromSettings(app: any): DoubanBookDeps {
   const s = (tryGetSettings() ?? {}) as Record<string, unknown>;
   const adapter = (app?.vault as unknown as { adapter?: { writeBinary?: (p: string, d: ArrayBuffer) => Promise<void>; mkdir?: (p: string) => Promise<void> } })?.adapter;
-  const uaHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' };
+  // 2026-11-08 实测：豆瓣 suggest/rexxar 对 UA 不敏感（curl 无 UA 也 200）——**不发自定义
+  // User-Agent**（requestUrl 对受限头的处理是故障面；Electron 自带 UA 豆瓣照收）。
+  // throw:false：HTTP 错误状态（403/418 风控）不再抛错，返回 null 交 probe 层归「blocked」；
+  // 真网络异常（DNS/socket）让 requestUrl 的 throw **上抛**——probe 层 catch 归「network」，
+  // 两种失败模式语义分开（此前统一吞成 null，403 也报「网络不通」，误导排查）。
   const httpGet: HttpGet = async (url, headers) => {
-    try {
-      const res = await requestUrl({ url, method: 'GET', headers: { ...uaHeaders, ...(headers || {}) } });
-      return res.status >= 200 && res.status < 300 ? res.text : null;
-    } catch {
-      return null;
-    }
+    const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, throw: false });
+    return res.status >= 200 && res.status < 300 ? res.text : null;
   };
   const downloadBinary: DownloadBinary = async (url, headers) => {
-    try {
-      const res = await requestUrl({ url, method: 'GET', headers: { ...uaHeaders, ...(headers || {}) }, responseType: 'arrayBuffer' } as any);
-      return res.status >= 200 && res.status < 300 ? (res.arrayBuffer as ArrayBuffer) : null;
-    } catch {
-      return null;
-    }
+    const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, responseType: 'arrayBuffer', throw: false } as any);
+    return res.status >= 200 && res.status < 300 ? (res.arrayBuffer as ArrayBuffer) : null;
   };
   return {
     httpGet,
@@ -407,29 +399,36 @@ export interface BookshelfItemLike {
 }
 
 /** 单本补全（md/EPUB 同口）：检索 → 唯一命中直取 / 多候选交 UI 确认（ambiguous）→
- *  详情 → 写回（md frontmatter + 封面；EPUB BsMark.douban） */
+ *  详情 → 写回（md frontmatter + 封面；EPUB BsMark.douban）。
+ *  失败语义（ADR-0291 修订）：HTTP 失败/登录墙 = blocked（风控话术 + Cookie 建议）；
+ *  真网络异常（DNS/socket，requestUrl 上抛）= network（检查网络话术）——此前 403 被
+ *  requestUrl 抛错吞成 null 统一报「网络不通」，误导排查（2026-11-08 用户实测踩坑）。 */
 export async function fillBookDouban(app: any, it: BookshelfItemLike, deps: DoubanBookDeps, sid?: string): Promise<DoubanBookOutcome> {
-  let candidates: DoubanBookCandidate[] = [];
-  if (sid) {
-    candidates = [{ sid, title: it.title, author: '', year: '', pic: '' }];
-  } else {
-    const q = await queryBookCandidates(it.title, deps);
-    if (q.kind !== 'hit') return { ok: false, reason: q.kind };
-    if (q.candidates.length === 1) {
-      candidates = q.candidates;
+  try {
+    let candidates: DoubanBookCandidate[] = [];
+    if (sid) {
+      candidates = [{ sid, title: it.title, author: '', year: '', pic: '' }];
     } else {
-      return { ok: false, reason: 'ambiguous', candidates: q.candidates };
+      const q = await queryBookCandidates(it.title, deps);
+      if (q.kind !== 'hit') return { ok: false, reason: q.kind };
+      if (q.candidates.length === 1) {
+        candidates = q.candidates;
+      } else {
+        return { ok: false, reason: 'ambiguous', candidates: q.candidates };
+      }
     }
+    const info = await fetchBookSubject(candidates[0].sid, it.title, deps);
+    if (!info) return { ok: false, reason: 'blocked' }; // HTTP 4xx/5xx 或登录墙 = 风控
+    if (it.isEpub) {
+      await applyDoubanFieldsMark(app, it.epubVaultPath || '', info);
+    } else if (it.file) {
+      await applyDoubanFieldsMd(app, it.file, info, Boolean(it.cover));
+      if (!it.cover && info.coverUrl) await downloadBookCover(deps, it.title, info.coverUrl);
+    }
+    return { ok: true, info };
+  } catch {
+    return { ok: false, reason: 'network' }; // requestUrl 上抛 = 真网络异常（DNS/socket 断）
   }
-  const info = await fetchBookSubject(candidates[0].sid, it.title, deps);
-  if (!info) return { ok: false, reason: 'network' };
-  if (it.isEpub) {
-    await applyDoubanFieldsMark(app, it.epubVaultPath || '', info);
-  } else if (it.file) {
-    await applyDoubanFieldsMd(app, it.file, info, Boolean(it.cover));
-    if (!it.cover && info.coverUrl) await downloadBookCover(deps, it.title, info.coverUrl);
-  }
-  return { ok: true, info };
 }
 
 // ---------- 批量补全（串行防风控；影院批量口径同值） ----------

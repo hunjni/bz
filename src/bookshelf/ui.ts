@@ -533,10 +533,10 @@ function fillOne(app: App, it: BookshelfItem, sid?: string): void {
         return;
       }
       const msg = r.reason === 'blocked'
-        ? '豆瓣风控拦截，稍后再试（可在影院设置里配登录 Cookie 提高过率）'
+        ? '豆瓣风控拦截，等一两分钟再试；设置 → AI → 数据源凭据里配「豆瓣 Cookie」能显著提高成功率（书库与影院共用）'
         : r.reason === 'notfound'
-          ? '豆瓣没检索到这本书（换个书名或补 ISBN 再试）'
-          : '网络不通，稍后再试';
+          ? '豆瓣没检索到这本书（换个书名或核对书名再试）'
+          : '网络不通：检查网络连接后重试';
       notice(msg, 'warning');
     })
     .catch(() => notice('豆瓣补全没写成，再试一次', 'warning'));
