@@ -407,6 +407,50 @@ function nodeHttpsGet(url: string, headers: Record<string, string>, timeoutMs = 
   });
 }
 
+/** Node https 二进制 GET（封面下载的 Node 优先通道；形状同 nodeHttpsGet，返回 ArrayBuffer） */
+function nodeHttpsGetBinary(url: string, headers: Record<string, string>, timeoutMs = 20000): Promise<ArrayBuffer | null> {
+  return new Promise((resolve) => {
+    try {
+      const req = (window as any).require('https') as typeof import('https');
+      const u = new URL(url);
+      const r = req.request(
+        {
+          hostname: u.hostname,
+          port: u.port || 443,
+          path: u.pathname + u.search,
+          method: 'GET',
+          headers: { ...headers, 'Accept-Encoding': 'identity' },
+        },
+        (res) => {
+          if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400) {
+            const loc = res.headers.location;
+            res.resume();
+            if (loc) {
+              nodeHttpsGetBinary(new URL(loc, url).toString(), headers, timeoutMs).then(resolve);
+              return;
+            }
+          }
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => {
+            if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) { resolve(null); return; }
+            const buf = Buffer.concat(chunks);
+            const ab = new ArrayBuffer(buf.length);
+            new Uint8Array(ab).set(buf);
+            resolve(ab);
+          });
+          res.on('error', () => resolve(null));
+        }
+      );
+      r.setTimeout(timeoutMs, () => { r.destroy(); resolve(null); });
+      r.on('error', () => resolve(null));
+      r.end();
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 /** 桌面端判定（口径同 settings-main-schema isDesktopShell：window.require 可用） */
 function hasNodeHttp(): boolean {
   try {
@@ -426,21 +470,27 @@ export function bookDepsFromSettings(app: any): DoubanBookDeps {
   // 两种失败模式语义分开（此前统一吞成 null，403 也报「网络不通」，误导排查）。
   // **Node 直连兜底（修订 2）**：requestUrl 抛错且桌面端有 Node → https 直连重试一次——
   // 个别机器上 Electron 网络栈对豆瓣整条抛错（用户实测），绕开即可用；两者都失败才认败。
+  // **桌面端 Node 直连优先（修订 3，2026-11-09）**：用户配了 Cookie 仍被风控——怀疑
+  // requestUrl（Electron 会话）不原样发自定义 Cookie 头（会话 Cookie 罐接管/剥离），
+  // 登录态根本到不了豆瓣。桌面端有 Node，https 直连的请求头**逐字原样**发出（与 curl
+  // 等价，实测 200），故桌面端直接 Node 优先、requestUrl 只做移动端与 Node 异常时的
+  // 兜底——Cookie 从此真的能生效。
+  const nodeFirst = hasNodeHttp();
   const httpGet: HttpGet = async (url, headers) => {
     const h = { ...(headers || {}) };
-    try {
-      const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
-      return res.status >= 200 && res.status < 300 ? res.text : null;
-    } catch (e) {
-      if (!hasNodeHttp()) throw e;
-      // Node 直连兜底：连不上（null）保留原异常语义（真网络异常 → network）；
-      // HTTP 有响应（哪怕 403）→ 走状态判定——4xx 归 blocked，不再被误报成 network
+    if (nodeFirst) {
       const r = await nodeHttpsGet(url, h);
-      if (r === null) throw e;
-      return r.status >= 200 && r.status < 300 ? r.text : null;
+      if (r !== null) return r.status >= 200 && r.status < 300 ? r.text : null;
+      // Node 直连失败（连不上/超时）→ requestUrl 兜底（throw:false 语义不变）
     }
+    const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
+    return res.status >= 200 && res.status < 300 ? res.text : null;
   };
   const downloadBinary: DownloadBinary = async (url, headers) => {
+    if (nodeFirst) {
+      const buf = await nodeHttpsGetBinary(url, { ...(headers || {}) });
+      if (buf !== null) return buf;
+    }
     const res = await requestUrl({ url, method: 'GET', headers: { ...(headers || {}) }, responseType: 'arrayBuffer', throw: false } as any);
     return res.status >= 200 && res.status < 300 ? (res.arrayBuffer as ArrayBuffer) : null;
   };
