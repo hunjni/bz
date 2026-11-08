@@ -3,7 +3,8 @@
  *
  * 检索两路：①book.douban.com suggest（书籍专用 host——影院 suggest 走 movie host 且只留
  * movie/tv 条目，书条目被滤，不能直接复用链体；头构造复用 cinema doubanHeaders + 同一
- * Cookie 设置键 cinemaDoubanCookie）→ ②m.douban rexxar search（target_type='book' 滤条）。
+ * Cookie 设置键 cinemaDoubanCookie）→ ②www.douban.com/search 结果页 HTML（cat=1001
+ * 服务端滤书；rexxar search 对书 403 已废——2026-11-09 实测任何 Referer 全 403）。
  * **ISBN 反查接口已废**（suggest 恒 []，2026-11-08 实测），检索键只认书名（书名尾贴的
  * ISBN 自动剥——带着只会搜不到）；ISBN 反过来是**补写字段**：详情 JSON 里没有，走详情页
  * HTML 尽力而为（第三腿，被风控静默跳过——缺 ISBN 不影响其余字段落袋）。
@@ -103,32 +104,6 @@ export function parseBookSuggest(jsonText: string): DoubanBookCandidate[] {
   return out;
 }
 
-/** 纯函数：解析 rexxar v2 search JSON（只留 target_type='book' 条目；与影院 movie/tv 滤条镜像） */
-export function parseBookRexxarSearch(jsonText: string): DoubanBookCandidate[] {
-  let data: any;
-  try {
-    data = JSON.parse(jsonText);
-  } catch {
-    return [];
-  }
-  const items = data?.subjects?.items;
-  if (!Array.isArray(items)) return [];
-  const out: DoubanBookCandidate[] = [];
-  for (const it of items as any[]) {
-    const type = it?.target_type;
-    const sid = String(it?.target?.uri ?? '').match(/\/(\d+)/)?.[1];
-    if (type !== 'book' || !sid) continue;
-    out.push({
-      sid,
-      title: String(it?.target?.title ?? '').trim(),
-      author: String(it?.target?.author_name ?? it?.target?.author ?? '').trim(),
-      year: String(it?.target?.year ?? '').trim(),
-      pic: String(it?.target?.pic ?? it?.target?.cover_url ?? '').trim(),
-    });
-  }
-  return out;
-}
-
 /** 纯函数：详情页 HTML 提 ISBN13（97[89] 开头 13 位首个匹配——唯一来源，尽力而为） */
 export function parseIsbnFromHtml(html: string): string {
   const m = html.match(/97[89]\d{10}/);
@@ -156,7 +131,9 @@ export function cleanBookQuery(title: string): string {
   return title.replace(/\s*(?:ISBN|isbn)?[:：]?\s*97[89]\d{10}\s*$/, '').trim();
 }
 
-// ---------- 检索两路（suggest → rexxar search；命中即用） ----------
+// ---------- 检索两路（suggest → www 搜索页 HTML；命中即用） ----------
+// rexxar search 对书已废（2026-11-09 实测任何 Referer 全 403；subject 详情接口仍活）——
+// 兜底路换成 www.douban.com/search?cat=1001 结果页 HTML（结构见 parseBookSearchPage）。
 
 type BookProbeResult = { kind: 'hit' | 'empty' | 'blocked' | 'network'; results: DoubanBookCandidate[] };
 
@@ -187,16 +164,53 @@ async function probeBookSuggest(name: string, deps: DoubanBookDeps): Promise<Boo
   return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
 }
 
-async function probeBookRexxarSearch(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
-  const headers = doubanHeaders('https://m.douban.com/book/', { doubanCookie: deps.doubanCookie } as never);
-  let json: string | null;
+/** HTML 实体最小解码（搜索页标题/信息行用：&amp; &nbsp; &#39; 数字/十六进制字符引用） */
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+/** 纯函数：解析 www.douban.com/search 结果页 HTML（cat=1001 书籍过滤；每块 = 一个候选）。
+ *  块内可提：sid（moreurl 的 `sid: 数字`）、标题（h3 首个锚文本）、作者/译者/出版社/年份
+ *  （subject-cast 行「A / B / C / 2003」斜杠串）、封面（doubanio img）。无 sid 的块跳过。 */
+export function parseBookSearchPage(html: string): DoubanBookCandidate[] {
+  const blocks = html.split('<div class="result"');
+  const out: DoubanBookCandidate[] = [];
+  for (let i = 1; i < blocks.length; i++) {
+    const b = blocks[i].slice(0, 3000); // 单块头部足以覆盖 sid/标题/信息行
+    const sid = b.match(/sid:\s*(\d+)/)?.[1] ?? b.match(/book\.douban\.com(?:%2F|\/)subject(?:%2F|\/)(\d+)/)?.[1];
+    if (!sid) continue;
+    const title = decodeEntities(b.match(/<h3>[\s\S]*?<a[^>]*>([^<]+)<\/a>/)?.[1] ?? '').trim();
+    const cast = decodeEntities(b.match(/class="subject-cast">([^<]*)</)?.[1] ?? '');
+    const castParts = cast.split('/').map((s) => s.trim()).filter(Boolean);
+    const year = castParts.find((s) => /^\d{4}$/.test(s)) ?? '';
+    const pic = b.match(/src="(https:\/\/img\d+\.doubanio\.com[^"]+)"/)?.[1] ?? '';
+    out.push({ sid, title, author: castParts[0] ?? '', year, pic });
+  }
+  return out;
+}
+
+/** 三路单发：www 搜索页 HTML（书籍兜底路；rexxar search 对书 403 已废——2026-11-09
+ *  实测任何 Referer 全 403，subject 详情接口仍活）。cat=1001 服务端滤书；登录墙 =
+ *  跳 accounts.douban.com 且无结果块。 */
+async function probeBookSearchPage(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
+  const headers = doubanHeaders('https://www.douban.com/', { doubanCookie: deps.doubanCookie } as never, true);
+  let html: string | null;
   try {
-    json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/search?q=${encodeURIComponent(name)}&count=5`, headers);
+    html = await deps.httpGet(`https://www.douban.com/search?q=${encodeURIComponent(name)}&cat=1001`, headers);
   } catch {
     return { kind: 'network', results: [] };
   }
-  if (bookResponseLooksBlocked(json)) return { kind: 'blocked', results: [] };
-  const results = parseBookRexxarSearch(json!);
+  if (!html) return { kind: 'blocked', results: [] };
+  const loginWall = /accounts\.douban\.com\/(login|passport)/.test(html.slice(0, 3000));
+  if (loginWall && !/<div class="result"/.test(html)) return { kind: 'blocked', results: [] };
+  const results = parseBookSearchPage(html);
   return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
 }
 
@@ -205,7 +219,7 @@ export async function queryBookCandidates(name: string, deps: DoubanBookDeps): P
   const q = cleanBookQuery(name);
   let sawBlocked = false;
   let sawNetwork = false;
-  for (const probe of [probeBookSuggest, probeBookRexxarSearch]) {
+  for (const probe of [probeBookSuggest, probeBookSearchPage]) {
     const r = await probe(q, deps);
     if (r.kind === 'hit') return { kind: 'hit', candidates: r.results };
     if (r.kind === 'blocked') sawBlocked = true;
