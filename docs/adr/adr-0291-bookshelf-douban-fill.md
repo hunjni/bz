@@ -29,3 +29,4 @@
 - 豆瓣 Cookie 复用影院设置键——用户在影院配过 Cookie 即直接生效于书库；没配也能用（未登录态过率略低）。
 - 批量补全只扫「缺豆瓣链接」的书（doubanUrl 判据）；已补全的书不重抓，想刷新单本手动（缺失才填，手工值永不覆盖）。
 - CONTEXT.md 新词条「豆瓣补全」；「书库 EPUB 条目」补 BsMark.douban 落点。
+- **失败语义修订（2026-11-08 首日实测踩坑）**：requestUrl 加 `throw:false`——HTTP 4xx/5xx（403/418 风控）返回 null 归 **blocked**（风控话术 + Cookie 建议），真网络异常（DNS/socket 抛错）归 **network**（检查网络话术）；此前 403 被抛错吞成 null 统一报「网络不通」，误导排查。**不发自定义 User-Agent**——豆瓣实测不挑 UA（curl 无 UA 也 200），requestUrl 受限头处理是纯故障面。
