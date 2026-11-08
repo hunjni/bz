@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { MockVault, mockAppWithVault, parseFrontmatter } from '../mock-vault';
 import { makeApp } from '../helpers/app';
 import {
-  parseBookSuggest, parseBookRexxarSearch, parseIsbnFromHtml, pickCategoryTag, cleanBookQuery,
+  parseBookSuggest, parseSubjectSearchData, parseIsbnFromHtml, pickCategoryTag, cleanBookQuery,
   queryBookCandidates, fetchBookSubject, fillBookDouban, applyDoubanFieldsMark,
   type DoubanBookDeps,
 } from '../../src/bookshelf/douban-fetcher';
@@ -20,13 +20,18 @@ const SUGGEST_JSON = JSON.stringify([
   { title: '小王子', url: 'https://music.douban.com/subject/1401863/', pic: '', author_name: '', year: '', type: 'music', id: '1401863' },
 ]);
 
-/** 实测 rexxar search 响应形状（subjects.items 包 target） */
-const REXXAR_SEARCH_JSON = JSON.stringify({
-  subjects: { items: [
-    { target_type: 'book', target: { uri: 'https://book.douban.com/subject/20443559/', title: '小王子', author_name: '[法] 圣埃克苏佩里', year: '2013' } },
-    { target_type: 'movie', target: { uri: 'https://movie.douban.com/subject/25774504/', title: '小王子' } },
-  ] },
+/** subject_search 内嵌 __DATA__ 形状（防御式解析夹具；真条目形状待限流窗口过后以轨迹锁死） */
+const SUBJECT_SEARCH_DATA = JSON.stringify({
+  total: 15,
+  count: 15,
+  error_info: '',
+  items: [
+    { id: '1084336', title: '小王子', url: 'https://book.douban.com/subject/1084336/', img: 'https://img3.doubanio.com/view/subject/s/public/s1237549.jpg', author_name: ['[法] 安东尼·德·圣-埃克苏佩里', '马振骋'], year: '2003' },
+    { id: '20443559', title: '小王子（另一个版本）', url: 'https://book.douban.com/subject/20443559/', img: '', author_name: '某人', year: '2013' },
+  ],
+  text: '小王子',
 });
+const SUBJECT_SEARCH_THROTTLED = JSON.stringify({ total: 0, count: 15, error_info: '搜索访问太频繁。', items: [], text: '小王子' });
 
 /** 实测 rexxar 书籍详情扁平键（小王子 1084336 关键字段子集） */
 const BOOK_SUBJECT_JSON = JSON.stringify({
@@ -70,11 +75,19 @@ describe('豆瓣书籍解析纯函数（ADR-0291）', () => {
     expect(parseBookSuggest('[]')).toEqual([]);
   });
 
-  it('parseBookRexxarSearch：只留 target_type=book；sid 从 uri 提', () => {
-    const r = parseBookRexxarSearch(REXXAR_SEARCH_JSON);
-    expect(r.length).toBe(1);
-    expect(r[0].sid).toBe('20443559');
-    expect(parseBookRexxarSearch('broken')).toEqual([]);
+  it('parseSubjectSearchData：items 防御式解析（数组 author_name join、id 直取）；「太频繁」归 throttled', () => {
+    const r = parseSubjectSearchData(SUBJECT_SEARCH_DATA);
+    expect(r.throttled).toBe(false);
+    expect(r.candidates.length).toBe(2);
+    expect(r.candidates[0].sid).toBe('1084336');
+    expect(r.candidates[0].title).toBe('小王子');
+    expect(r.candidates[0].author).toBe('[法] 安东尼·德·圣-埃克苏佩里 / 马振骋');
+    expect(r.candidates[0].year).toBe('2003');
+    expect(r.candidates[1].author).toBe('某人');
+    const throttled = parseSubjectSearchData(SUBJECT_SEARCH_THROTTLED);
+    expect(throttled.throttled).toBe(true);
+    expect(throttled.candidates).toEqual([]);
+    expect(parseSubjectSearchData('broken').candidates).toEqual([]);
   });
 
   it('parseIsbnFromHtml：详情页 HTML 首个 ISBN13', () => {
@@ -96,24 +109,45 @@ describe('豆瓣书籍解析纯函数（ADR-0291）', () => {
   });
 });
 
-describe('检索两路链（ADR-0291）', () => {
-  it('suggest 命中即用；登录墙 HTML 归 blocked；200+空数组交下一路 rexxar', async () => {
+describe('检索链（ADR-0291 修订 5：suggest 全名→变体→重试→subject_search）', () => {
+  it('suggest 命中即用；带副标题书名走变体重试；200+空数组交 subject_search 兜底', async () => {
     const hit = await queryBookCandidates('小王子', mkDeps({ routes: { 'https://book.douban.com/j/subject_suggest?q=%E5%B0%8F%E7%8E%8B%E5%AD%90': SUGGEST_JSON } }));
     expect(hit.kind).toBe('hit');
     expect(hit.candidates[0].sid).toBe('1084336');
-    // 软拒绝：suggest 返回空数组 → 交 rexxar（频控池独立）
+    // 软拒绝：suggest 恒空 → 2s 重试 → subject_search 兜底（限流未触发时返回候选）
     const fallback = await queryBookCandidates('小王子', mkDeps({ routes: {
       'https://book.douban.com/j/subject_suggest?q=%E5%B0%8F%E7%8E%8B%E5%AD%90': '[]',
-      'https://m.douban.com/rexxar/api/v2/search?q=%E5%B0%8F%E7%8E%8B%E5%AD%90&count=5': REXXAR_SEARCH_JSON,
+      'https://book.douban.com/subject_search?search_text=%E5%B0%8F%E7%8E%8B%E5%AD%90&cat=1001': `<script>window.__DATA__=${SUBJECT_SEARCH_DATA};</script>`,
     } }));
     expect(fallback.kind).toBe('hit');
-    expect(fallback.candidates[0].sid).toBe('20443559');
-    // 登录墙 HTML → blocked
-    const blocked = await queryBookCandidates('小王子', mkDeps({ routes: { '*': '<html>登录</html>' } }));
+    expect(fallback.candidates[0].sid).toBe('1084336');
+    // subject_search 报「搜索访问太频繁」→ blocked（限流话术）
+    const throttled = await queryBookCandidates('小王子', mkDeps({ routes: {
+      'https://book.douban.com/j/subject_suggest?q=%E5%B0%8F%E7%8E%8B%E5%AD%90': '[]',
+      'https://book.douban.com/subject_search?search_text=%E5%B0%8F%E7%8E%8B%E5%AD%90&cat=1001': `<script>window.__DATA__=${SUBJECT_SEARCH_THROTTLED};</script>`,
+    } }));
+    expect(throttled.kind).toBe('blocked');
+    // 登录墙 JSON（suggest 带 code）→ blocked
+    const blocked = await queryBookCandidates('小王子', mkDeps({ routes: { '*': '{"code":99}' } }));
     expect(blocked.kind).toBe('blocked');
-    // 两路全空无拦 → notfound
+    // 全链空无拦 → notfound
     const none = await queryBookCandidates('不存在的书', mkDeps({ routes: { '*': '[]' } }));
     expect(none.kind).toBe('notfound');
+  });
+
+  it('suggest 空时主书名变体接手：全名（带副标题）不命中，变体命中', async () => {
+    const asked: string[] = [];
+    const deps = mkDeps();
+    deps.httpGet = async (url) => {
+      asked.push(decodeURIComponent(url));
+      // 全名恒空；变体（剥副标题）命中
+      return decodeURIComponent(url).includes('q=学会提问（') ? '[]' : JSON.stringify([{ title: '学会提问', type: 'b', id: '555', author_name: '', year: '2021', pic: '' }]);
+    };
+    const r = await queryBookCandidates('学会提问（原书第11版）', deps);
+    expect(r.kind).toBe('hit');
+    expect(r.candidates[0].sid).toBe('555');
+    expect(asked.some((u) => u.includes('q=学会提问（原书第11版）'))).toBe(true);
+    expect(asked.some((u) => u.includes('q=学会提问'))).toBe(true); // 变体查询发出过
   });
 
   it('检索键剥 ISBN 尾缀后请求（URL 内已编码）', async () => {

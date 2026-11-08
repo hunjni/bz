@@ -3,7 +3,8 @@
  *
  * 检索两路：①book.douban.com suggest（书籍专用 host——影院 suggest 走 movie host 且只留
  * movie/tv 条目，书条目被滤，不能直接复用链体；头构造复用 cinema doubanHeaders + 同一
- * Cookie 设置键 cinemaDoubanCookie）→ ②m.douban rexxar search（target_type='book' 滤条）。
+ * Cookie 设置键 cinemaDoubanCookie）→ ②www.douban.com/search 结果页 HTML（cat=1001
+ * 服务端滤书；rexxar search 对书 403 已废——2026-11-09 实测任何 Referer 全 403）。
  * **ISBN 反查接口已废**（suggest 恒 []，2026-11-08 实测），检索键只认书名（书名尾贴的
  * ISBN 自动剥——带着只会搜不到）；ISBN 反过来是**补写字段**：详情 JSON 里没有，走详情页
  * HTML 尽力而为（第三腿，被风控静默跳过——缺 ISBN 不影响其余字段落袋）。
@@ -103,32 +104,6 @@ export function parseBookSuggest(jsonText: string): DoubanBookCandidate[] {
   return out;
 }
 
-/** 纯函数：解析 rexxar v2 search JSON（只留 target_type='book' 条目；与影院 movie/tv 滤条镜像） */
-export function parseBookRexxarSearch(jsonText: string): DoubanBookCandidate[] {
-  let data: any;
-  try {
-    data = JSON.parse(jsonText);
-  } catch {
-    return [];
-  }
-  const items = data?.subjects?.items;
-  if (!Array.isArray(items)) return [];
-  const out: DoubanBookCandidate[] = [];
-  for (const it of items as any[]) {
-    const type = it?.target_type;
-    const sid = String(it?.target?.uri ?? '').match(/\/(\d+)/)?.[1];
-    if (type !== 'book' || !sid) continue;
-    out.push({
-      sid,
-      title: String(it?.target?.title ?? '').trim(),
-      author: String(it?.target?.author_name ?? it?.target?.author ?? '').trim(),
-      year: String(it?.target?.year ?? '').trim(),
-      pic: String(it?.target?.pic ?? it?.target?.cover_url ?? '').trim(),
-    });
-  }
-  return out;
-}
-
 /** 纯函数：详情页 HTML 提 ISBN13（97[89] 开头 13 位首个匹配——唯一来源，尽力而为） */
 export function parseIsbnFromHtml(html: string): string {
   const m = html.match(/97[89]\d{10}/);
@@ -156,7 +131,12 @@ export function cleanBookQuery(title: string): string {
   return title.replace(/\s*(?:ISBN|isbn)?[:：]?\s*97[89]\d{10}\s*$/, '').trim();
 }
 
-// ---------- 检索两路（suggest → rexxar search；命中即用） ----------
+// ---------- 检索链（suggest 全名 → 主书名变体 → 2s 重试 → subject_search 限流感知） ----------
+// rexxar search 对书已废（2026-11-09 实测任何 Referer 全 403；subject 详情接口仍活）；
+// www.douban.com/search 结果页走 Node https 恒 403（TLS 指纹级拦截，curl 同头 200——
+// 网页端点对非浏览器客户端更严），两者均不设路。suggest 是宽松池（实测限流窗口内
+// rexxar/search 全挂时 suggest 仍 200 命中）；subject_search 内嵌 __DATA__ 带「搜索
+// 访问太频繁」限流信号，作末路兜底并给用户限流话术。
 
 type BookProbeResult = { kind: 'hit' | 'empty' | 'blocked' | 'network'; results: DoubanBookCandidate[] };
 
@@ -187,29 +167,93 @@ async function probeBookSuggest(name: string, deps: DoubanBookDeps): Promise<Boo
   return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
 }
 
-async function probeBookRexxarSearch(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
-  const headers = doubanHeaders('https://m.douban.com/book/', { doubanCookie: deps.doubanCookie } as never);
-  let json: string | null;
+/** 纯函数：解析 book.douban.com/subject_search 内嵌 window.__DATA__（书籍搜索页）。
+ *  error_info 含「频繁」= 搜索限流（返回 throttled）；items 形状防御式解析
+ *  （id/title/url/img/author_name/year 缺项跳过）。 */
+export function parseSubjectSearchData(jsonText: string): { candidates: DoubanBookCandidate[]; throttled: boolean } {
+  let j: any;
   try {
-    json = await deps.httpGet(`https://m.douban.com/rexxar/api/v2/search?q=${encodeURIComponent(name)}&count=5`, headers);
+    j = JSON.parse(jsonText);
+  } catch {
+    return { candidates: [], throttled: false };
+  }
+  if (!j || typeof j !== 'object') return { candidates: [], throttled: false };
+  if (String(j.error_info ?? '').includes('频繁')) return { candidates: [], throttled: true };
+  const items = Array.isArray(j.items) ? j.items : [];
+  const out: DoubanBookCandidate[] = [];
+  for (const it of items as any[]) {
+    const sid = String(it?.id ?? '').trim() || String(it?.url ?? '').match(/subject\/(\d+)/)?.[1] || '';
+    if (!sid) continue;
+    out.push({
+      sid,
+      title: String(it?.title ?? '').trim(),
+      author: Array.isArray(it?.author_name) ? it.author_name.map((x: unknown) => String(x).trim()).join(' / ') : String(it?.author_name ?? '').trim(),
+      year: String(it?.year ?? '').trim(),
+      pic: String(it?.img ?? '').trim(),
+    });
+  }
+  return { candidates: out, throttled: false };
+}
+
+/** 三路单发：book.douban.com/subject_search（内嵌 __DATA__；同 host 宽松池；带限流感知） */
+async function probeBookSubjectSearch(name: string, deps: DoubanBookDeps): Promise<BookProbeResult> {
+  const headers = doubanHeaders('https://book.douban.com/', { doubanCookie: deps.doubanCookie } as never, true);
+  let html: string | null;
+  try {
+    html = await deps.httpGet(`https://book.douban.com/subject_search?search_text=${encodeURIComponent(name)}&cat=1001`, headers);
   } catch {
     return { kind: 'network', results: [] };
   }
-  if (bookResponseLooksBlocked(json)) return { kind: 'blocked', results: [] };
-  const results = parseBookRexxarSearch(json!);
-  return results.length > 0 ? { kind: 'hit', results } : { kind: 'empty', results };
+  if (!html) return { kind: 'blocked', results: [] };
+  // __DATA__ 提取：花括号惰性配对到 `};`，边界容忍（后面接 window./</script>/var 或文末）——
+  // 不依赖换行（页面/夹具的序列化形态可能不同）；JSON 内层对象的 `}` 后面跟的是 `,` 或键名，
+  // 不会被误认成顶层收尾
+  const m = html.match(/window\.__DATA__\s*=\s*(\{[\s\S]*?\});\s*(?:window\.|<\/script>|var\b|let\b|const\b|$)/);
+  if (!m) return /accounts\.douban\.com\/(login|passport)/.test(html.slice(0, 3000)) && !/items/.test(html)
+    ? { kind: 'blocked', results: [] }
+    : { kind: 'empty', results: [] };
+  const { candidates, throttled } = parseSubjectSearchData(m[1]);
+  if (candidates.length > 0) return { kind: 'hit', results: candidates };
+  return { kind: throttled ? 'blocked' : 'empty', results: [] };
 }
 
-/** 书名检索（两路命中即用；全空且有路被拦 → blocked、全空无拦 → notfound） */
+/** 主书名变体：剥副标题/版次括号（「击败庄家：21点的有利策略」→「击败庄家」、
+ *  「学会提问（原书第11版）」→「学会提问」）——suggest 对长名/带副名命中率更低 */
+function mainTitleVariant(q: string): string | null {
+  const v = q.split(/[：:（(]/)[0].trim();
+  return v && v !== q ? v : null;
+}
+
+/** 书名检索链（ADR-0291 修订 5）：suggest(全名) → suggest(主书名变体) → 2s 后 suggest 重试
+ *  → subject_search（限流感知兜底）。全空且有路被拦 → blocked、全空无拦 → notfound。 */
 export async function queryBookCandidates(name: string, deps: DoubanBookDeps): Promise<{ kind: 'hit' | 'blocked' | 'notfound' | 'network'; candidates: DoubanBookCandidate[] }> {
   const q = cleanBookQuery(name);
+  const variant = mainTitleVariant(q);
   let sawBlocked = false;
   let sawNetwork = false;
-  for (const probe of [probeBookSuggest, probeBookRexxarSearch]) {
-    const r = await probe(q, deps);
+  const suggestProbe = async (query: string) => {
+    const r = await probeBookSuggest(query, deps);
+    if (r.kind === 'hit') return { kind: 'hit' as const, candidates: r.results };
+    if (r.kind === 'blocked') sawBlocked = true;
+    if (r.kind === 'network') sawNetwork = true;
+    return null;
+  };
+  // ① 全名 → ② 主书名变体 → ③ 2s 后全名重试（软拒绝窗口边缘）
+  for (const query of [q, ...(variant ? [variant] : [])]) {
+    const hit = await suggestProbe(query);
+    if (hit) return hit;
+  }
+  await sleep(1500);
+  const retry = await suggestProbe(q);
+  if (retry) return retry;
+  // ④ subject_search 末路（同 host 宽松池，带限流信号）
+  try {
+    const r = await probeBookSubjectSearch(q, deps);
     if (r.kind === 'hit') return { kind: 'hit', candidates: r.results };
     if (r.kind === 'blocked') sawBlocked = true;
     if (r.kind === 'network') sawNetwork = true;
+  } catch {
+    sawNetwork = true;
   }
   if (sawBlocked) return { kind: 'blocked', candidates: [] };
   if (sawNetwork) return { kind: 'network', candidates: [] };
@@ -460,6 +504,21 @@ function hasNodeHttp(): boolean {
   }
 }
 
+// ---------- 诊断轨迹（ADR-0291 排障批；插件存储内环形缓冲，最近 30 条） ----------
+// 只经 jsonFileStore 契约写（D3 合规）。排障结束后整文件删除即可。
+
+async function debugLog(entry: Record<string, unknown>): Promise<void> {
+  try {
+    const filePath = storageFile('bookshelf-debug.json');
+    await enqueueFileTask(filePath, async () => {
+      const data = await jsonFileStore<{ items?: unknown[] }>(filePath, { defaultValue: {} }).read();
+      const items = Array.isArray(data.items) ? data.items : [];
+      items.push({ t: new Date().toISOString().slice(11, 23), ...entry });
+      await jsonFileStore<{ items?: unknown[] }>(filePath, { defaultValue: {} }).write({ items: items.slice(-30) });
+    });
+  } catch { /* 诊断日志失败不影响主流程 */ }
+}
+
 export function bookDepsFromSettings(app: any): DoubanBookDeps {
   const s = (tryGetSettings() ?? {}) as Record<string, unknown>;
   const adapter = (app?.vault as unknown as { adapter?: { writeBinary?: (p: string, d: ArrayBuffer) => Promise<void>; mkdir?: (p: string) => Promise<void> } })?.adapter;
@@ -476,15 +535,30 @@ export function bookDepsFromSettings(app: any): DoubanBookDeps {
   // 等价，实测 200），故桌面端直接 Node 优先、requestUrl 只做移动端与 Node 异常时的
   // 兜底——Cookie 从此真的能生效。
   const nodeFirst = hasNodeHttp();
+  const cookieLen = typeof s.cinemaDoubanCookie === 'string' ? s.cinemaDoubanCookie.trim().length : 0;
   const httpGet: HttpGet = async (url, headers) => {
     const h = { ...(headers || {}) };
+    const t0 = Date.now();
+    const short = url.replace(/^https:\/\//, '').split('?')[0];
     if (nodeFirst) {
       const r = await nodeHttpsGet(url, h);
-      if (r !== null) return r.status >= 200 && r.status < 300 ? r.text : null;
+      if (r !== null) {
+        void debugLog({ kind: 'http', via: 'node', url: short, status: r.status, ms: Date.now() - t0, cookieLen });
+        return r.status >= 200 && r.status < 300 ? r.text : null;
+      }
+      void debugLog({ kind: 'http', via: 'node-fail', url: short, status: 'transport-null', ms: Date.now() - t0, cookieLen });
       // Node 直连失败（连不上/超时）→ requestUrl 兜底（throw:false 语义不变）
     }
-    const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
-    return res.status >= 200 && res.status < 300 ? res.text : null;
+    let status: number | string = 'throw';
+    try {
+      const res = await requestUrl({ url, method: 'GET', headers: h, throw: false });
+      status = res.status;
+      void debugLog({ kind: 'http', via: 'reqUrl', url: short, status, ms: Date.now() - t0, cookieLen });
+      return res.status >= 200 && res.status < 300 ? res.text : null;
+    } catch (e) {
+      void debugLog({ kind: 'http', via: 'reqUrl', url: short, status: 'throw', err: String((e as Error)?.message || e).slice(0, 120), ms: Date.now() - t0, cookieLen });
+      throw e;
+    }
   };
   const downloadBinary: DownloadBinary = async (url, headers) => {
     if (nodeFirst) {
