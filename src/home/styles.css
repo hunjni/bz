@@ -410,3 +410,24 @@
 @media (hover: hover) {
   .bz-home-collect:hover { background: var(--bz-surface-hover); }
 }
+
+/* ---- 记账快照卡（ADR-0292）：与今日收集同位拼在预告栏尾部；点卡揭示/收起金额 ---- */
+.bz-home-acc {
+  margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--h-card, var(--background-secondary));
+  cursor: pointer; display: grid; gap: 6px;
+}
+.bz-home-acc-h {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; letter-spacing: .12em; color: var(--bz-text-2);
+}
+.bz-home-acc-row { display: flex; gap: 6px; min-width: 0; font-size: 12px; }
+.bz-home-acc-nm { color: var(--bz-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-home-acc-am { color: #c98a2e; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.bz-home-acc-row--sum { border-top: 1px solid var(--background-modifier-border); padding-top: 6px; }
+.bz-home-acc-row--sum .bz-home-acc-nm { color: var(--bz-text-2); }
+.bz-home-acc-empty { font-size: 12px; color: var(--bz-text-2); }
+.bz-home-acc-go { font-size: 12px; color: var(--bz-text-2); }
+@media (hover: hover) {
+  .bz-home-acc:hover { background: var(--bz-surface-hover); }
+}

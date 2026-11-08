@@ -138,6 +138,30 @@ export async function runTaskCheck(): Promise<void> {
   }
 }
 
+/**
+ * 记账自动打卡（ADR-0292）：今天记账总账已有记录时，由首页刷新（home/ui 采集落位后）
+ * 顺带调用——把「今天记账了没？」写成已答（true），当天任务弹问（runTaskCheck）跳过它。
+ * **只在今天尚无值或值为 false（答过「待记」）时写**；已答完成类选项（true，含
+ * 「不需要记」）是明确意志，不覆盖。段级合并写回（updateFileSections），其他任务/其他
+ * 日期段落不动；失败静默（弹问路径仍在，自动打卡只是「记了就别再问」）。
+ */
+export async function autoCheckAccountingTask(): Promise<boolean> {
+  const today = moment().format('YYYY-MM-DD');
+  try {
+    const status = await jsonFileStore<TaskStatusData>(TASK_STATUS_PATH, { defaultValue: {} }).read();
+    if (status[today]?.accounting === true) return false;
+    await updateFileSections<TaskStatusData>(
+      TASK_STATUS_PATH,
+      (current) => ({ [today]: { ...(current[today] || {}), accounting: true } }),
+      { defaultValue: {} }
+    );
+    return true;
+  } catch (e) {
+    console.error('记账自动打卡失败', e);
+    return false;
+  }
+}
+
 // ===== 每日触动点记录（preset 常量；命令入口在 ./index，落点路由到 REVIEW_HEADING） =====
 
 /** 触动点记录条目标签（标签表内置同名标签，emoji 🪞） */

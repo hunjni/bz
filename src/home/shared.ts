@@ -73,6 +73,11 @@ export const DOMAINS: HomeDomain[] = [
   // 计划（外部插件 PlanFlow 只读接入，ADR-0132/票 304）：DOMAINS 首张外部插件卡——
   // 命令 id 是 planflow 插件的既有命令（无 bz- 前缀），planflow 未启用时走 runCommand 失败提示
   { id: 'plan', commandId: 'planflow:open-planboard', name: '计划', sub: '计划打卡与目标追踪（PlanFlow）', icon: iconOf('plan') },
+  // 记账（QuickAdd 宏「消费记录」只读接入，ADR-0292）：第二张外部程序卡（计划卡同范式）——
+  // 命令是 bz 侧转发器（bz-home-accounting-run 运行时按选择器名解析 quickadd:choice:*），
+  // 功能全在宏里（记账/数据报告/现有资金/清除），数据只读 记账总账.json（QuickAdd 唯一写者）；
+  // 声明在「设置」之前——与计划同属外部入口，落位跟在计划之后（ADR-0165 声明位前驱）
+  { id: 'accounting', commandId: 'bz-home-accounting-run', name: '记账', sub: '消费记录与资金管理（QuickAdd）', icon: iconOf('accounting') },
   { id: 'settings', commandId: 'bz-settings-panel-open', name: '设置', sub: '全域设置', icon: iconOf('settings') },
 ];
 
@@ -98,6 +103,8 @@ export const DOMAIN_DOT: Record<string, string> = {
   collect: '#c98a2e',
   // 计划（外部插件 PlanFlow 卡，ADR-0132）：planflow 深空蓝主题同系
   plan: '#4a6fa5',
+  // 记账（ADR-0292）：钱铜金色系（与密码本 vault 的 #c9a227 错开半个色相）
+  accounting: '#c98a2e',
     smartcat: '#e67341',
   dock: '#5c7c9a',
   settings: '#8a8f99',
@@ -474,6 +481,11 @@ export interface RiverCounts {
    *  planflow 数据缺失/格式变动时两值留 0 → 计数文案回落域副题（不报错不阻塞）。 */
   planDone: number;
   planTotal: number;
+  /** 记账（ADR-0292）：今天**记了**几笔（按记账动作日 timestamp；cancelled 不计）。
+   *  与快照卡金额（按消费发生日 date）口径分家——「今天记了 3 笔」≠「今天花了 3 笔的钱」。 */
+  accountingToday: number;
+  /** 记账（ADR-0292）：总账文件存在（QuickAdd 侧记过账）——false 时磁贴回落副题、快照卡整卡不出 */
+  accountingSeen: boolean;
   cinemaWatching: number;
   bookshelfReading: number;
   bookshelfFinished: number;
@@ -507,6 +519,8 @@ export const EMPTY_COUNTS: RiverCounts = {
   collectToday: 0,
   planDone: 0,
   planTotal: 0,
+  accountingToday: 0,
+  accountingSeen: false,
   cinemaWatching: 0,
   bookshelfReading: 0,
   bookshelfFinished: 0,
@@ -563,6 +577,8 @@ export interface RiverData {
   streak: RiverStreak;
   counts: RiverCounts;
   collectRecent?: CollectRecentItem[];
+  /** 记账快照卡数据（ADR-0292；采集层读总账失败/缺失时缺省——卡片整卡不出） */
+  accounting?: AccountingSnapshot;
   /** 番茄钟正在专注（计时中或暂停中；采集层动态 import 跨域只读，失败回落 false）。
    *  纯层不做跨域 import（渲染纯层契约），专注态只能作为数据入参进彩点规则（item-1789106079981）。 */
   pomodoroFocusing: boolean;
@@ -777,6 +793,8 @@ export function buildDots(data: RiverData): Record<string, RiverDot> {
     clipping: c.clippingUnread > 0 ? 'warn' : 'off',
     // 日常收集（2026-11-05 自 bz fork 融合）：今天有收集亮 ok
     collect: (c.collectToday ?? 0) > 0 ? 'ok' : 'off',
+    // 记账（ADR-0292）：今天记过账亮 ok（动作口径；补记的历史消费也会点亮——记了就是记了）
+    accounting: (c.accountingToday ?? 0) > 0 ? 'ok' : 'off',
   };
 }
 
@@ -801,6 +819,10 @@ export function riverCountText(id: string, data: RiverData): string | null {
       return `今日 ${(c.collectToday ?? 0)} 条`;
     case 'plan':
       return c.planTotal > 0 ? `今日打卡 ${c.planDone}/${c.planTotal}` : null;
+    // 记账（ADR-0292）：总账没接过（文件不在）回落副题；笔数按记账动作日（不带金额——
+    // 动作面没有敏感数字，金额只在快照卡且默认打码）
+    case 'accounting':
+      return c.accountingSeen ? `今日 ${c.accountingToday} 笔` : null;
     case 'bookshelf':
       return `在读 ${c.bookshelfReading} · 读完 ${c.bookshelfFinished}`;
     case 'clipping':
@@ -831,6 +853,23 @@ export function riverCountText(id: string, data: RiverData): string | null {
 export function truncateCollect(text: string, max = 42): string {
   const t = text.trim();
   return t.length > max ? t.slice(0, max) + '…' : t;
+}
+
+/** 记账金额打码（ADR-0292）：记账文案里的 ¥ 金额一律换成 ¥**（点快照卡揭示前）。
+ *  只对 domain==='accounting' 的机器生成文案使用（渲染层 flowHtml 判域调用）——
+ *  其他域的文案不做正则改写，金额（如归物本的登记价）不在此约束内。 */
+export function maskAmounts(text: string): string {
+  return text.replace(/¥\d+(?:\.\d{1,2})?/g, '¥**');
+}
+
+/** 记账快照卡数据（ADR-0292）：金额全部按**消费发生日**（date，可补记）；cancelled 不计 */
+export interface AccountingSnapshot {
+  /** 今日消费合计（支出，date=今天） */
+  todaySpend: number;
+  /** 本月支出合计（date 在本月） */
+  monthSpend: number;
+  /** 最近几笔（动作时刻降序；品名 + 实付金额） */
+  recent: Array<{ name: string; amount: number }>;
 }
 
 export interface CollectRecentItem {

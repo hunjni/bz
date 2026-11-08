@@ -99,7 +99,7 @@ import { openEncrypt, encryptCurrentNote, lockEncrypt, changeSafePassword, unloa
 // 密码本（password-vault 域，ADR-0109 自统一保险库拆回独立域；ADR-0078 成型版，共享保险箱锁与数据）
 import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook } from './password-vault';
 // 内容首页（home 域，ticket 177；旧入口页 launcher 已退役删除，ADR-0093）
-import { openHome, unloadHome } from './home';
+import { openHome, unloadHome, runAccounting } from './home';
 // recap 域面板已退役（ADR-0157）：总结链路一度迁 home 时间线卡动作行，
 // 该入口 2026-09-17 也已去掉（用户点名：首页不留「生成今日总结」）。
 // 纯函数库留 src/recap：collectRecap 仍供 home/river 摘要数字，summarize（AI 总结写日记）
@@ -136,6 +136,10 @@ import {
 const COMMANDS: { id: string; name: string; icon: string; callback: () => void }[] = [
   // 内容首页（home 域，ticket 177）
   { id: 'bz-home-open', name: '内容首页', icon: DOMAIN_ICONS.home, callback: () => openHome(getApp()) },
+  // 记账命令转发（ADR-0292）：磁贴与命令面板同路——运行时按选择器名解析 QuickAdd 的
+  // 「消费记录」命令（choice uuid 是用户机器本地的，不写死进仓库）；QuickAdd 未启用/
+  // 宏缺失给通知。功能全在宏里（记账/数据报告/现有资金/清除），bz 侧只读总账。
+  { id: 'bz-home-accounting-run', name: '记账（QuickAdd 消费记录）', icon: DOMAIN_ICONS.accounting, callback: () => runAccounting(getApp()) },
   // 备忘录（memo 域，ADR-0092 起为 memo.json 唯一属主）
   { id: 'bz-memo-open', name: '备忘录', icon: DOMAIN_ICONS.memo, callback: () => openMemoPanel(getApp()) },
   { id: 'bz-memo-add', name: '加备忘录', icon: 'clipboard-list', callback: () => addMemoItem(getApp()) },
