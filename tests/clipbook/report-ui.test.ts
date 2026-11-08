@@ -22,6 +22,14 @@ const CLIPBOOK_JSON = 'CONFIG/STORAGE/clipbook.json';
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** 「今天读过」的周窗口安全锚：`Date.now() - 1h` 在周一 00:00–01:00 已属**上周**
+ *  （本周窗口从周一 00:00 起算），「三段报告/有数据」类断言会假红（2026-11-09 凌晨实测）——
+ *  锚到**今天正午**：恒是今天、恒在本周（周一也不翻车）、阅读时段桶恒落正午。 */
+const TODAY_NOON = (() => {
+  const n = new Date();
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate(), 12).getTime();
+})();
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 轮询等报告体渲染稳定（出现 needle 且持续到本轮结束）——不用 vi.waitFor：
@@ -66,7 +74,7 @@ beforeEach(() => {
 describe('clipbook 阅读报告弹层', () => {
   it('渲染骨架 → 三段报告（概览 hero / 来源分布 / 阅读时段），本周窗口外记录不计入', async () => {
     bootWithLog([
-      { key: 'url:today', title: '今天的文章', src: '知乎日报', minutes: 12, ts: Date.now() - 3600_000 },
+      { key: 'url:today', title: '今天的文章', src: '知乎日报', minutes: 12, ts: TODAY_NOON },
       { key: 'url:old', title: '四十天前的文章', src: '果壳科学人', minutes: 30, ts: Date.now() - 40 * DAY },
     ]);
     await openClipbookReport(getApp());
@@ -92,7 +100,7 @@ describe('clipbook 阅读报告弹层', () => {
 
   it('周期切换（本周 → 本月）：seg 高亮迁移并重算重渲', async () => {
     bootWithLog([
-      { key: 'url:a', title: '甲', src: '知乎日报', minutes: 5, ts: Date.now() - 3600_000 },
+      { key: 'url:a', title: '甲', src: '知乎日报', minutes: 5, ts: TODAY_NOON },
     ]);
     await openClipbookReport(getApp());
     const overlay = document.querySelector('.bz-clip-report-overlay') as HTMLElement;
@@ -196,8 +204,8 @@ describe('clipbook 阅读报告弹层', () => {
 
   it('有数据口径锚：同篇两段去重计 1 篇，总时长为两段合计', async () => {
     bootWithLog([
-      { key: 'url:a', title: '同一篇', src: '知乎日报', minutes: 12, ts: Date.now() - 3600_000 },
-      { key: 'url:a', title: '同一篇', src: '知乎日报', minutes: 8, ts: Date.now() - 7200_000 },
+      { key: 'url:a', title: '同一篇', src: '知乎日报', minutes: 12, ts: TODAY_NOON },
+      { key: 'url:a', title: '同一篇', src: '知乎日报', minutes: 8, ts: TODAY_NOON - 3600_000 },
     ]);
     await openClipbookReport(getApp());
     const overlay = document.querySelector('.bz-clip-report-overlay') as HTMLElement;
@@ -261,7 +269,7 @@ describe('clipbook 阅读报告弹层', () => {
   });
 
   it('审查修复批 ⑪：大数据量（≥500 条）仍弹统计 toast，完成后转 success', async () => {
-    const many = Array.from({ length: 500 }, (_, i) => ({ key: `url:k${i}`, title: `篇${i}`, src: '知乎日报', minutes: 1, ts: Date.now() - 3600_000 }));
+    const many = Array.from({ length: 500 }, (_, i) => ({ key: `url:k${i}`, title: `篇${i}`, src: '知乎日报', minutes: 1, ts: TODAY_NOON }));
     bootWithLog(many);
     await openClipbookReport(getApp());
     const overlay = document.querySelector('.bz-clip-report-overlay') as HTMLElement;
@@ -270,7 +278,7 @@ describe('clipbook 阅读报告弹层', () => {
   });
 
   it('审查修复批 ③：弹层重入先收旧 progress——在途渲染醒来后旧 toast 不泄漏', async () => {
-    const many = Array.from({ length: 500 }, (_, i) => ({ key: `url:k${i}`, title: `篇${i}`, src: '知乎日报', minutes: 1, ts: Date.now() - 3600_000 }));
+    const many = Array.from({ length: 500 }, (_, i) => ({ key: `url:k${i}`, title: `篇${i}`, src: '知乎日报', minutes: 1, ts: TODAY_NOON }));
     bootWithLog(many);
     const first = openClipbookReport(getApp()); // 发起即返回（不 await）：第一轮渲染在途
     const second = openClipbookReport(getApp()); // 立即重入：旧 toast 被收、旧渲染作废
