@@ -22,3 +22,7 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 - bz 与 QuickAdd 的关系从「已解耦」（ADR-0004）变为「功能解耦、入口单向依赖」：bz 只调命令与读文件，QuickAdd 卸载时磁贴点击出人话通知，不炸面板。
 - 快照卡/磁贴/时间线的记账文案对 `记账.js` 的 schema 有最小依赖（`records[].timestamp/date/category/itemName/amount/totalPrice/cancelled`），字段缺省容忍；宏侧重构这些字段须同步 `src/home/accounting.ts`。
 - 别的库（无此宏的用户）装了 bz 也只会看到磁贴点击失败提示，无其他影响——该功能事实上面向本机 vault。
+
+## 补记（2026-11-09）：宏主菜单四项进首页右键
+
+用户要求把宏主菜单四项（记账/数据报告/现有资金/清除历史数据）放进记账磁贴的右键/长按。QuickAdd 只注册一条命令、子菜单在脚本内部，直达契约 = **bz 设标记、脚本认标记**：bz 的四条转发命令（`bz-home-accounting-{record,report,assets,clear}`）执行前放 `globalThis.__BZ_ACCOUNTING_SUB__`（子功能名），宏主入口 `accountingMain` 头部钩子读到即跳过主菜单直进子功能、读完即清；**未打补丁的旧脚本无视标记回落主菜单**（优雅降级，bz 无需感知脚本版本），转发失败时 bz 撤回未读走的标记防劫持下一次主菜单。子功能名与宏主菜单同字（脚本按字认领）。「清除历史数据」菜单标 danger（宏内另有双重确认）。accounting 成为 DOMAIN_MENU **唯一不追加「设置」尾项**的域——它的设置面在宏里，bz 没有设置页。脚本侧改动仅 accountingMain 头部 8 行（vault 内 `CONFIG/SCRIPTS/记账/记账.js`，改前留底 `记账.js.bz-backup-v10.9`）。

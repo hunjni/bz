@@ -8157,6 +8157,27 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 @media (hover: hover) {
   .bz-home-collect:hover { background: var(--bz-surface-hover); }
 }
+
+/* ---- 记账快照卡（ADR-0292）：与今日收集同位拼在预告栏尾部；点卡揭示/收起金额 ---- */
+.bz-home-acc {
+  margin-top: 10px; padding: 10px 12px; border-radius: 8px;
+  background: var(--h-card, var(--background-secondary));
+  cursor: pointer; display: grid; gap: 6px;
+}
+.bz-home-acc-h {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 12px; letter-spacing: .12em; color: var(--bz-text-2);
+}
+.bz-home-acc-row { display: flex; gap: 6px; min-width: 0; font-size: 12px; }
+.bz-home-acc-nm { color: var(--bz-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-home-acc-am { color: #c98a2e; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.bz-home-acc-row--sum { border-top: 1px solid var(--background-modifier-border); padding-top: 6px; }
+.bz-home-acc-row--sum .bz-home-acc-nm { color: var(--bz-text-2); }
+.bz-home-acc-empty { font-size: 12px; color: var(--bz-text-2); }
+.bz-home-acc-go { font-size: 12px; color: var(--bz-text-2); }
+@media (hover: hover) {
+  .bz-home-acc:hover { background: var(--bz-surface-hover); }
+}
 /* ==================== 待办域样式（src/todo/styles.css） ==================== */
 /* 基线（按钮/图标钮/chip/输入/弹窗/空态/平铺选择/面板壳/头行/侧栏/主头行/工具行/搜索/
    移动横滑条）全部消费组件库（src/core/ui/components.css 的 .bz-* 类与 --bz-* token）；
@@ -22362,11 +22383,16 @@ canvas { display: block; }
   box-shadow: inset -3px 0 6px rgba(0, 0, 0, 0.35), 0 14px 22px rgba(0, 0, 0, 0.6);
 }
 }
-.bz-bs-spine.read .stamp {
+/* 印章（ADR-0287/0289）：已读盖「讫」、弃读盖「弃」——同款样式不同字 */
+.bz-bs-spine.read .stamp,
+.bz-bs-spine.abandoned .stamp {
   position: absolute; top: 10px; right: 4px; writing-mode: horizontal-tb;
   font-size: 10px; color: var(--bsw-accent); border: 1px solid var(--bsw-accent);
   border-radius: 2px; padding: 1px 3px; opacity: 0.85; transform: rotate(-8deg);
 }
+/* 弃读书脊：整条压暗 + 微斜（书架上半途撤下的书），与未读倒扣灰区分靠「弃」印 */
+.bz-bs-spine.abandoned { filter: grayscale(0.65) brightness(0.7); }
+.bz-bs-spine.abandoned .bz-bs-spine-title { opacity: 0.7; }
 .bz-bs-spine.reading { transform: translateY(-22px); }@media (hover: hover) {
 
 .bz-bs-spine.reading:hover { transform: translateY(-34px); }
@@ -22378,10 +22404,62 @@ canvas { display: block; }
   box-shadow: 0 3px 6px rgba(0, 0, 0, 0.5);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 84%, 0 100%);
 }
+/* 珍藏星标（ADR-0287）：书脊左上角实心小星，与右上「讫」印对角（已读+珍藏同脊不撞）；
+   accent token 着色随皮肤；纯展示不可点（点书脊仍 = 开借书卡） */
+.bz-bs-spine-fav {
+  position: absolute; top: 6px; left: 2px; writing-mode: horizontal-tb;
+  color: var(--bsw-accent); filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45));
+  pointer-events: none;
+}
+.bz-bs-spine-fav .bz-ic { width: 12px; height: 12px; display: block; }
+.bz-bs-spine-fav svg { fill: currentColor; }
 .bz-bs-spine.unread { filter: grayscale(0.5) brightness(0.82); }
 .bz-bs-spine.unread .bz-bs-spine-title { opacity: 0.75; }@media (hover: hover) {
 
 .bz-bs-spine.unread:hover { filter: grayscale(0.2) brightness(1); }
+}
+
+/* ==================== 书脊右键/长按菜单（ADR-0288；diary 便签菜单同构，纸面 token 随肤） ==================== */
+.bz-bs-ctx {
+  position: fixed; z-index: 30; min-width: 132px;
+  background: var(--bsw-paper); border: 1px solid var(--bsw-line); border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); padding: 4px;
+  display: flex; flex-direction: column;
+}
+.bz-bs-ctx-item {
+  display: flex; align-items: center; gap: 8px;
+  background: none; border: none; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+  padding: 7px 10px; border-radius: 4px; text-align: left; white-space: nowrap;
+}
+.bz-bs-ctx-item .bz-ic { width: 14px; height: 14px; color: var(--bsw-muted); }
+@media (hover: hover) {
+.bz-bs-ctx-item:hover { background: color-mix(in srgb, var(--bsw-paper) 72%, var(--bsw-muted)); }
+.bz-bs-ctx-item:hover .bz-ic { color: var(--bsw-accent); }
+}
+
+/* ==================== 理由弹窗（ADR-0289：珍藏/弃读必填理由；书架墙纸面 token 随肤） ==================== */
+.bz-bs-reason { display: flex; flex-direction: column; gap: var(--bz-space-sm); }
+.bz-bs-reason-label { font-size: var(--bz-font-label); color: var(--bsw-muted); letter-spacing: 1px; }
+.bz-bs-reason-area {
+  width: 100%; min-height: 96px; resize: vertical; box-sizing: border-box;
+  background: color-mix(in srgb, var(--bsw-paper) 85%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 4px;
+  color: var(--bsw-ink); font: inherit; padding: 8px 10px;
+}
+.bz-bs-reason-area:focus { outline: none; border-color: var(--bsw-accent); }
+.bz-bs-reason-foot { display: flex; justify-content: flex-end; gap: var(--bz-space-sm); }
+.bz-bs-reason-btn {
+  display: inline-flex; align-items: center;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 5px 14px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+}
+.bz-bs-reason-btn.primary { color: var(--bsw-accent); border-color: color-mix(in srgb, var(--bsw-accent) 60%, transparent); font-weight: 600; }
+.bz-bs-reason-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+@media (hover: hover) {
+.bz-bs-reason-btn:hover { filter: brightness(1.06); }
 }
 
 .bz-bs-wallnote {
@@ -22428,6 +22506,21 @@ canvas { display: block; }
 .bz-bs-d-body { flex: 1; min-height: 0; overflow-y: auto; }
 .bz-bs-d-title { font-family: var(--bsw-serif); font-size: 23px; letter-spacing: 2px; color: var(--bsw-ink); }
 .bz-bs-d-sub { font-size: var(--bz-font-label); color: var(--bsw-muted); margin: var(--bz-space-xs) 0 var(--bz-space-md); }
+/* 借书卡操作行（ADR-0287）：珍藏 + 标记读完；灰底胶囊贴纸面，选中档描边变 accent、星实心 */
+.bz-bs-d-acts { display: flex; gap: var(--bz-space-sm); margin: 0 0 var(--bz-space-md); }
+.bz-bs-d-act {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: color-mix(in srgb, var(--bsw-paper) 78%, var(--bsw-muted));
+  border: 1px solid var(--bsw-line); border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; font: inherit;
+  font-size: var(--bz-font-label); color: var(--bsw-ink);
+}
+.bz-bs-d-act .bz-ic { width: 14px; height: 14px; }
+@media (hover: hover) {
+.bz-bs-d-act:hover { filter: brightness(1.06); }
+}
+.bz-bs-d-act.on { color: var(--bsw-accent); border-color: color-mix(in srgb, var(--bsw-accent) 60%, transparent); }
+.bz-bs-d-act.on svg { fill: currentColor; }
 .bz-bs-d-quote {
   font-family: var(--bsw-serif); font-size: var(--bz-font-label); line-height: 1.9;
   padding: 0; margin: 0; color: var(--bsw-ink);

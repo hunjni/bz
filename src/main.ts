@@ -140,6 +140,12 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   // 「消费记录」命令（choice uuid 是用户机器本地的，不写死进仓库）；QuickAdd 未启用/
   // 宏缺失给通知。功能全在宏里（记账/数据报告/现有资金/清除），bz 侧只读总账。
   { id: 'bz-home-accounting-run', name: '记账（QuickAdd 消费记录）', icon: DOMAIN_ICONS.accounting, callback: () => runAccounting(getApp()) },
+  // 记账子功能直达（ADR-0292 补记）：首页右键四项同路——转发时带子功能标记，宏主入口
+  // （记账.js accountingMain 头部钩子）读到即跳过主菜单；未打补丁的旧脚本回落主菜单
+  { id: 'bz-home-accounting-record', name: '记账：记一笔', icon: 'pencil-line', callback: () => runAccounting(getApp(), '记账') },
+  { id: 'bz-home-accounting-report', name: '记账：数据报告', icon: 'chart-bar', callback: () => runAccounting(getApp(), '数据报告') },
+  { id: 'bz-home-accounting-assets', name: '记账：现有资金', icon: 'wallet', callback: () => runAccounting(getApp(), '现有资金') },
+  { id: 'bz-home-accounting-clear', name: '记账：清除历史数据', icon: 'trash-2', callback: () => runAccounting(getApp(), '清除历史数据') },
   // 备忘录（memo 域，ADR-0092 起为 memo.json 唯一属主）
   { id: 'bz-memo-open', name: '备忘录', icon: DOMAIN_ICONS.memo, callback: () => openMemoPanel(getApp()) },
   { id: 'bz-memo-add', name: '加备忘录', icon: 'clipboard-list', callback: () => addMemoItem(getApp()) },

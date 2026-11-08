@@ -365,6 +365,15 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
   plan: [
     { label: '打开计划总览', commandId: 'planflow:open-planboard', icon: 'target' },
   ],
+  // 记账（ADR-0292 补记）：宏主菜单四项右键直达——每项一条 bz 转发命令（运行时设直达标记
+  // 再拉起 QuickAdd 命令，见 ./accounting runAccounting；未打补丁的旧脚本回落主菜单）。
+  // 「清除历史数据」宏内有双重确认，菜单标 danger；四项文案与宏主菜单同字（脚本按字认领）。
+  accounting: [
+    { label: '记账', commandId: 'bz-home-accounting-record', icon: 'pencil-line' },
+    { label: '数据报告', commandId: 'bz-home-accounting-report', icon: 'chart-bar' },
+    { label: '现有资金', commandId: 'bz-home-accounting-assets', icon: 'wallet' },
+    { label: '清除历史数据', commandId: 'bz-home-accounting-clear', icon: 'trash-2', kind: 'danger' },
+  ],
     encrypt: [
     { label: '锁定保险库', commandId: 'bz-encrypt-lock-vault', icon: 'lock', keepHome: true },
   ],
@@ -398,9 +407,12 @@ export function settingsMenuAction(id: string): DomainMenuAction {
 }
 
 /** 消费表 = DOMAIN_MENU_RAW 每域动作 + 末尾统一「设置」直达（15 域全追加）；
- *  settings/attach 本就不在 RAW 表内 = 维持不挂浮层，形状契约测试锁死。 */
+ *  settings/attach 本就不在 RAW 表内 = 维持不挂浮层，形状契约测试锁死。
+ *  **唯一例外 = accounting**（ADR-0292 补记）：它的设置面在 QuickAdd 宏里，bz 没有设置页，
+ *  「设置」直达会落到不存在的页——不追加尾项。 */
 export const DOMAIN_MENU: Record<string, DomainMenuAction[]> = Object.fromEntries(
-  Object.entries(DOMAIN_MENU_RAW).map(([id, actions]) => [id, [...actions, settingsMenuAction(id)]]),
+  Object.entries(DOMAIN_MENU_RAW).map(([id, actions]) =>
+    [id, id === 'accounting' ? [...actions] : [...actions, settingsMenuAction(id)]]),
 );
 
 /** 域色（入口行 / 移动瓦片 / 抽屉盒头共用单一口径；未登记的域回落中性灰） */

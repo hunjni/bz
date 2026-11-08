@@ -140,6 +140,26 @@ describe('DOMAIN_MENU 形状', () => {
     expect(item!.keepHome).toBeUndefined();
   });
 
+  it('ADR-0292 补记·记账：宏主菜单四项右键直达，无「设置」尾项（设置面在宏里）', () => {
+    const list = DOMAIN_MENU.accounting;
+    expect(list.map((a) => a.label)).toEqual(['记账', '数据报告', '现有资金', '清除历史数据']);
+    expect(list.map((a) => a.commandId)).toEqual([
+      'bz-home-accounting-record', 'bz-home-accounting-report',
+      'bz-home-accounting-assets', 'bz-home-accounting-clear',
+    ]);
+    // 清除历史数据 = 危险动作红字（宏内还有双重确认兜底）
+    expect(list[3].kind).toBe('danger');
+    expect(list.filter((a) => a.kind === 'danger')).toHaveLength(1);
+    // 无「打开 X」（入口本身就是打开）、无 keepHome（QuickAdd 弹层自己就是界面）
+    for (const a of list) {
+      expect(a.label.startsWith('打开')).toBe(false);
+      expect(a.keepHome).toBeUndefined();
+      expect(a.icon).toBeTruthy();
+    }
+    // 唯一不追加「设置」尾项的域
+    expect(list.some((a) => a.label === '设置')).toBe(false);
+  });
+
   it('2026-09-25 脸谱（people 域，issue 449 D）：入口卡 + 右键两条快捷 + 设置直达', () => {
     // 入口卡：iconOf('people') 走 core/domain-icons 单源（home 的 ICON_KEY 无异名，无需登记）
     const card = DOMAIN_MAP.get('people');
@@ -168,10 +188,11 @@ describe('DOMAIN_MENU 形状', () => {
 });
 
 describe('DOMAIN_MENU 设置直达（2026-09-21 拍板，issues 388）', () => {
-  it('每个有菜单的域末尾统一追加一条「设置」，直达本域设置页', () => {
+  it('每个有菜单的域末尾统一追加一条「设置」，直达本域设置页（唯一例外 = accounting）', () => {
     const ids = Object.keys(DOMAIN_MENU);
-    expect(ids.length).toBe(17); // 15 个有快捷动作的域全追加（issue 449 D 起 people 入表）；settings/attach 本就不在表内
+    expect(ids.length).toBe(18); // 17 个有快捷动作的域（accounting 补入，ADR-0292 补记）；settings/attach 本就不在表内
     for (const id of ids) {
+      if (id === 'accounting') continue; // 唯一无「设置」尾项：设置面在 QuickAdd 宏里，bz 无设置页
       const last = DOMAIN_MENU[id][DOMAIN_MENU[id].length - 1];
       expect(last.label, id).toBe('设置'); // 末位恒为设置项（域动作在前）
       expect(last.label.startsWith('打开'), id).toBe(false); // 不违反「无『打开 X』」契约
@@ -181,8 +202,9 @@ describe('DOMAIN_MENU 设置直达（2026-09-21 拍板，issues 388）', () => {
     }
   });
 
-  it('settingsDeep 域 id 映射：vault→password-vault 异名一处，其余同名直通', () => {
+  it('settingsDeep 域 id 映射：vault→password-vault 异名一处，其余同名直通（accounting 无尾项不参测）', () => {
     for (const [id, list] of Object.entries(DOMAIN_MENU)) {
+      if (id === 'accounting') continue; // 无「设置」尾项（ADR-0292 补记）
       const last = list[list.length - 1];
       expect(last.settingsDeep, id).toBe(id === 'vault' ? 'password-vault' : id);
     }

@@ -158,6 +158,11 @@ export function aggregateByActionDay(
 
 /* ---------- 命令转发（bz-home-accounting-run 的本体） ---------- */
 
+/** 宏主菜单四项的子功能直达名（与脚本侧 mainFunctions 同字——脚本按字认领，别改字面） */
+export type AccountingSubFlow = '记账' | '数据报告' | '现有资金' | '清除历史数据';
+/** 脚本侧直达钩子读的标记键（globalThis；脚本 accountingMain 头部读完即清） */
+export const ACCOUNTING_SUB_FLAG = '__BZ_ACCOUNTING_SUB__';
+
 /**
  * 运行时解析 QuickAdd 注册的消费记录命令：QuickAdd 给 `command: true` 的选择器注册
  * `quickadd:choice:<uuid>`（uuid 机器本地随机），命令名 = 选择器名（Obsidian addCommand
@@ -178,19 +183,36 @@ export function resolveAccountingCommand(app: App): string | null {
   return loose;
 }
 
-/** 磁贴 / 命令面板共用入口：转发 QuickAdd 消费记录宏（解析不到出通知，不崩） */
-export function runAccounting(app: App): void {
+/**
+ * 磁贴 / 命令面板 / 右键菜单共用入口：转发 QuickAdd 消费记录宏（解析不到出通知，不崩）。
+ * 带 `sub` = 子功能直达（首页右键四项，ADR-0292 补记）：执行前先放
+ * `globalThis.__BZ_ACCOUNTING_SUB__`，宏主入口（记账.js accountingMain 头部钩子）读到即
+ * 跳过主菜单直进对应子功能（脚本读完即清；**未打补丁的旧脚本无视标记，回落主菜单**——
+ * 优雅降级，bz 侧无需感知脚本版本）。转发失败时把还没被读走的标记撤掉，免得下一次
+ * 开主菜单被旧标记劫持进子功能。
+ */
+export function runAccounting(app: App, sub?: AccountingSubFlow): void {
   const id = resolveAccountingCommand(app);
   if (!id) {
     notice('没找到 QuickAdd 的「消费记录」命令，请确认 QuickAdd 已启用且宏存在', 'warning');
     return;
   }
+  if (sub) (globalThis as Record<string, unknown>)[ACCOUNTING_SUB_FLAG] = sub;
+  const clearStaleFlag = (): void => {
+    if (!sub) return;
+    const g = globalThis as Record<string, unknown>;
+    if (g[ACCOUNTING_SUB_FLAG] === sub) g[ACCOUNTING_SUB_FLAG] = undefined;
+  };
   try {
     const ret = (app as unknown as { commands: { executeCommandById(id: string): unknown } }).commands.executeCommandById(id);
     if (ret && typeof (ret as Promise<unknown>).catch === 'function') {
-      void (ret as Promise<unknown>).catch(() => notice('记账程序没能启动', 'warning'));
+      void (ret as Promise<unknown>).catch(() => {
+        clearStaleFlag();
+        notice('记账程序没能启动', 'warning');
+      });
     }
   } catch {
+    clearStaleFlag();
     notice('记账程序没能启动', 'warning');
   }
 }
