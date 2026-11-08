@@ -100,9 +100,9 @@ describe('home 活动河 UI（issue 232）', () => {
     expect(overlay.querySelector('[data-home-date]')!.textContent).toMatch(/\d{4}-\d{2}-\d{2} 周/);
     expect(overlay.querySelector('[data-home-close]')).toBeTruthy();
     expect(overlay.querySelectorAll('[data-home-go]').length).toBeGreaterThanOrEqual(DOMAINS.length);
-    // 每行：彩点 + 图标 + 名称 + 计数
+    // 每行：彩点 + 图标 + 名称 + 计数（图标只数域图标 .bz-home-eic——行尾拖柄也带 .bz-ic，ADR-0293）
     expect(overlay.querySelectorAll('.bz-home-erow').length).toBe(DOMAINS.length);
-    expect(overlay.querySelectorAll('.bz-home-erow .bz-ic').length).toBe(DOMAINS.length);
+    expect(overlay.querySelectorAll('.bz-home-erow .bz-home-eic .bz-ic').length).toBe(DOMAINS.length);
   });
 
   it('时间线空态与预告三卡', async () => {

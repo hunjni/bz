@@ -1,13 +1,16 @@
 // @vitest-environment node
 /**
- * 首页入口顺序纯函数（shared.applyOrder / visibleDomains / reorderTo）。
+ * 首页入口顺序纯函数（shared.applyOrder / visibleDomains / reorderTo / reorderSynced）。
  *
  * 2026-09-17 用户点名：「设置面板和首页放到正确的位置，而不是最后」——新增域（游戏库）
  * 当时被排到「设置」后面（持久化顺序里没有它 → 旧口径一律丢到末尾）。现口径：**未列出的域
  * 插到它在 DOMAINS 里声明的前驱之后**。本文件是那条口径的回归守卫（含真实 vault 的现场快照）。
+ *
+ * 2026-11-08 增 reorderSynced（ADR-0293）：拖一次两端同步的落点纯函数——拖动端可见序列
+ * 为主序列，另一端缺位域按原相对序追尾；hidden 清单零改动。
  */
 import { describe, it, expect } from 'vitest';
-import { applyOrder, reorderTo, visibleDomains, DOMAINS, ALL_DOMAIN_IDS, type HomeDomain } from '../../src/home/shared';
+import { applyOrder, reorderTo, reorderSynced, visibleDomains, DOMAINS, ALL_DOMAIN_IDS, type HomeDomain, type HomeOrder } from '../../src/home/shared';
 
 const d = (id: string): HomeDomain => ({ id, commandId: `c-${id}`, name: id, sub: '', icon: 'x' });
 const ids = (list: HomeDomain[]): string[] => list.map((x) => x.id);
@@ -76,6 +79,59 @@ describe('visibleDomains / reorderTo 与新域插位共存', () => {
     expect(all).toHaveLength(DOMAINS.length);
     expect(all).toContain('gameshelf');
     expect(all.indexOf('diary')).toBe(3);
+  });
+});
+
+describe('reorderSynced：拖一次两端同步（ADR-0293）', () => {
+  // 封闭夹具：三域全集且每份顺序都全列——不掺 applyOrder 的「未列出域锚位」，
+  // 那条口径已有上面 applyOrder 组用例守着，这里只看同步落点本身
+  const domains = [d('a'), d('b'), d('c')];
+  const mk = (desk: string[], mob: string[], hiddenDesk: string[] = [], hiddenMob: string[] = []): HomeOrder =>
+    ({ version: 3, desk, mob, hiddenDesk, hiddenMob });
+
+  it('两端原本不同序：桌面拖动 → 两端可见序列同化为拖动端落点', () => {
+    const pair = reorderSynced(mk(['a', 'b', 'c'], ['c', 'b', 'a']), 'desk', 'a', 2, domains);
+    expect(pair.desk).toEqual(['b', 'c', 'a']);
+    expect(pair.mob).toEqual(['b', 'c', 'a']);
+  });
+
+  it('scope=mob 拖动：desk 成为跟随端（连拖动端独有的次序也一并带过去）', () => {
+    const pair = reorderSynced(mk(['a', 'b', 'c'], ['c', 'a', 'b']), 'mob', 'a', 0, domains);
+    expect(pair.mob).toEqual(['a', 'c', 'b']);
+    expect(pair.desk).toEqual(['a', 'c', 'b']);
+  });
+
+  it('拖动端隐藏的域：本端追尾（reorderTo 同款）；另一端缺位域按原相对序追尾', () => {
+    // 桌面可见 [a,b]（c 隐藏），a→1 → 主序列 [b,a]；c 桌面隐藏按原序追尾
+    const pair = reorderSynced(mk(['a', 'b'], ['a', 'c', 'b'], ['c'], []), 'desk', 'a', 1, domains);
+    expect(pair.desk).toEqual(['b', 'a', 'c']);
+    // 移动端 c 不在主序列 → 保持移动端原相对位追尾（c 原在 b 前 → 仍在 b 前）
+    expect(pair.mob).toEqual(['b', 'a', 'c']);
+  });
+
+  it('单端隐藏也能对齐：拖动端隐藏、另一端可见的域在另一端不丢相对序', () => {
+    const pair = reorderSynced(mk(['a', 'b', 'c'], ['a', 'b', 'c'], ['c'], []), 'desk', 'a', 1, domains);
+    expect(pair.desk).toEqual(['b', 'a', 'c']); // c 桌面隐藏，追尾
+    expect(pair.mob).toEqual(['b', 'a', 'c']); // c 移动端可见：不在主序列 → 原相对序追尾
+  });
+
+  it('未知 id 被丢弃、未列出域按声明位补齐（reorderTo 归一化同款），两端仍成对', () => {
+    const pair = reorderSynced(mk(['zz', 'a', 'b'], ['a', 'zz', 'b']), 'desk', 'a', 1, domains);
+    // zz 丢弃 → a 实为第 0 位，拖到 1；c 未列出 → 锚在 b 后
+    expect(pair.desk).toEqual(['b', 'a', 'c']);
+    expect(pair.mob).toEqual(['b', 'a', 'c']);
+  });
+
+  it('越界 toIndex：安全归一不抛错（reorderTo 兜底同款），两端仍成对', () => {
+    const pair = reorderSynced(mk(['a', 'b', 'c'], ['a', 'b', 'c']), 'desk', 'a', 99, domains);
+    expect(pair.desk).toEqual(['a', 'b', 'c']);
+    expect(pair.mob).toEqual(['a', 'b', 'c']);
+  });
+
+  it('空序端：拖另一端时按 DOMAINS 默认序归一（拖一次落盘完整序列，两端成对）', () => {
+    const pair = reorderSynced(mk([], ['b', 'a'], [], []), 'mob', 'a', 0, domains);
+    expect(pair.mob).toEqual(['a', 'b', 'c']);
+    expect(pair.desk).toEqual(['a', 'b', 'c']);
   });
 });
 

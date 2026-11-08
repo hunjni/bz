@@ -7,7 +7,7 @@ import {
   esc, iconSpan, DOMAIN_MAP, domainColor, visibleDomains,
   buildDots, buildNotes, buildPreviews, dotOf, riverCountText, truncateCollect,
   DEFAULT_TIMELINE_FILTER, eventVisible,
-  type RiverData, type RiverWeekDay, type TimelineFilter,
+  type RiverData, type RiverWeekDay, type TimelineFilter, type HomeDomain,
 } from '../../shared';
 
 /* ---------- 面板骨架 ---------- */
@@ -81,12 +81,24 @@ export function weekHtml(week: RiverWeekDay[], todayDateStr: string, selDate: st
 /* ---------- 全部域入口行 ---------- */
 
 /**
+ * 行/瓦片尾部拖柄（ADR-0293 首页本体直接拖，2026-11-08 用户拍板）：六点柄 markup 单源，
+ * 桌面 hover 显现、移动端常显（styles.css）——行本体点击执行/右键菜单/长按抽屉零碰，
+ * 柄把「点」和「拖」正交（起拖点只在柄上，见 ./panel-drag）。柄带键盘语义（↑/↓ 挪一格，
+ * ui.ts 键盘段），与设置编辑器（entry-editor）同一套排序落点（reorderSynced 两端同步）。
+ */
+function gripHtml(d: HomeDomain): string {
+  return '<span class="bz-home-grip" role="button" tabindex="0" data-home-grip="' + d.id + '"'
+    + ' aria-label="调整' + esc(d.name) + '顺序（拖动，或上下方向键）">' + iconSpan('grip-vertical') + '</span>';
+}
+
+/**
  * 全部域入口行。order = 该端持久化顺序、hidden = 隐藏域（两者都空 = 默认全量顺序，
- * 见 shared.visibleDomains）；本层只负责按序渲染可见域，顺序/显隐的编辑在设置弹窗里。
+ * 见 shared.visibleDomains）；本层按序渲染可见域并出拖柄——排序本页直接拖（ADR-0293），
+ * 显隐/移除/加回的编辑在设置面板编辑器里。
  *
  * 2026-09-11 用户要求：**去掉行尾 hover 出现的 `→`**（`bz-home-ego` 已退役）——
  * 它排在灰字之后，等于把灰字顶离了右缘；删掉后灰字（`bz-home-ect`，margin-left:auto）
- * 自然成为行内最后一项、贴右缘。
+ * 贴在拖柄之前。
  */
 export function entriesHtml(data: RiverData, order?: readonly string[], hidden?: readonly string[]): string {
   const dotsMap = buildDots(data);
@@ -97,7 +109,8 @@ export function entriesHtml(data: RiverData, order?: readonly string[], hidden?:
       + '<span class="bz-home-dot bz-home-dot--' + dot + '"></span>'
       + '<span class="bz-home-eic" style="color:' + domainColor(d.id) + '">' + iconSpan(d.icon) + '</span>'
       + '<span class="bz-home-enm">' + esc(d.name) + '</span>'
-      + '<span class="bz-home-ect">' + esc(ct) + '</span></div>';
+      + '<span class="bz-home-ect">' + esc(ct) + '</span>'
+      + gripHtml(d) + '</div>';
   }).join('');
 }
 
@@ -228,7 +241,7 @@ export function nextHtml(data: RiverData, enabled = true): string {
 }
 
 /* ---------- 移动端全部域单列瓦片（桌面隐藏；单列顺序 时间线 → 预告 → 瓦片） ----------
- * order = 移动端持久化顺序、hidden = 隐藏域（与桌面各排各的） */
+ * order = 移动端持久化顺序、hidden = 隐藏域（显隐按端各一份；顺序拖拽两端同步，ADR-0293） */
 
 export function tilesHtml(data: RiverData, order?: readonly string[], hidden?: readonly string[]): string {
   const dotsMap = buildDots(data);
@@ -240,7 +253,8 @@ export function tilesHtml(data: RiverData, order?: readonly string[], hidden?: r
           + '<span class="bz-home-dot bz-home-dot--' + dot + '"></span>'
           + '<span class="bz-home-eic" style="color:' + domainColor(d.id) + '">' + iconSpan(d.icon) + '</span>'
           + '<span class="bz-home-enm">' + esc(d.name) + '</span>'
-          + '<span class="bz-home-ect">' + esc(ct) + '</span></div>';
+          + '<span class="bz-home-ect">' + esc(ct) + '</span>'
+          + gripHtml(d) + '</div>';
       }).join('')
     + '</div>';
 }

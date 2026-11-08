@@ -113,7 +113,7 @@ export const DOMAIN_DOT: Record<string, string> = {
 /** 全量域 id（钉选候选/迷你 chips 遍历顺序） */
 export const ALL_DOMAIN_IDS: string[] = DOMAINS.map((d) => d.id);
 
-/* ---------- 入口顺序（2026-09-10 用户拍板：桌面/移动各排各的，持久化 home.json） ---------- */
+/* ---------- 入口顺序（持久化 home.json；顺序自 ADR-0293 起拖一次两端同步，显隐仍按端各一份） ---------- */
 
 /**
  * 按持久化顺序重排域清单（纯函数，node 可测）。
@@ -171,12 +171,45 @@ export function reorderTo(
   return [...visible, ...all.filter((x) => off.has(x))];
 }
 
-/** 排序作用端：桌面入口行（desk）/ 移动瓦片（mob）——两套顺序互不影响 */
+/**
+ * 跨端同步排序落点（ADR-0293，纯函数，node 可测）：在 scope 端把 id 挪到可见序 toIndex 后，
+ * 返回**两端各自**的完整顺序（desk/mob 成对返回，调用方整体落盘）。
+ *
+ * 口径（2026-11-08 用户拍板「拖一次两端同步」，推翻 2026-09-10「两端互不影响」的顺序半；
+ * 显隐仍按端各一份）：
+ *  - 拖动端的可见序列（reorderTo 同款落点计算，下标只对可见域计数）= 两端共用的**主序列**；
+ *  - 另一端 = 主序列 + 它不在主序列里的域按**原有相对序**追尾。不在主序列的域 = 它自己
+ *    隐藏的 + 拖动端隐藏但它可见的——追尾保证「桌面隐藏的域在移动端不丢相对序、不误显」，
+ *    两端 hidden 清单零改动（本函数只动顺序，返回值不含 hidden 字段）；
+ *  - home.json 结构不变（仍 v3 四数组），变的只是写行为：从「各写各的」改为成对锁步写。
+ */
+export function reorderSynced(
+  order: HomeOrder,
+  scope: HomeOrderScope,
+  id: string,
+  toIndex: number,
+  domains: HomeDomain[] = DOMAINS,
+): { desk: string[]; mob: string[] } {
+  const hidden = hiddenOf(order, scope);
+  const moved = reorderTo(order[scope], id, toIndex, hidden, domains);
+  const main = moved.filter((x) => !new Set(hidden).has(x)); // 主序列 = 拖动端可见序
+  const mainSet = new Set(main);
+  const other: HomeOrderScope = scope === 'desk' ? 'mob' : 'desk';
+  const tail = applyOrder(order[other], domains)
+    .map((d) => d.id)
+    .filter((x) => !mainSet.has(x));
+  return scope === 'desk' ? { desk: moved, mob: [...main, ...tail] } : { desk: [...main, ...tail], mob: moved };
+}
+
+/** 排序作用端：桌面入口行（desk）/ 移动瓦片（mob）——只决定拖拽发生在哪一屏，落盘走 reorderSynced 成对同步（ADR-0293） */
 export type HomeOrderScope = 'desk' | 'mob';
 
 /** 入口顺序持久化形状（home.json / 见 ./order 读写）
- *  v3（2026-09-10 用户拍板「两端互不影响、互相不能修改」）：**顺序与隐藏都按端各一份** ——
- *  在桌面端删掉的域不会从移动端消失，反之亦然。v2 的单一 `hidden` 读取时两端各继承一份（见 ./order）。 */
+ *  v3（2026-09-10 拍板建形）：顺序与隐藏都按端各一份——桌面删掉的域不会从移动端消失，反之亦然；
+ *  v2 的单一 `hidden` 读取时两端各继承一份（见 ./order）。
+ *  2026-11-08 修订（ADR-0293）：**顺序半改为全局一份**——任何一端拖拽（首页本体 / 设置编辑器）
+ *  走 reorderSynced 把可见序列同步到两端，desk/mob 的可见序列自此锁步一致；本接口形状不动
+ *  （每端仍各描述一份完整顺序），变的只是写方；**隐藏半不动**：hiddenDesk/hiddenMob 仍互不影响。 */
 export interface HomeOrder {
   version: number;
   desk: string[];

@@ -13,8 +13,9 @@
  *  - 全部键直绑，首页每次打开现读（见 ui.ts readHomeSettings），改完再开即生效。
  *  - 「入口」= 首页入口的顺序与显隐，**内联在面板里**编辑（custom 行 + ./entry-editor，
  *    不再开浮层弹窗、不再有「编辑入口…」按钮，也不再挂说明小字行）。
- * **按端各一份、互不影响**：桌面端只显示/只改桌面那套（顺序 + 隐藏），
- * 移动端只显示/只改移动那套 —— 由 entry-editor 依环境判定，schema 层不传端。
+ * **按端渲染、顺序拖拽跨端同步**（ADR-0293，2026-11-08）：桌面端只显示桌面那套、移动端只
+ * 显示移动那套（隐藏清单按端各一份，entry-editor 依环境判定，schema 层不传端）；
+ * 排序落点走 shared.reorderSynced 两端同步——与首页本体拖拽同一份顺序。
  * 数据落 home.json（见 ./order），与首页渲染共用 shared.visibleDomains 同一口径。
  */
 import { getApp } from '../core/app';

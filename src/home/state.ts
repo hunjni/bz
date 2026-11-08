@@ -23,7 +23,7 @@ export interface HomeState {
   river: RiverData | null;
   /** 活动河采集失败标记（H12）：失败出「采集失败 + 重试」空态，与「加载中」骨架区分 */
   riverFailed: boolean;
-  /** 入口顺序（打开时读 home.json；空数组 = 用 DOMAINS 默认顺序）。desk/mob 两套互不影响 */
+  /** 入口顺序（打开时读 home.json；空数组 = 用 DOMAINS 默认顺序）。拖拽落盘走 reorderSynced 两端同步（ADR-0293） */
   order: HomeOrder;
   /**
    * 番茄钟界面相位（打开/刷新面板时读一次）——入口菜单那**唯一**一条番茄钟项的文案/命令由它决定

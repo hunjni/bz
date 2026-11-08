@@ -13,8 +13,9 @@
  *    抽屉盒头 = 域彩色图标 + 域名 + 入口行右侧那行灰字（markup 见 render.sheetHeadHtml）；
  *    动态文案按 `dynamic` 槽位改写（focus → 开始/停止专注；pause → 暂停/继续专注，
  *    读 ./state.H.pomodoroPhase → shared.pomodoroMenuAction）；`keepHome` 的即时类动作不关面板。
- *  - 入口顺序 / 显隐：**本页不做任何编辑交互**，统一由「设置 → 首页入口」弹窗打理
- *    （顺序两端各一套 + 隐藏域，存 home.json，见 ./order）；本页只按序渲染可见域。
+ *  - 入口顺序：**本页可直接拖**（ADR-0293，2026-11-08 拍板；./panel-drag 拖柄拖拽 +
+ *    shared.reorderSynced 跨端同步，拖一次两端一致）；显隐/移除/加回仍统一在
+ *    「设置 → 首页入口」编辑器打理（存 home.json，见 ./order）。两处编辑同一份顺序。
  *  - 时间线：小橘行为流痕迹 + 规则点评（✦ 域内自算，非 AI 调用）；痕迹**新 → 旧**排
  *    （2026-09-17 用户点名；翻转在 render 层，见 ./layouts/river/render flowHtml）
  *  - 明天预告：复习/剪藏/日记三张规则卡，点击直达
@@ -25,7 +26,7 @@ import type { IconName } from 'obsidian';
 import { registerPanelEsc, unregisterPanelEsc } from '../core/esc-manager';
 import { bindMaskDismiss } from '../core/mask-dismiss';
 import { trapPanelFocus } from '../core/ui/focus-trap';
-import { notice } from '../core/notice';
+import { notice, notifySaveError } from '../core/notice';
 import { mountIcons, uiEmpty, uiBtn, uiResizable } from '../core/ui';
 import { topifyZ } from '../core/dom';
 import { attachItemActions, type ItemAction } from '../core/item-actions';
@@ -35,12 +36,14 @@ import { H } from './state';
 import { DOMAIN_MAP } from './domains';
 import {
   DOMAIN_MENU, pomodoroMenuAction,
-  DEFAULT_TIMELINE_FILTER, timelineRangeDays, type TimelineFilter,
+  DEFAULT_TIMELINE_FILTER, timelineRangeDays, hiddenOf, visibleDomains, reorderSynced,
+  type TimelineFilter, type HomeOrderScope,
 } from './shared';
 import type { PomodoroPhase } from '../core/pomodoro-phase';
 import { isFocusingPhase } from '../core/pomodoro-phase';
 import { collectRiver, type RiverData } from './river';
-import { loadHomeOrder } from './order';
+import { loadHomeOrder, saveHomeConfig } from './order';
+import { attachPanelDrag } from './panel-drag';
 import { motionDaySwitch, motionPanelIn, motionPanelOut, motionRendered, motionWeekPop } from './motion';
 import {
   headDateText, panelFrameHtml, loadingEntriesHtml, loadingFlowHtml, flowFailedHtml,
@@ -275,10 +278,31 @@ export function showOverlay(): void {
 /* ---------- 事件 ---------- */
 
 function bindEvents(overlay: HTMLElement, app: any): void {
-  // 键盘可达性：role=button 元素响应 Enter/Space（button 换 div 后的补偿）
+  // 键盘可达性：role=button 元素响应 Enter/Space（button 换 div 后的补偿）+ 拖柄 ↑/↓ 排序
   overlay.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
     const t = e.target as HTMLElement;
+    // 拖柄键盘排序（ADR-0293，编辑器 ui P3-5 同款）：↑/↓ 在可见序列内挪一格，
+    // 落盘（跨端同步）+ 重渲 + 焦点跟柄（renderAll 的 focusKeyOf 认 data-home-grip）
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      const grip = t.closest('[data-home-grip]') as HTMLElement | null;
+      if (!grip) return;
+      const scope: HomeOrderScope | null = grip.closest('[data-home-entries]')
+        ? 'desk'
+        : grip.closest('[data-home-tiles]')
+          ? 'mob'
+          : null;
+      if (!scope) return;
+      const id = grip.dataset.homeGrip || '';
+      const visible = visibleDomains(H.order[scope], hiddenOf(H.order, scope));
+      const from = visible.findIndex((d) => d.id === id);
+      if (from < 0) return;
+      const to = from + (e.key === 'ArrowUp' ? -1 : 1);
+      if (to < 0 || to >= visible.length) return; // 已在端头：不响（不吞按键，留给滚动）
+      e.preventDefault();
+      applyEntryReorder(scope, id, to);
+      return;
+    }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
     const el = t.closest('[role="button"]') as HTMLElement | null;
     if (el) {
       e.preventDefault();
@@ -293,6 +317,8 @@ function bindEvents(overlay: HTMLElement, app: any): void {
       closeOverlay();
       return;
     }
+    // 拖柄只管拖（ADR-0293）：柄上的 click 不执行域命令（含 Enter/Space 在柄上触发的 click）
+    if (t.closest('[data-home-grip]')) return;
     const go = t.closest('[data-home-go]') as HTMLElement | null;
     if (go) {
       const id = go.dataset.homeGo || '';
@@ -390,6 +416,25 @@ function runCommandAndRefresh(commandId: string, app: any, busyText?: string): v
 
 /* ---------- 入口行交互：域快捷菜单 ---------- */
 
+/**
+ * 拖拽/键盘排序统一落点（ADR-0293）：reorderSynced 算出两端同步对 → 整份写盘 → 全量重渲。
+ * 落盘失败不静默（编辑器 H13 同刀）：静默回弹会让用户以为排序已存。saveHomeConfig 经
+ * enqueueFileTask 串行；重渲读的已是新 H.order，磁盘写异步落地。
+ */
+function applyEntryReorder(scope: HomeOrderScope, id: string, toIndex: number): void {
+  const pair = reorderSynced(H.order, scope, id, toIndex);
+  H.order = { ...H.order, desk: pair.desk, mob: pair.mob };
+  void saveHomeConfig(H.order, H.appRef ?? undefined).catch((e) => notifySaveError(e, '入口顺序'));
+  renderAll();
+}
+
+/** 挂首页本体拖拽（ADR-0293）：整列行互为让位邻居；不足 2 行没有可排性，不挂 */
+function mountPanelDrag(container: HTMLElement, scope: HomeOrderScope): void {
+  const rows = rowEls(container);
+  if (rows.length < 2) return;
+  for (const el of rows) attachPanelDrag(el, { scope, rows, onDrop: applyEntryReorder });
+}
+
 /** 容器内的入口元素（桌面容器只有入口行、移动容器只有瓦片） */
 function rowEls(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>('.bz-home-erow, .bz-home-m-tile'));
@@ -448,6 +493,9 @@ function attachRowMenu(el: HTMLElement, app: any, river: RiverData): void {
     menuHeadHtml: menuHeadHtml(d, river),
     menuClass: 'bz-home-menu',
     sheetClass: 'bz-home-menu',
+    // 拖柄让位（ADR-0293）：按在拖柄上的长按不弹抽屉/菜单（柄是排序手势起点，见 ./panel-drag）；
+    // 右键点柄走「让位区放行原生菜单」同一分支，不弹域菜单也不拦浏览器
+    longPressFilter: (e) => !((e?.target as HTMLElement | null)?.closest?.('[data-home-grip]')),
   });
 }
 
@@ -463,11 +511,17 @@ function mountRowInteractions(overlay: HTMLElement, app: any, river: RiverData):
   const narrow = w > 0 && w <= 768;
   if (w === 0 || !narrow) {
     const entries = overlay.querySelector<HTMLElement>('[data-home-entries]');
-    if (entries) for (const el of rowEls(entries)) attachRowMenu(el, app, river);
+    if (entries) {
+      for (const el of rowEls(entries)) attachRowMenu(el, app, river);
+      mountPanelDrag(entries, 'desk');
+    }
   }
   if (w === 0 || narrow) {
     const tiles = overlay.querySelector<HTMLElement>('[data-home-tiles]');
-    if (tiles) for (const el of rowEls(tiles)) attachRowMenu(el, app, river);
+    if (tiles) {
+      for (const el of rowEls(tiles)) attachRowMenu(el, app, river);
+      mountPanelDrag(tiles, 'mob');
+    }
   }
 }
 
@@ -478,6 +532,10 @@ function mountRowInteractions(overlay: HTMLElement, app: any, river: RiverData):
  *  重建后对等价新元素回焦；找不到（域被隐藏等）即放弃，不抢焦点。 */
 function focusKeyOf(el: Element | null): { attr: string; value: string } | null {
   if (!el) return null;
+  // 拖柄优先于行（ADR-0293）：键盘排序后焦点落回柄，连续 ↑/↓ 不丢位——柄在行内，
+  // closest 会同时命中 data-home-go，必须先查柄
+  const grip = el.closest('[data-home-grip]') as HTMLElement | null;
+  if (grip) return { attr: 'data-home-grip', value: grip.dataset.homeGrip || '' };
   const go = el.closest('[data-home-go]') as HTMLElement | null;
   if (go) return { attr: 'data-home-go', value: go.dataset.homeGo || '' };
   const wk = el.closest('[data-home-weekday]') as HTMLElement | null;

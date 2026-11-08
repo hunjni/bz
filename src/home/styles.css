@@ -111,11 +111,41 @@
 .bz-home-eic .bz-ic { width: 17px; height: 17px; }
 /* 2026-09-09 去加粗：入口名/瓦片名不再加粗（用户拍板） */
 .bz-home-enm { font-size: 12.5px; font-weight: 400; }
-/* 灰字计数 = 行内**最后一项**，margin-left:auto 推到右缘
-   （2026-09-11 用户要求：去掉行尾 hover 的 `→`（bz-home-ego 已退役），灰字贴右） */
+/* 灰字计数：margin-left:auto 推到右缘、贴在拖柄之前
+   （2026-09-11 用户要求：去掉行尾 hover 的 `→`（bz-home-ego 已退役）；拖柄接管行尾位，
+   见下段 ADR-0293） */
 .bz-home-ect { margin-left: auto; font-size: var(--bz-font-caption); color: var(--h-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* ---- 拖拽排序已撤：入口顺序/显隐统一在「设置 → 首页入口」弹窗里打理（2026-09-10 用户拍板） ---- */
+/* ---- 首页本体拖拽排序（ADR-0293，2026-11-08 用户拍板，推翻同日早先「拖拽排序已撤」） ----
+   拖柄在入口行/瓦片尾部（markup 单源 render.gripHtml）：桌面 hover 显现、移动端常显
+   （触屏无 hover，常显才可发现）；行本体点击执行/右键菜单/长按抽屉零碰——柄把「点」和
+   「拖」正交（起拖点只在柄上，见 panel-drag.ts）。拖拽上下文/让位类与面板拖拽缩放
+   （ADR-0084，uiResizable）无交集。 */
+.bz-home-grip { display: inline-flex; align-items: center; flex: none; color: var(--h-dim); cursor: grab; opacity: 0; transition: opacity .15s ease; }
+.bz-home-grip .bz-ic { width: 14px; height: 14px; }
+/* 拖柄手势起点即定界：touch-action none 拦滚动（进行中的手势中途改它不生效——起点即柄，
+   静态声明安全，E 修复教训的正面用法）；面板拖拽缩放挂在面板壳上，与此无交集 */
+.bz-home-grip { touch-action: none; }
+@media (hover: hover) {
+.bz-home-erow:hover .bz-home-grip, .bz-home-m-tile:hover .bz-home-grip { opacity: 1; }
+}
+/* 键盘聚焦（Tab 到柄）也显现：hover 消失的键盘用户能看到自己在操作哪一行 */
+.bz-home-erow:focus-within .bz-home-grip, .bz-home-m-tile:focus-within .bz-home-grip { opacity: 1; }
+.bz-home-row-drag .bz-home-grip { opacity: 1; }
+/* 移动档（@container 768 断点，桌面窄窗口同切）：瓦片柄常显 */
+@container (max-width: 768px) {
+  .bz-home-m-tile .bz-home-grip { opacity: 1; }
+}
+/* 让位动画底座：行位移走 transform 过渡（panel-drag applyShift 靠它「滑」过去）；
+   浮起行不吃过渡（跟手要即时，编辑器 .bz-home-ent-drag 同款） */
+.bz-home-panel .bz-home-erow, .bz-home-panel .bz-home-m-tile { transition: transform .16s cubic-bezier(.2, .7, .3, 1); }
+/* 拖拽期间：列表别响应长按/选择（手指还在屏上，选中文本会打断观感） */
+[data-home-entries]:has(.bz-home-row-drag), [data-home-tiles]:has(.bz-home-row-drag) { user-select: none; -webkit-user-select: none; }
+/* 拖拽中的行：浮起 + 阴影（位移由 JS 写 transform）。特异性随行过渡规则（0,2,0），
+   transition:none 才压得住——跟手要即时（编辑器 .bz-home-ent-drag 同款） */
+.bz-home-panel .bz-home-row-drag { position: relative; z-index: 3; background: var(--h-card); border-radius: var(--bz-radius-sm); box-shadow: var(--shadow-s); opacity: .95; transition: none; }
+/* 让位中的邻居行：反向位移一格（垫在浮起行下面，别抢 z） */
+.bz-home-row-shift { position: relative; z-index: 1; }
 
 /* ---- 时间线（原型 .flow/.ev） ---- */
 /* V4 拍板：时间线整体成白卡，卡内虚线轨道（随内容滚、与彩点同锚对齐）

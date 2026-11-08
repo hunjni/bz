@@ -2,12 +2,12 @@
  * 「首页入口」内联编辑器（设置面板 → 首页 → **入口**组；2026-09-10 用户拍板）。
  *
  * 形态演进：浮层弹窗（带遮罩/ESC）→ **面板内联**（settings.ts 用 custom 行挂进插槽）。
- * **按端各一份、互不影响、互相不能修改**（用户拍板）：
- *  - 桌面端打开设置面板 → 只显示、只修改 `desk` 那套（顺序 + hiddenDesk）；
- *  - 移动端打开 → 只显示、只修改 `mob` 那套（顺序 + hiddenMob）；
- *  - 没有「桌面/移动」切换段 —— 另一端的数据本端既看不到也改不到。
- * 为何不做成可切：两端屏幕上的入口形态本就不同（桌面是入口行、移动是单列瓦片），
- * 在一端调另一端的顺序只能靠想象；拍板结论是各端只调自己。
+ * **按端渲染、顺序拖拽跨端同步**（ADR-0293，2026-11-08 修订；显隐仍按端各一份）：
+ *  - 桌面端打开设置面板 → 只显示 `desk` 那套（顺序 + hiddenDesk）；移动端 → `mob` 那套；
+ *  - 没有「桌面/移动」切换段 —— 另一端的**隐藏清单**本端看不到也改不到（2026-09-10 拍板保留）；
+ *  - 但**排序落点走 shared.reorderSynced**：本端拖拽/键盘排序把可见序列作为主序列同步到两端
+ *    （首页本体拖拽同口径，拖一次两端一致）——2026-09-10「各端只调自己」自此只对显隐成立，
+ *    两端形态不同（桌面入口行 / 移动瓦片）不再构成两份顺序的理由（用户拍板「拖一次两端同步」）。
  *
  * 版式（2026-09-11 用户拍板）：
  *  - **无说明小字**（原「拖动排序 · 点 × 移除…」灰字删除）；
@@ -37,7 +37,7 @@ import { mountIcons } from '../core/ui';
 import { iconSpan } from '../core/ui/str';
 import type { App } from 'obsidian';
 import {
-  esc, DOMAINS, domainColor, hiddenOf, visibleDomains, reorderTo,
+  esc, DOMAINS, domainColor, hiddenOf, visibleDomains, reorderSynced,
   type HomeDomain, type HomeOrder, type HomeOrderScope,
 } from './shared';
 import { loadHomeOrder, saveHomeConfig } from './order';
@@ -91,15 +91,17 @@ export function mountHomeEntryEditor(body: HTMLElement, app: App): void {
     order = scope === 'mob' ? { ...order, hiddenMob: ids } : { ...order, hiddenDesk: ids };
   }
 
-  /** 覆盖本端的顺序（另一端原样保留） */
-  function setScopeOrder(ids: string[]): void {
+  /** 排序落点：跨端同步对（ADR-0293）——本端可见序列成为两端共用的主序列，hidden 清单不动 */
+  function applyReorder(id: string, to: number): void {
     if (!order) return;
-    order = scope === 'mob' ? { ...order, mob: ids } : { ...order, desk: ids };
+    const pair = reorderSynced(order, scope, id, to);
+    order = { ...order, desk: pair.desk, mob: pair.mob };
   }
 
   function persist(): void {
     if (!order) return;
-    // 提交读到的整份 order（含另一端），本端编辑不动另一端；
+    // 提交读到的整份 order（含另一端）——顺序对已由 applyReorder 经 reorderSynced 两端同步
+    // （ADR-0293），hidden 只有本端被 setHidden 动过，另一端隐藏清单原样保留；
     // 失败不再静默（H13）：静默回弹会让用户以为排序已存。
     // 文案收编 core notifySaveError 单源（review-deep 一致#3）
     void saveHomeConfig(order, app).catch((e) => {
@@ -212,7 +214,7 @@ export function mountHomeEntryEditor(body: HTMLElement, app: App): void {
       render();
       return;
     }
-    setScopeOrder(reorderTo(order[scope], id, to, hiddenOf(order, scope)));
+    applyReorder(id, to);
     persist();
     render(id || undefined); // 拖拽落点后焦点跟行（键盘/连续整理场景不丢位）
   }
@@ -310,7 +312,7 @@ export function mountHomeEntryEditor(body: HTMLElement, app: App): void {
     const to = from + (e.key === 'ArrowUp' ? -1 : 1);
     if (to < 0 || to >= visibleNow.length) return; // 已在端头：不响（不吞按键，留给滚动）
     e.preventDefault();
-    setScopeOrder(reorderTo(order[scope], id, to, hiddenOf(order, scope)));
+    applyReorder(id, to);
     persist();
     render(id);
   });
