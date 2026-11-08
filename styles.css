@@ -6497,10 +6497,13 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 }
 .bz-diary-scene.bz-diary-single .bz-diary-wsp-sheet { width: 100%; }
 .bz-diary-wsp-day { flex: none; }
-/* 素纸不铺格线：落笔前后不突变换版（原型口径） */
+/* 素纸不铺格线：落笔前后不突变换版（原型口径）。
+   溢出走原生滚动（Obsidian 主题同款滚动条，域规禁自绘 thumb）：写显式不是为了「能滚」
+   ——textarea 本来就滚——是为了挂 overscroll-behavior，滚到头不把底下的书页带着滚。 */
 .bz-diary-wsp-area {
   flex: 1; margin-top: 12px; width: 100%;
   resize: none;
+  overflow-y: auto; overscroll-behavior: contain;
   font-family: inherit; font-size: 17px; line-height: 27px;
   color: var(--bz-diary-ink); caret-color: var(--bz-diary-seal-red);
 }
@@ -6522,6 +6525,16 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   background: transparent; border: 0; box-shadow: none;
 }
 .bz-diary-wsp-area::placeholder { color: var(--bz-diary-ink-faint); }
+/* ---------- 软键盘让位（窄屏压缩态；ui.ts 的 visualViewport 监听挂 .bz-diary-wsp--kbd） ----------
+   键盘弹出时正文可见底沿必须落在键盘上沿之上——光标那行永远看得见（2026-11-08 用户实测：
+   整屏纸的下半截被键盘盖住，打到那儿就「看不见自己在打什么」）。限高值（键盘上沿 − 正文
+   顶沿 − 气口）由 JS 发号 `--bz-diary-kbd-area-max`（几何值，同 --bz-diary-book-zoom 先例），
+   这里只消费。chips / 落笔行原地不动：被键盘盖住，收键盘（纸复原）即回来。
+   min-height 是横屏小键盘的保底：min 压过 max，正文再挤也不归零。 */
+.bz-diary-wsp--kbd .bz-diary-wsp-area {
+  max-height: var(--bz-diary-kbd-area-max, none);
+  min-height: 72px;
+}
 .bz-diary-wsp-tools {
   flex: none; display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
   padding: 8px 0 4px; max-height: 108px; overflow: auto;
@@ -7432,6 +7445,18 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
      一天一卷，一天装不下就滚完再说 —— 滚到顶 / 底再继续滚才换上下一天
      （判在 ui.ts bindChrome 的滚轮/触摸边判里）。 */
   .bz-diary-scene .bz-diary-page-inner { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+  /* ---------- 写作内页：顶锚限高摊纸（2026-11-08 用户实测反馈） ----------
+     整屏纸的下半截永远在软键盘后面（100vh 不随键盘缩，摊纸期间视口变化又故意让路
+     不重排——见 ui.ts onResize），正文打到那儿就「看不见自己在打什么」。纸改顶锚
+     七成：底下露出书页——但点不动（.bz-diary-wsp 仍整页盖住书页，「草稿在时不许
+     翻页」的护栏是物理事实），点死区 = 收软键盘（bindWrite 死区分流），键盘一收纸
+     涨回全高、落笔行回来。键盘摊着时的正文让位见 .bz-diary-wsp--kbd 一段。 */
+  .bz-diary-scene .bz-diary-wsp { cursor: default; }
+  .bz-diary-scene .bz-diary-wsp-sheet { height: 70%; cursor: text; }
+  /* 「— 新的一页 —」跟着纸底边走：压着层高 70% 算，纸底边上 18px（层高 100% 时
+     calc(30% + 18px) = 原 bottom: 18px 的同款关系）。 */
+  .bz-diary-scene .bz-diary-wsp-pageno { bottom: calc(30% + 18px); }
 }
 
 /* 扉页整页已废:书名/目录/印章那套随"目录改由书口索引抽纸承担"一并删掉,
