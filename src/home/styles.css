@@ -470,22 +470,22 @@
    （诊断同时证明 BZG 1.39.3 / QuickAdd 2.6.0 / is-phone 本来就在手机上，与同步、设备类、
    断点统统无关）。手机端由宏 v10.13 的**结构化行内补丁**钉死（实测 92vw 精确命中、
    左右各 14px 居中）；bz 侧这两条是桌面与「无宏世界」的对位保险：
-   ① 宽文本域变体：无条件 width = min(92vw, 40rem)——40rem = QuickAdd 桌面档自身宽度
-     （rem 随根字号），桌面像素级不变；92vw = 任何手机视口都留边。min-width:0 必须显式
+   ① 宽文本域变体：无条件 width = min(70vw, 40rem)——40rem = QuickAdd 桌面档自身宽度
+     （rem 随根字号），桌面像素级不变；70vw = 任何手机视口都留边（数值定版 70%，用户拍板）。min-width:0 必须显式
      压回（min-width 会压过 width）；display:block 让 auto 边距真正居中。
    ② 单行 input 变体（宏实际在用的）：限 ≤640px 视口（桌面该输入框本来就不溢出，不动）。
    高度/定位/动画/弹窗本体一概不碰，维持 QuickAdd 原样。 */
 .qaWideInputPrompt .wideInputPromptInputEl {
   display: block;
   min-width: 0;
-  width: min(92vw, 40rem);
+  width: min(70vw, 40rem);
   margin-inline: auto;
 }
 @media (max-width: 640px) {
   .qaInputPrompt input[type="text"] {
     display: block;
     min-width: 0;
-    width: 92vw;
+    width: 70vw;
     margin-inline: auto;
   }
 }
