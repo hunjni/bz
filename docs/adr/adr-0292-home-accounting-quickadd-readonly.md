@@ -51,4 +51,6 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 
 **4f（v10.17 真终版）：自己管键盘也输了（该机 visualViewport 不上报键盘），改借 Obsidian 骨架。** vv 跟随实测无效——该 WebView 键盘弹出时连可见视口都不变。最后注意到 QuickAdd 原弹窗在**同一台机器**上能躲键盘（首张截图实证），它靠的就是 Obsidian Modal 骨架 → 终版 `new params.obsidian.Modal`（QuickAdd 给用户脚本传了整个 obsidian 模块）承载卡片：宽度等视觉仍走 inline（`min(70vw, 40rem)` 居中），**定位/键盘/遮罩/Esc/动画全归 Obsidian 管**。教训收束：**在宿主应用里做 UI，宿主自带的骨架（Modal）优先于任何手搓 fixed 浮层——键盘这类平台行为只有宿主知道怎么处理。**
 
+**4g（v10.18）：借了骨架还得压过它的皮肤表。** v10.17 垂直方向（键盘）成立，宽度却回到全出血——手机上 Obsidian 以带 `!important` 的规则把 `.is-phone .modal` 钉成全宽（QuickAdd 原弹窗全出血的来源），普通行内宽度压不过作者样式表的 `!important`；行内宽度加 `!important` 后反压（行内 !important 在作者来源里优先级最高）。宽度口径不变 `min(70vw, 40rem)`。
+
 **跨插件耦合口径**（bz CSS 侧）：依赖 QuickAdd 内部类名，改名即静默回落、功能不炸，注释写明依赖与版本。不动宏的bz原则不破——宏仍是唯一写者，这次是宏给自己开着的弹窗掐宽度，bz 侧零新依赖。「bz 不做录入 UI」不变：限宽是视觉兜底，不是录入面。
