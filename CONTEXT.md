@@ -322,7 +322,7 @@ _Avoid_: 闪念（旧功能名，仅存于「闪念笔记」文档类型语义�
 
 **闪念笔记 (Flash Note)**: 卡片盒目录下的快速笔记**文档类型**（path-classify 分类 `'flash'`；smartcat 观察来源标签与 credibility 0.9 档位沿用此词汇）。注意与「第二大脑」功能相区分：前者是笔记类型，后者是管理/检索它们的功能模块。
 
-**日常收集 (Collect)**: 独立域 `src/collect/`（2026-11-05 自 bz fork issue 246 整体移植）：灵感与素材的快速收集——每分类一个 md（`collectFolderPath` 默认 `我的/日常收集`），归属标题 `## 非文件收集`，条目行 `- YY/MM/DD-HH:MM:SS 内容`（与 QuickAdd 宏同格式共写）；多行输入按行拆条共用同一时间戳；内置 16 分类（空设置回落）；命令 bz-collect-open（分类启动器面板）/bz-collect-capture（统一捕获弹窗）/bz-collect-selection（选区收集）+ 每分类一条直达命令；首页入口卡「今日 N 条」+ 右栏「今 日 收 集」快照卡（随预告栏消隐）。
+**日常收集 (Collect)**: 独立域 `src/collect/`（2026-11-05 自 bz fork issue 246 整体移植）：灵感与素材的快速收集——每分类一个 md（`collectFolderPath` 默认 `我的/日常收集`），归属标题 `## 非文件收集`，条目行 `- YY/MM/DD-HH:MM:SS 内容`（与 QuickAdd 宏同格式共写）；多行输入按行拆条共用同一时间戳；内置 16 分类（空设置回落）；命令 bz-collect-open（分类启动器面板）/bz-collect-capture（统一捕获弹窗）/bz-collect-selection（选区收集）+ 每分类一条直达命令（`bz-collect-<分类名>`，启动时按清单注册，增删分类重启后刷新，ADR-0294）；首页入口卡「今日 N 条」+ 右键分类直达捕获（平铺全部分类，点分类 = 直达该分类捕获输入，ADR-0294）+ 右栏「今 日 收 集」快照卡（随预告栏消隐）。
 **计划卡 (Plan)**: 首页唯一**外部插件卡**（2026-11-05 自 bz fork ADR-0132/票 304 融合）：命令 = planflow 插件既有命令 `planflow:open-planboard`（无 bz- 前缀，planflow 未启用走失败提示）；计数「今日打卡 done/total」= 只读解析 PlanFlow 每日笔记（`CONFIG/计划/计划{年}/每日/YYYY-MM-DD.md`）的「## ✅ 今日打卡」小节（parsePlanCheckins 纯函数）；只读契约——文件缺失/解析失败一律留 0 回落副题，不建文件不写盘；不读 planflow 设置（用户改过 rootPath 时计数隐藏，已知限制）。_Avoid_: 往 planflow 目录写任何文件。_Avoid_: 把条目行当数据源解析出结构（只认标准时间戳行）。
 
 **记账总账 (Ledger)**: QuickAdd 宏「消费记录」（vault 内 `CONFIG/SCRIPTS/记账/记账.js`）的专属数据文件 `CONFIG/SCRIPTS/记账/记账总账.json`——记录/分类/预算/资金账户/转账/待扣款/股票持仓都在里面。**外部事实源：QuickAdd 宏是唯一写者，bz 全程只读**；读取走 `fileIfExists` + `readJsonIfExists` 裸路径，缺失不建文件、解析失败静默回落。_Avoid_: 往记账总账.json 写任何东西；用 jsonFileStore 读它（缺文件会自动建，危险）；把数据搬进 bz 存储（迁域须另立 ADR）。

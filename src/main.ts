@@ -69,7 +69,7 @@ import { unloadReadingReport } from './reading-report';
 import { openCinema, addCinemaItem, openCinemaAnalysis, pickRandomCinema, unloadCinema } from './cinema';
 import { migrateCinemaFolder } from './cinema/migrate';
 import { openCinemaExport, openCinemaDedupe } from './cinema';
-import { openCollectPanel, openCollectCapture, captureSelection, categoryCommandId } from './collect';
+import { openCollectPanel, openCollectCapture, captureSelection, categoryCommandId, getCategories, openCategoryCapture } from './collect';
 // 游戏库（gameshelf 域，issue 368：Steam 直连自动拉库，我的/游戏/*.md 一作一笔记）
 import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf, unloadGameshelf } from './gameshelf';
 // 书架墙（bookshelf 域，新域与书库并存；不修改旧书库代码；读书报告内嵌为面板内视图）
@@ -519,6 +519,22 @@ export default class BzPlugin extends Plugin {
         name: `运行工具：${dockToolLabel(entry)}`,
         icon: DOMAIN_ICONS.dock,
         callback: this.withNoteHook(() => void runToolDirect(getApp(), entry.id)),
+      });
+      this.registeredCommandIds.push(cmdId); // 卸载随 registeredCommandIds 一并摘除
+    }
+
+    // 日常收集分类直达命令（ADR-0294）：每分类一条汉字 id 命令（bz-collect-<分类名>，原用户
+    // 决策 9：自用裸调用直观优先，Obsidian 支持非 ASCII id），首页右键分类项与命令面板同路。
+    // 分类是**运行时数据**（⚙️ 里可增删改），进不了 COMMANDS 静态表——与上面工具坞直达同一款
+    // 动态注册；启动后新增/删除的分类**重启后生效**（命令表没有安全的运行时增删口子，见工具坞
+    // 那段注释），首页菜单不受此限（每次渲染实时读清单，见 home/ui.ts attachRowMenu）。
+    for (const cat of getCategories()) {
+      const cmdId = categoryCommandId(cat.name);
+      (this.app as any).commands.addCommand({
+        id: cmdId,
+        name: `日常收集：${cat.name}`,
+        icon: DOMAIN_ICONS.collect,
+        callback: this.withNoteHook(() => openCategoryCapture(getApp(), cat.name)),
       });
       this.registeredCommandIds.push(cmdId); // 卸载随 registeredCommandIds 一并摘除
     }

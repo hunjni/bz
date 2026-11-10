@@ -323,3 +323,18 @@ describe('DOMAIN_MENU busyText 槽位（eff P3-2：慢动作 busy 反馈）', ()
     expect(busy.sort()).toEqual(['gameshelf:立即同步', 'secondbrain:重建索引']);
   });
 });
+
+describe('collect 分类直达底座（ADR-0294）', () => {
+  it('静态表恒两条：收集内容 + 设置；分类直达项不进静态表（运行时经 ui.ts 注入）', () => {
+    // 分类项的命令 id 是汉字（bz-collect-<分类名>），过不了本文件形状守卫的 ^bz-[a-z0-9-]+$，
+    // 也进不了上面的全表遍历——注入点在 home/ui.ts attachRowMenu（挂菜单时现读分类清单），
+    // 见 tests/collect/category-menu.test.ts 的注入侧守卫。
+    const list = DOMAIN_MENU.collect;
+    expect(list.map((a) => a.label)).toEqual(['收集内容', '设置']);
+    expect(list[0].commandId).toBe('bz-collect-capture');
+    expect(list[0].icon).toBe('pencil-line');
+    // 尾项设置直达同全局口径（collect 设置页同名直通，SETTINGS_DOMAIN_KEY 无异名）
+    expect(list[1].commandId).toBe('bz-settings-panel-open');
+    expect(list[1].settingsDeep).toBe('collect');
+  });
+});

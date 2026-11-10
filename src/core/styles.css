@@ -701,6 +701,10 @@ button.bz-flow-dialog-action.bz-flow-dialog-danger:not(.bz-flow-dialog-cta) {
 .bz-item-menu {
   position: fixed;
   min-width: 180px; max-width: 320px;
+  /* 限高滚动兜底（ADR-0294）：collect 首页右键平铺 16 分类 + 2 项 ≈ 570px+，矮窗口会顶出视口底、
+     尾部项点不到（positionMenu 只平移不缩）。70vh 对全库短菜单（≤6 项）从不触发 = 纯安全网；
+     移动端长按抽屉（.bz-item-sheet-body）本就 70vh 内滚，两端口径一致。滚动条走主题原生样式。 */
+  max-height: 70vh; overflow-y: auto;
   padding: var(--bz-space-xs);
   /* 变量兜底链不是洁癖：测试环境只 mock 了 --background-primary，**没有 --background-secondary**
      → 直接 var(--background-secondary) 解析失败 = 菜单透明（2026-09-11 用户实测报的 bug）。

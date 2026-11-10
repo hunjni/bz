@@ -6,6 +6,7 @@
  * 各一条汉字 id 命令（用户决策 9：自用裸调用直观优先，Obsidian 支持非 ASCII id）。
  */
 import { openCollectCapture } from './ui';
+import { getCategories } from './data';
 
 export { openCollectPanel, closeCollectPanel, openCollectCapture, captureSelection, openCollectSettings, unloadCollect, collectSettingsSchema } from './ui';
 export {
@@ -27,4 +28,14 @@ export function categoryCommandId(name: string): string {
 /** 分类命令回调：直达该分类的捕获输入（跳过分类选择步） */
 export function openCategoryCapture(app: any, name: string): void {
   openCollectCapture(app, name);
+}
+
+/**
+ * 分类直达菜单项清单（ADR-0294）：首页 collect 卡右键在「收集内容」与「设置」之间插入本清单，
+ * 每条 = 直达该分类捕获弹窗。映射归 collect（哪些分类、什么命令 id、什么图标是本域知识），
+ * 插到菜单哪个位置归 home/ui.ts；每次调用实时读分类清单（⚙️ 改完下次开首页即生效）。
+ * 图标统一 inbox（与磁贴/ribbon 同源，一组同图标 = 同类动作 × N，用户拍板不逐条配图）。
+ */
+export function categoryMenuActions(): { label: string; commandId: string; icon: string }[] {
+  return getCategories().map((c) => ({ label: c.name, commandId: categoryCommandId(c.name), icon: 'inbox' }));
 }

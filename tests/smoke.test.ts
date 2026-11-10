@@ -9,6 +9,7 @@ import { MockVault } from './mock-vault';
 import { resetObsidianMocks, getNoticeMessages, hasNotice, clearNotices } from './mock-obsidian-entry';
 import { notify } from '../src/core/notice';
 import { serializeDiaryEntryFile } from '../src/core/diary-format';
+import { DEFAULT_COLLECT_CATEGORIES, categoryCommandId } from '../src/collect';
 
 // ai-agent 域解散后的新注册点隔离：ensureMemoFileSync/ensureFavoritesFileSync 换 spy
 // （vi.mock 局部替换，其余导出保持真实实现，命令回调冒烟等用例不受影响）
@@ -165,6 +166,10 @@ const EXPECTED_COMMAND_IDS = [
   'bz-data-checkup-open',
   // 工具坞（dock 域，ADR-0235）
   'bz-dock-open',
+  // 日常收集分类直达（ADR-0294）：main.ts 运行时注册的动态段（进不了 COMMANDS 静态表），
+  // 测试环境设置未注入 collectCategories → 回落内置 16 分类。id 单源抄自
+  // DEFAULT_COLLECT_CATEGORIES × categoryCommandId——16 个汉字 id 在这里手抄必漂移。
+  ...DEFAULT_COLLECT_CATEGORIES.map((c) => categoryCommandId(c.name)),
 ];
 
 /** 内存"磁盘"存储：模拟 Obsidian 插件的 data.json 持久层 */

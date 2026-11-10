@@ -42,6 +42,7 @@ import {
 import type { PomodoroPhase } from '../core/pomodoro-phase';
 import { isFocusingPhase } from '../core/pomodoro-phase';
 import { collectRiver, type RiverData } from './river';
+import { categoryMenuActions } from '../collect';
 import { loadHomeOrder, saveHomeConfig } from './order';
 import { attachPanelDrag } from './panel-drag';
 import { motionDaySwitch, motionPanelIn, motionPanelOut, motionRendered, motionWeekPop } from './motion';
@@ -455,8 +456,13 @@ function rowEls(container: HTMLElement): HTMLElement[] {
 function attachRowMenu(el: HTMLElement, app: any, river: RiverData): void {
   const d = DOMAIN_MAP.get(el.dataset.homeGo || '');
   if (!d) return;
-  const menu = DOMAIN_MENU[d.id];
+  let menu = DOMAIN_MENU[d.id];
   if (!menu || !menu.length) return;
+  // collect 分类直达（ADR-0294）：实时分类清单插成直达捕获项——「收集内容」之后、「设置」（恒尾项）之前。
+  // 菜单挂在每次渲染后（mountRowInteractions），分类清单即挂载时现读：⚙️ 改完分类下次开首页就生效；
+  // 命令面板侧的同名命令由 main.ts 启动时注册，改分类后重启才刷新（与工具坞直达同一口径）。
+  // 汉字命令 id 过不了 DOMAIN_MENU 形状守卫（^bz-[a-z0-9-]+$），故走注入不进静态表。
+  if (d.id === 'collect') menu = [...menu.slice(0, -1), ...categoryMenuActions(), menu[menu.length - 1]];
   const actions: ItemAction[] = menu.map((a) => {
     // 相位敏感项：静态声明只是 idle 兜底，这里按实时相位整体换掉（见 shared.pomodoroMenuAction）
     const spec = a.dynamic === 'phase' ? { ...a, ...pomodoroMenuAction(H.pomodoroPhase) } : a;
