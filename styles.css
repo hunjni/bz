@@ -8216,20 +8216,21 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 /* ---- 记账输入弹窗移动端限宽（ADR-0292 补记三）----
    记账的录入框是 QuickAdd 的 inputPrompt 弹窗（bz 不做录入 UI，ADR-0292；跨插件样式依赖，
    类名锁 QuickAdd 2.6.0 的 .qaWideInputPrompt / .wideInputPromptInputEl，它改样式这里会静默
-   回落到其默认全宽，功能不炸）。QuickAdd 自带样式在 ≤540px 屏把输入框
-   width/min-width/max-width 全设 100%——手机上贴满全宽、几乎顶出屏幕边。
-   判定走**纯视口媒体查询**，断点逐字对齐 QuickAdd 自己的 540px 分档：它那套全宽规则在
-   哪台机器生效，这里的收紧规则就在哪台生效——不认 .is-phone/.is-mobile 设备类（2026-11-10
-   第一版用 .is-phone 在用户安卓机上没咬住，设备类是 Obsidian 按机型拍的，不如视口可靠）。
-   不动弹窗定位/动画，只掐两刀：弹窗本体 max-width:100vw 兜住超屏（桌面布局跑到窄屏的
-   情形），输入框 ≤540px 收到 92vw 居中（display:block 是为了让 auto 边距真正居中；
-   min-width:0 必须显式压回——QuickAdd 的 min-width:100% 会压过 max-width，不覆盖等于没限）。
-   ≥541px 一律不碰，桌面 40rem 布局维持 QuickAdd 原样。
-   手机端的送达通道是**宏侧样式注入**（记账.js v10.10 入口注入带编号 style，见 ADR-0292
+   回落到其默认全宽，功能不炸）。QuickAdd 自带样式分两档：≤540px 屏输入框全宽 100%
+   （贴满屏幕边）；≥541px 屏固定 40rem=640px——**视口落在 541-640px 的大屏手机两头都漏**
+   （640px 输入框塞进 ~600px 屏 = 贴满全宽，2026-11-10 用户手机实测嫌疑正是这个区间）。
+   判定走**纯视口媒体查询**，不认 .is-phone/.is-mobile 设备类（第一版用 .is-phone 在用户
+   安卓机上没咬住，设备类是 Obsidian 按机型拍的，不如视口可靠）；断点取 **640px = 40rem**：
+   视口窄于输入框自身上限时必满宽，收 92vw 居中；>640px 时 40rem 放得下且 QuickAdd 自带
+   max-width:100% 兜底，一律不碰，桌面布局原样。
+   只掐两刀：弹窗本体 max-width:100vw 兜住超屏（不碰定位/动画）；输入框 ≤640px 收到
+   92vw 居中（display:block 让 auto 边距真正居中；min-width:0 必须显式压回——min-width
+   会压过 max-width，不覆盖等于没限）。
+   手机端的送达通道是**宏侧样式注入**（记账.js v10.11 入口注入带编号 style，见 ADR-0292
    补记三）——bz 的 CSS 走 .obsidian/plugins 通道到不了手机；这段 CSS 是桌面窄窗口与
-   「bz 装进手机」世界的双保险，两处掐的宽度口径一致（92vw 居中）。 */
+   「bz 装进手机」世界的双保险，两处掐的宽度口径一致（92vw 居中、640 断点）。 */
 .qaWideInputPrompt .wideInputPromptInputEl { min-width: 0; }
-@media (max-width: 540px) {
+@media (max-width: 640px) {
   .qaWideInputPrompt .modal { max-width: 100vw; }
   .qaWideInputPrompt .wideInputPromptInputEl {
     display: block;
