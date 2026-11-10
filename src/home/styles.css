@@ -474,7 +474,7 @@
    情形），输入框 ≤540px 收到 92vw 居中（display:block 是为了让 auto 边距真正居中；
    min-width:0 必须显式压回——QuickAdd 的 min-width:100% 会压过 max-width，不覆盖等于没限）。
    ≥541px 一律不碰，桌面 40rem 布局维持 QuickAdd 原样。
-   手机端的送达通道是**宏侧 DOM 补丁**（记账.js v10.10 入口包壳 inputPrompt，见 ADR-0292
+   手机端的送达通道是**宏侧样式注入**（记账.js v10.10 入口注入带编号 style，见 ADR-0292
    补记三）——bz 的 CSS 走 .obsidian/plugins 通道到不了手机；这段 CSS 是桌面窄窗口与
    「bz 装进手机」世界的双保险，两处掐的宽度口径一致（92vw 居中）。 */
 .qaWideInputPrompt .wideInputPromptInputEl { min-width: 0; }

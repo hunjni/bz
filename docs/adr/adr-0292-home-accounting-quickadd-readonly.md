@@ -31,7 +31,7 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 
 决策 4 的「金额默认打码」实车一天即撤销：用户原话「打码了我自己都看不到了」——快照卡与时间线金额改**明文**，揭示态（ui 会话内状态）、`maskAmounts`、`FlowOpts.maskAccounting`、点卡切换整体退役；快照卡点击改回「拉起记账程序」（`data-home-go="accounting"`，与今日收集卡同款入口语义，磁贴与卡片同路）。口径分家与 cancelled 排除不变。
 
-## 补记三（2026-11-10）：输入弹窗移动端限宽（实车三版，最终 = bz CSS 双保险 + 宏侧 DOM 补丁主通道）
+## 补记三（2026-11-10）：输入弹窗移动端限宽（实车三版，最终 = bz CSS 双保险 + 宏侧样式注入主通道）
 
 用户报告：手机上记账的**输入框横向几乎顶出屏幕边**（截图实证：QuickAdd inputPrompt 全出血贴边，92vw 边距完全没出现）。排查结论：录入 UI 全在 QuickAdd 的 `inputPrompt` 弹窗（宏 98 处 UI 调用全是 `quickAddApi.inputPrompt`/`suggester`，自身零 CSS、零 Modal），QuickAdd 自带样式在 ≤540px 屏给输入框 `width/min-width/max-width` 全 100%——手机上就是贴满全宽的文本域，这是 QuickAdd 的默认设计，不是宏或 bz 引入的回归。suggester（71 处选择列表）走 Obsidian 原生 `FuzzySuggestModal`，移动端由核心适配，检查后不动。
 
@@ -39,6 +39,7 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 
 1. **bz CSS + `.is-phone` 设备类**：用户安卓机实测没生效——设备类是 Obsidian 按机型拍的，不可靠。
 2. **bz CSS + 纯视口媒体查询**（`@media (max-width:540px)`，断点逐字对齐 QuickAdd 自己的分档；掐两刀：弹窗本体 `max-width:100vw`，输入框 `92vw` 居中，`min-width:0` 显式压回——`min-width` 会压过 `max-width`）：写法本身成立，仍在 master（桌面窄窗口生效、也兜「bz 装进手机」的世界），**但用户安卓机二次实测仍然全出血——bz 的 CSS 根本没到手机**。反推：bz 住在 `.obsidian/plugins/`，而用户的手机同步通道只证明覆盖 vault 内容目录（宏 `CONFIG/SCRIPTS/记账/记账.js` 与总账数据都在手机上跑），`.obsidian/` 是否同步未知——大概率不同步。
-3. **宏侧 DOM 补丁（终版主通道，记账.js v10.10）**：`accountingMain` 入口给 `params.quickAddApi.inputPrompt` 包壳（`__bzNarrow` 标记防重复包壳）——调原生拿到 promise 后轮询等弹窗进 DOM（50ms×20 ≈ 1s），把文本域限到 `92vw` 居中、弹窗 `max-width:100vw`。选择器取 `.qaWideInputPrompt, .quickAddModal` 的**最后一个**（前者是 Prompt 子类、后者是 QuickAdd 全系弹窗基类，后者比前者耐版本 churn）；类名将来变了只是掐不到、静默回落全宽，功能不炸。**选宏做主通道的理由：宏是唯一被证明能到手机的通道**（用户在手机上记账跑的就是这份脚本），改一处入口 27 个调用点全覆盖；桌面宽窗口不受影响（92vw 比文本域自身 40rem 上限还宽 = 没限）。改前留底 `记账.js.bz-backup-v10.9b`。
+3. **宏侧样式注入（终版主通道，记账.js v10.10）**：`accountingMain` 入口注入一段带编号的 `<style id="bz-accounting-narrow-input">`（幂等：有 id 就不重复注入；try/catch 兜底，失败只打日志不拦记账流程）。样式内容与 bz CSS 同口径（`.qaWideInputPrompt` 限宽 92vw 居中 + `min-width:0` 压回 + 弹窗 `max-width:100vw`，断点 540px 逐字对齐），另加 `.quickAddModal textarea` 作通用回落。注入一次本次会话全弹窗受控，**零竞态**——中间版曾用「inputPrompt 包壳 + 轮询改 DOM」（50ms×20），被样式注入取代（轮询有竞态，样式表在弹窗打开前就位）。类名将来变了只是掐不到、静默回落全宽，功能不炸。**选宏做主通道的理由：宏是唯一被证明能到手机的通道**（用户在手机上记账跑的就是这份脚本），一处注入 27 个调用点全覆盖；桌面宽窗口不受影响（92vw 比文本域自身 40rem 上限还宽 = 没限）。改前留底 `记账.js.bz-backup-v10.9b`。
+4. **同步到位判据（肉眼版）**：三次「修好了手机还是老样子」的根因怀疑都是**新东西没被同步送到手机**（前两版 CSS 在 `.obsidian/plugins/` 里，同步存疑；宏在 `CONFIG/` 里，用户在手机记账证明这个通道活着）。为免再盲改，v10.10 把主菜单标题带上版本戳（「💰 请选择记账功能 v10.10」）——手机上看到 v10.10 = 新宏已到；看不到 = 同步没到，别再改代码，先修同步。
 
 **跨插件耦合口径**（bz CSS 侧）：依赖 QuickAdd 内部类名，改名即静默回落、功能不炸，注释写明依赖与版本。不动宏的bz原则不破——宏仍是唯一写者，这次是宏给自己开着的弹窗掐宽度，bz 侧零新依赖。「bz 不做录入 UI」不变：限宽是视觉兜底，不是录入面。
