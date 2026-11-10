@@ -53,4 +53,6 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 
 **4g（v10.18）：借了骨架还得压过它的皮肤表。** v10.17 垂直方向（键盘）成立，宽度却回到全出血——手机上 Obsidian 以带 `!important` 的规则把 `.is-phone .modal` 钉成全宽（QuickAdd 原弹窗全出血的来源），普通行内宽度压不过作者样式表的 `!important`；行内宽度加 `!important` 后反压（行内 !important 在作者来源里优先级最高）。宽度口径不变 `min(70vw, 40rem)`。
 
+**4h（v10.19）：连 modalEl 也让出去，卡片挂自建节点。** v10.18 仍全出血——modalEl 是 Obsidian 的地盘（手机样式表之外，键盘处理器也会用行内 !important 改写它，时机在 open/键盘事件之后）。终版结构：modalEl 只透明化（`background/border/box-shadow: transparent/none !important`），`titleEl` 隐藏，**70vw 卡片挂自建 div（.bz-acc-prompt-card）放进 contentEl**——Obsidian/主题/键盘处理器都不知道这个节点存在，宽度在结构上不可被夺走。至此唯一不能输的层面（我们独占的节点）承载了唯一要改的属性（宽度）。
+
 **跨插件耦合口径**（bz CSS 侧）：依赖 QuickAdd 内部类名，改名即静默回落、功能不炸，注释写明依赖与版本。不动宏的bz原则不破——宏仍是唯一写者，这次是宏给自己开着的弹窗掐宽度，bz 侧零新依赖。「bz 不做录入 UI」不变：限宽是视觉兜底，不是录入面。
