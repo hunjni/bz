@@ -55,4 +55,6 @@ vault 里有一套日常在用的记账程序：QuickAdd 宏「日常时间记�
 
 **4h（v10.19）：连 modalEl 也让出去，卡片挂自建节点。** v10.18 仍全出血——modalEl 是 Obsidian 的地盘（手机样式表之外，键盘处理器也会用行内 !important 改写它，时机在 open/键盘事件之后）。终版结构：modalEl 只透明化（`background/border/box-shadow: transparent/none !important`），`titleEl` 隐藏，**70vw 卡片挂自建 div（.bz-acc-prompt-card）放进 contentEl**——Obsidian/主题/键盘处理器都不知道这个节点存在，宽度在结构上不可被夺走。至此唯一不能输的层面（我们独占的节点）承载了唯一要改的属性（宽度）。
 
+**4i（v10.21，桌面截图破案）：v10.17-20 的卡片从未渲染过——Modal 缺 app 参数，四轮全部静默回落原生弹窗。** 用户发来**桌面端**截图（右上角 X、标题靠左、按钮右下）——这些是 QuickAdd 原生弹窗的特征，说明桌面与手机上跑的一直是回落路径的原生框，此前对 v10.17/18/19 的所有「反馈」其实都在描述原生弹窗。根因：`new ObsidianModal()` 没传 app——QuickAdd 自家全部 Modal 子类都 `super(app)`（grep 其 bundle 逐字确认），Obsidian 的 Modal 缺 app 在 open() 即抛，被 try/catch 接住转回落，**无任何用户可见痕迹**（只有 console 一条日志）。修复 = `new ObsidianModal(params.app)` + 安装成功打日志。教训：**「静默回落」是把双刃剑**——功能不炸的代价是失败不可见，连改四版没人发现跑的是旧路径；给回落路径也配一条 console 标记（或首个版本先不做回落、让失败炸出来）是必须的。桌面截图这类「第三方实况」再次立功：桌面端与手机同代码，可在 PC 快速迭代，不用每次同步手机。
+
 **跨插件耦合口径**（bz CSS 侧）：依赖 QuickAdd 内部类名，改名即静默回落、功能不炸，注释写明依赖与版本。不动宏的bz原则不破——宏仍是唯一写者，这次是宏给自己开着的弹窗掐宽度，bz 侧零新依赖。「bz 不做录入 UI」不变：限宽是视觉兜底，不是录入面。
