@@ -1,20 +1,22 @@
 // @vitest-environment node
 /**
- * PlanFlow 每日笔记解析单点（core/plan-note，ADR-0296）：
- *  - parsePlanCheckins：打卡小节计数（home 计划卡口径，自 tests/home/plan-checkins.test.ts 迁移）；
- *  - parsePlanCheckinLines：结构化行（元数据剥离 / 家族标签 / emoji 与「（实 N篇）」保留）；
- *  - parsePlanGoalSpecs：年度计划 frontmatter 窄解析（真实缩进 2/4/6/8 空格 + readerAnchors 噪音）；
- *  - buildPlanMirrorBlock：保真镜像块（父行顶格 + 子行缩进、父行勾选态合成、goals 缺失退化平铺）。
+ * PlanFlow 每日笔记解析单点（core/plan-note，ADR-0296/0297）：
+ *  - parsePlanCheckins：打卡小节计数（home 计划卡口径，ADR-0132 原语义）；
+ *  - parsePlanCheckinLines：结构化行（元数据剥离 / 家族标签）；
+ *  - parsePlanGoalSpecs：年度计划 frontmatter 窄解析（真实缩进 + readerAnchors 噪音）；
+ *  - buildPlanMirrorSplit：大项/子项拆分（ADR-0297：跟踪=大项、代办=子项，勾选原样不合成）；
+ *  - setPlanCheckState：定点回写（只翻勾选括号，其余字节不动，不增删行）。
  */
 import { describe, expect, it } from 'vitest';
 import {
-  buildPlanMirrorBlock,
+  buildPlanMirrorSplit,
   matchesModeLine,
   parsePlanCheckins,
   parsePlanCheckinLines,
   parsePlanGoalSpecs,
   planAnnualNotePath,
   planDailyNotePath,
+  setPlanCheckState,
 } from '../../src/core/plan-note';
 
 describe('路径常量（单点：home 计划卡与 diary 镜像共用，别处不得再写字面量）', () => {
@@ -95,7 +97,7 @@ describe('parsePlanCheckinLines（结构化行）', () => {
   });
 });
 
-// 真实年度计划形态（缩进 2/4/6/8 空格；阅读带 readerAnchors 超长行与 structure 块当噪音）
+// 真实年度计划形态（缩进 2/4/6/8 空格；阅读带 readerAnchors 超长行当噪音）
 const ANNUAL_FIXTURE = [
   '---',
   'type: yearly',
@@ -142,7 +144,6 @@ const ANNUAL_FIXTURE = [
   '        start: 2026-11-09',
   '        mode: diary',
   '  运动:',
-  '    action: 每天半小时',
   '    daily: true',
   '    goals:',
   '      - name: 拉升',
@@ -208,21 +209,21 @@ describe('parsePlanGoalSpecs（年度计划窄解析）', () => {
 
 describe('matchesModeLine（planflow ADR-0006 同款判定）', () => {
   const litFloor = { plan: '笔记复习', name: '文献复习', floor: 5, unit: '篇' };
-  it('floor>0：以目标名开头且含「配额+单位」才算模式行（实读后缀不影响）', () => {
+  it('floor>0：以目标名开头且含「配额+单位」才算子项（实读后缀不影响）', () => {
     expect(matchesModeLine('🗣️ 文献复习 5篇（实 7篇）', litFloor)).toBe(true);
     expect(matchesModeLine('文献复习 5篇', litFloor)).toBe(true);
     expect(matchesModeLine('文献复习（实 7篇）', litFloor)).toBe(false); // 缺 5篇 配额字样
-    expect(matchesModeLine('笔记复习', litFloor)).toBe(false); // 父行不是模式行
+    expect(matchesModeLine('笔记复习', litFloor)).toBe(false); // 大项不是子项
   });
 
-  it('floor=0：去 emoji 后须与目标名全等', () => {
+  it('floor=0：去 emoji 后须与目标名全等（同名无 floor = 大项，不算子项）', () => {
     const g = { plan: '日记', name: '日记', floor: 0, unit: '个' };
     expect(matchesModeLine('📝 日记', g)).toBe(true);
     expect(matchesModeLine('日记（实 1个）', g)).toBe(false);
   });
 });
 
-// 真实每日笔记形态（2026-11-11 实测数据；含大小项并存与实读后缀）
+// 真实每日笔记形态（2026-11-11 实测；父行在前、子行散在文件尾部——PlanFlow 惰性补写常态）
 const DAILY_FIXTURE = [
   '# 日程规划',
   '',
@@ -232,9 +233,9 @@ const DAILY_FIXTURE = [
   '## ✅ 今日打卡',
   '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]] #计划/复盘 🛫 2026-11-11 📅 2026-11-11',
   '- [x] 📖 阅读 #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
-  '- [x] 🗣️ 笔记复习 #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
+  '- [ ] 🗣️ 笔记复习 #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
   '- [x] 📝 日记 #计划/日记 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 运动 每天半小时 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
+  '- [ ] 运动 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
   '- [x] 🗣️ 文献复习 5篇（实 7篇） #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
   '- [x] 拉升 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
   '- [ ] 八段锦 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
@@ -243,98 +244,99 @@ const DAILY_FIXTURE = [
   '## 📝 今日总结',
 ].join('\n');
 
-describe('buildPlanMirrorBlock（保真镜像，ADR-0296 用户拍板 Q9-A）', () => {
-  it('真实数据：父行顶格 + 量化子行缩进，计划外行不进来，计数含合成态', () => {
-    const r = buildPlanMirrorBlock(DAILY_FIXTURE, ANNUAL_FIXTURE);
-    expect(r.lines).toEqual([
-      '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]',
-      '- [x] 📖 阅读',
-      '- [x] 🗣️ 笔记复习',
-      '  - [x] 🗣️ 文献复习 5篇（实 7篇）',
-      '- [x] 📝 日记',
-      '- [ ] 运动 每天半小时',
-      '  - [x] 拉升 1次',
-      '  - [ ] 八段锦 1次',
-      '  - [ ] 平板撑 3组',
+describe('buildPlanMirrorSplit（大项/子项拆分，ADR-0297）', () => {
+  it('真实数据：大项进跟踪、子项进代办，勾选原样（不合成「子全勾」）', () => {
+    const r = buildPlanMirrorSplit(DAILY_FIXTURE, ANNUAL_FIXTURE);
+    expect(r.parents.map((p) => `${p.checked ? 'x' : ' '} ${p.text}`)).toEqual([
+      '  📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]',
+      'x 📖 阅读',
+      '  🗣️ 笔记复习',
+      'x 📝 日记',
+      '  运动',
     ]);
-    expect(r.total).toBe(9);
-    expect(r.done).toBe(5);
-  });
-
-  it('父行勾选态合成：子行全勾 → 父行算勾（PlanFlow 语义「父勾或子全勾」）', () => {
-    const md = [
-      '## ✅ 今日打卡',
-      '- [ ] 运动 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-      '- [x] 拉升 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-      '- [x] 八段锦 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-      '- [x] 平板撑 3组 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-    ].join('\n');
-    const annual = [
-      '---',
-      'plans:',
-      '  运动:',
-      '    goals:',
-      '      - name: 拉升',
-      '        unit: 次',
-      '        floor: 1',
-      '      - name: 八段锦',
-      '        unit: 次',
-      '        floor: 1',
-      '      - name: 平板撑',
-      '        unit: 组',
-      '        floor: 3',
-      '---',
-    ].join('\n');
-    const r = buildPlanMirrorBlock(md, annual);
-    expect(r.lines).toEqual([
-      '- [x] 运动',
-      '  - [x] 拉升 1次',
-      '  - [x] 八段锦 1次',
-      '  - [x] 平板撑 3组',
+    expect(r.children.map((c) => `${c.checked ? 'x' : ' '} ${c.text}`)).toEqual([
+      'x 🗣️ 文献复习 5篇（实 7篇）',
+      'x 拉升 1次',
+      '  八段锦 1次',
+      '  平板撑 3组',
     ]);
-    expect(r.done).toBe(4);
+    // 「笔记复习」自己没勾，不因子项勾了而显示勾（严格 1:1）
+    expect(r.parents.find((p) => p.text === '🗣️ 笔记复习')?.checked).toBe(false);
   });
 
-  it('action 清掉后父行变裸计划名，层级不变形', () => {
-    const md = [
-      '## ✅ 今日打卡',
-      '- [ ] 运动 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
-      '- [ ] 拉升 1次 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
-    ].join('\n');
-    const annual = [
-      '---',
-      'plans:',
-      '  运动:',
-      '    daily: true',
-      '    goals:',
-      '      - name: 拉升',
-      '        unit: 次',
-      '        floor: 1',
-      '---',
-    ].join('\n');
-    expect(buildPlanMirrorBlock(md, annual).lines).toEqual([
-      '- [ ] 运动',
-      '  - [ ] 拉升 1次',
-    ]);
+  it('年度计划缺失 → 无子项判定，全部算大项（退化不炸）', () => {
+    const r = buildPlanMirrorSplit(DAILY_FIXTURE, '');
+    expect(r.children).toHaveLength(0);
+    expect(r.parents).toHaveLength(9);
   });
 
-  it('年度计划缺失 → 无模式行判定，全部顶格平铺（退化不炸）', () => {
-    const r = buildPlanMirrorBlock(DAILY_FIXTURE, '');
-    expect(r.lines.every((l) => !l.startsWith('  '))).toBe(true);
-    expect(r.lines).toHaveLength(9);
-    expect(r.done).toBe(5); // 无合成：按行原样勾选数（阅读/笔记复习/日记/文献复习/拉升）
-  });
-
-  it('目标名与计划名同字面（日记）且无父行 → 模式行保持顶层（planflow 同款）', () => {
+  it('目标名与计划名同字面且无 floor（日记）→ 大项不冤枉成子项', () => {
     const md = '## ✅ 今日打卡\n- [x] 📝 日记 #计划/日记 🛫 2026-11-11 📅 2026-11-11';
-    const r = buildPlanMirrorBlock(md, ANNUAL_FIXTURE);
-    expect(r.lines).toEqual(['- [x] 📝 日记']);
+    const r = buildPlanMirrorSplit(md, ANNUAL_FIXTURE);
+    expect(r.parents).toHaveLength(1);
+    expect(r.children).toHaveLength(0);
   });
 
-  it('无家族标签行顶格保留（计划里手动加的行不丢）', () => {
+  it('家族只有子项行（大项被删）→ 只进代办，跟踪不显示该家族', () => {
+    const md = '## ✅ 今日打卡\n- [x] 拉升 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11';
+    const annual = '---\nplans:\n  运动:\n    goals:\n      - name: 拉升\n        unit: 次\n        floor: 1\n---';
+    const r = buildPlanMirrorSplit(md, annual);
+    expect(r.parents).toHaveLength(0);
+    expect(r.children.map((c) => c.text)).toEqual(['拉升 1次']);
+  });
+
+  it('无家族标签行算大项（顶格保留）', () => {
     const md = '## ✅ 今日打卡\n- [ ] 临时插的手写项\n- [x] 📖 阅读 #计划/阅读 🛫 2026-11-11 📅 2026-11-11';
-    const r = buildPlanMirrorBlock(md, ANNUAL_FIXTURE);
-    expect(r.lines).toEqual(['- [ ] 临时插的手写项', '- [x] 📖 阅读']);
-    expect(r.total).toBe(2);
+    const r = buildPlanMirrorSplit(md, ANNUAL_FIXTURE);
+    expect(r.parents.map((p) => p.text)).toEqual(['临时插的手写项', '📖 阅读']);
+    expect(r.children).toHaveLength(0);
+  });
+});
+
+describe('setPlanCheckState（定点回写，ADR-0132 契约修订）', () => {
+  const MD = [
+    '# 日程规划',
+    '',
+    '## ✅ 今日打卡',
+    '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]] #计划/复盘 🛫 2026-11-11 📅 2026-11-11',
+    '- [x] 🗣️ 文献复习 5篇（实 7篇） #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
+    '',
+    '## 📝 今日总结',
+  ].join('\n');
+
+  it('按展示文本命中并翻勾：只动勾选括号，emoji/正文/（实 N篇）/标签/日期一字不动', () => {
+    const r = setPlanCheckState(MD, '📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]', true);
+    expect(r.flipped).toBe(true);
+    expect(r.content).toContain('- [x] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]] #计划/复盘 🛫 2026-11-11 📅 2026-11-11');
+    expect(r.content).toContain('- [x] 🗣️ 文献复习 5篇（实 7篇）'); // 别的原样
+  });
+
+  it('已勾的再翻成勾 → flipped=false 原样返回（幂等）', () => {
+    const r = setPlanCheckState(MD, '🗣️ 文献复习 5篇（实 7篇）', true);
+    expect(r.flipped).toBe(false);
+    expect(r.content).toBe(MD);
+  });
+
+  it('取消勾选：[x] → [ ]', () => {
+    const r = setPlanCheckState(MD, '🗣️ 文献复习 5篇（实 7篇）', false);
+    expect(r.flipped).toBe(true);
+    expect(r.content).toContain('- [ ] 🗣️ 文献复习 5篇（实 7篇）');
+  });
+
+  it('文本匹配不上（计划里没有的行）→ 原样返回不翻不炸', () => {
+    const r = setPlanCheckState(MD, '计划里没有的一行', true);
+    expect(r.flipped).toBe(false);
+    expect(r.content).toBe(MD);
+  });
+
+  it('打卡小节缺失 → 原样返回', () => {
+    expect(setPlanCheckState('# 没有打卡', 'x', true).flipped).toBe(false);
+  });
+
+  it('CRLF 文件保持 CRLF（只换勾选括号，不重排行尾）', () => {
+    const crlf = MD.replace(/\n/g, '\r\n');
+    const r = setPlanCheckState(crlf, '📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]', true);
+    expect(r.flipped).toBe(true);
+    expect(r.content).toBe(crlf.replace('- [ ] 📈', '- [x] 📈'));
   });
 });

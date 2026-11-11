@@ -65,11 +65,48 @@ export function parsePlanCheckinLines(dailyMd: string): PlanCheckRow[] {
     const planTag = m[2].match(/#计划\/([^\s#]+)/);
     rows.push({
       checked: m[1].toLowerCase() === 'x',
-      text: m[2].replace(META_TAIL_RE, '').replace(/\s{2,}/g, ' ').trim(),
+      text: displayOf(m[2]),
       plan: planTag ? planTag[1] : null,
     });
   }
   return rows;
+}
+
+/** 行尾展示文本（解析与定点回写共用一条剥离口径，单源） */
+function displayOf(tail: string): string {
+  return tail.replace(META_TAIL_RE, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/**
+ * 定点回写（纯函数，node 可测，ADR-0297）：把打卡小节里**展示文本等于 text** 的复选框行
+ * 翻成 checked——只动那一行的勾选括号，行内其余字节（emoji/正文/（实 N篇）/标签/日期元数据）
+ * 一律不动；不增删行。首条命中即止；无命中或已是目标态 → 原样返回（flipped=false）。
+ * 这是 bz 唯一被授权写 PlanFlow 每日笔记的方式（ADR-0132 契约修订：只读 + 勾选态定点回写）。
+ */
+export function setPlanCheckState(
+  dailyMd: string,
+  text: string,
+  checked: boolean
+): { content: string; flipped: boolean } {
+  const eol = /\r\n/.test(dailyMd) ? '\r\n' : '\n';
+  const lines = (dailyMd || '').split(/\r?\n/);
+  let start = -1;
+  for (let i = 0; i < lines.length; i++) {
+    if (PLAN_CHECKIN_HEADING_RE.test(lines[i])) { start = i; break; }
+  }
+  if (start < 0) return { content: dailyMd, flipped: false };
+  for (let i = start + 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^#{1,6}\s/.test(line)) break; // 下一个标题 = 小节结束
+    const m = line.match(/^(\s*[-*]\s+\[)([ xX])(\]\s*.*)$/);
+    if (!m) continue;
+    if (displayOf(m[3].slice(1)) !== text) continue;
+    const nowChecked = m[2].toLowerCase() === 'x';
+    if (nowChecked === checked) return { content: dailyMd, flipped: false };
+    lines[i] = `${m[1]}${checked ? 'x' : ' '}${m[3]}`;
+    return { content: lines.join(eol), flipped: true };
+  }
+  return { content: dailyMd, flipped: false };
 }
 
 /** 勾/总数（home 计划卡口径，ADR-0132 原语义：复选框行计数，下一标题截断） */
@@ -190,72 +227,55 @@ function goalsByPlan(goals: PlanGoalSpec[]): Map<string, PlanGoalSpec[]> {
   return out;
 }
 
+/** 镜像行（大项或子项）：text 展示文本；checked 勾选态；plan 所属家族 */
+export interface PlanMirrorRow {
+  text: string;
+  checked: boolean;
+  plan: string | null;
+}
+
 /**
- * 镜像块渲染（纯函数，node 可测）：PlanFlow 每日笔记 + 年度计划 → 日记「完成情况跟踪」小节正文。
+ * 大项/子项拆分渲染（纯函数，node 可测，ADR-0297）：PlanFlow 每日笔记 + 年度计划
+ * → 日记两节的正文行——**完成情况跟踪 = 大项，代办事项 = 子项**。
  *
- * 结构（ADR-0296 用户拍板「保真镜像」；归堆口径同 planflow 今日打卡区 ADR-0006）：
- *  - 每计划的**第一个非模式行 = 父行**，顶格；该计划的模式行 = 子行，缩进两格**随父行走**
- *    （文件里父行在前子行在后时按原位，子行散在别的家族行之间时归堆到父行下——
- *    PlanFlow 惰性补写的子行常落在文件尾部，按原序会视觉上挂错家族）；
- *  - 父行勾选态按 PlanFlow 语义合成：父行自己勾了 **或** 子行全勾（有子行时）；
- *  - 无 goals 定义（年度计划缺失/解析不出）→ 无模式行判定，全部顶格平铺（退化不炸）；
- *  - 无标签行 / 首行即模式行（父行缺失）→ 顶格（planflow 同款：模式行无父保持顶层）。
- * 展示文本已在 parsePlanCheckinLines 剥掉标签与日期元数据；emoji 与「（实 N篇）」保留。
+ * 认定口径：
+ *  - **子项** = 行匹配某条 `floor > 0` 的量化目标（「拉升 1次」「文献复习 5篇（实 7篇）」）；
+ *  - **大项** = 同家族第一个非子项行（「运动」「笔记复习」「阅读」）；目标名与计划名同字面
+ *    且无 floor 的单行（「日记」）不是子项，算大项；
+ *  - 计划里没有的行两边都不造：家族只有子项行（父行被删）→ 只进代办事项，跟踪不显示；
+ *  - 年度计划缺失/解析不出 → 无子项判定，全部算大项（退化不炸）。
+ * 勾选态**原样**（ADR-0297 Q3=A 严格 1:1，父行不再合成「子全勾」——双向同步下合成态
+ * 会造成「日记显示已勾、计划里未勾」的假象；PlanFlow 面板的完成观感它自己会算）。
  */
-export function buildPlanMirrorBlock(
+export function buildPlanMirrorSplit(
   dailyMd: string,
   annualMd: string = ''
-): { lines: string[]; total: number; done: number } {
+): { parents: PlanMirrorRow[]; children: PlanMirrorRow[] } {
   const rows = parsePlanCheckinLines(dailyMd);
   const goalMap = goalsByPlan(parsePlanGoalSpecs(annualMd));
 
-  // 逐行归类：modeOf = 该行被认作某计划的模式行；parentIdx = 同计划首个非模式行（父行）
-  const modeOf = new Map<number, string>();
-  const parentIdx = new Map<string, number>(); // 家族名 → 父行下标
+  const childOf = new Map<number, string>();
+  const parentSeen = new Set<string>();
   rows.forEach((row, i) => {
-    if (!row.plan) return; // 无标签行：顶格，不参与父子
+    if (!row.plan) return;
     const specs = goalMap.get(row.plan) ?? [];
-    const isMode = specs.some((g) => matchesModeLine(row.text, g));
-    if (isMode) {
-      modeOf.set(i, row.plan);
+    const isChild = specs.some((g) => g.floor > 0 && matchesModeLine(row.text, g));
+    if (isChild) {
+      childOf.set(i, row.plan);
       return;
     }
-    if (!parentIdx.has(row.plan)) parentIdx.set(row.plan, i);
+    if (!parentSeen.has(row.plan)) parentSeen.add(row.plan);
   });
 
-  // 父行勾选态合成：父勾 或 子全勾
-  const childAllChecked = new Map<number, boolean>(); // 父行下标 → 子行全勾
+  const parents: PlanMirrorRow[] = [];
+  const children: PlanMirrorRow[] = [];
   rows.forEach((row, i) => {
-    const plan = modeOf.get(i);
-    if (plan === undefined) return;
-    const p = parentIdx.get(plan);
-    if (p === undefined) return; // 无父：模式行保持顶层，勾选态原样
-    childAllChecked.set(p, (childAllChecked.get(p) ?? true) && row.checked);
+    const plan = childOf.get(i);
+    if (plan !== undefined) {
+      children.push({ text: row.text, checked: row.checked, plan });
+      return;
+    }
+    parents.push({ text: row.text, checked: row.checked, plan: row.plan });
   });
-
-  const out: string[] = [];
-  let total = 0;
-  let done = 0;
-  const emit = (row: PlanCheckRow, indent: boolean, checked: boolean): void => {
-    out.push(`${indent ? '  ' : ''}- [${checked ? 'x' : ' '}] ${row.text}`);
-    total++;
-    if (checked) done++;
-  };
-
-  rows.forEach((row, i) => {
-    const childPlan = modeOf.get(i);
-    // 有父的子行：随父行走，主循环跳过（父行冲刷时输出）
-    if (childPlan !== undefined && parentIdx.has(childPlan)) return;
-    const plan = row.plan ?? '';
-    const isParent = parentIdx.get(plan) === i;
-    emit(row, false, isParent ? row.checked || (childAllChecked.get(i) ?? false) : row.checked);
-    if (!isParent) return;
-    // 冲刷该家族全部子行（按文件顺序；散在别处的也归位到父行下）
-    rows.forEach((child, j) => {
-      if (modeOf.get(j) === plan && parentIdx.get(plan) === i) {
-        emit(child, true, child.checked);
-      }
-    });
-  });
-  return { lines: out, total, done };
+  return { parents, children };
 }
