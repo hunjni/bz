@@ -22,7 +22,7 @@
  * markup 单源（ADR-0104）：面板骨架/周历/入口行/河卡/预告卡 HTML 全部出自 ./render
  * （渲染纯层，与原型壳消费同一份）；本文件只剩行为层——生命周期/事件绑定/ESC/命令直达。
  */
-import type { IconName } from 'obsidian';
+import type { App, IconName } from 'obsidian';
 import { registerPanelEsc, unregisterPanelEsc } from '../core/esc-manager';
 import { bindMaskDismiss } from '../core/mask-dismiss';
 import { trapPanelFocus } from '../core/ui/focus-trap';
@@ -225,7 +225,14 @@ async function refreshRiverAndRender(): Promise<void> {
   // issue 290：失败只兜「从没有过数据」——H.river 不再随失败回 null，常驻 DOM 里已有的
   // 好渲染不被一次刷新失败换成失败空态（重试路径 renderAll 读的也是旧数据，语义不变）。
   H.riverFailed = river === null;
-  if (river) H.river = river;
+  if (river) {
+    H.river = river;
+    // 活动河快照回写（ADR-0295）：每次成功采集落一份，供下一次冷启动兜底渲染；
+    // fire-and-forget，enqueueFileTask 同路径串行不与预热写者互踩；失败静默（快照只是兜底）
+    void import('./snapshot')
+      .then((m) => m.saveRiverSnapshot(H.appRef as App, river))
+      .catch(() => undefined);
+  }
   if (!river && H.river) return;
   if (order) H.order = order;
   H.pomodoroPhase = phase;
