@@ -491,6 +491,7 @@ export function openMemoPanel(app: App, opts?: { notePath?: string }): void {
     if (donebar) {
       M.showDone = !M.showDone;
       doneJustOpened = M.showDone; // 点开的这一次：先渲染成收起态，下一帧再放开
+      followDoneView = M.showDone ? 'expand' : ''; // 展开才跟随；收起不拽视口
       touchViewEpoch();
       renderAll();
       return;
@@ -499,6 +500,7 @@ export function openMemoPanel(app: App, opts?: { notePath?: string }): void {
     const doneMore = t.closest('[data-memo-donemore]');
     if (doneMore) {
       M.showEarlierDone = true;
+      followDoneView = 'earlier';
       touchViewEpoch();
       renderAll();
       return;
@@ -539,6 +541,7 @@ export function openMemoPanel(app: App, opts?: { notePath?: string }): void {
       e.preventDefault();
       M.showDone = !M.showDone;
       doneJustOpened = M.showDone; // 点开的这一次：先渲染成收起态，下一帧再放开
+      followDoneView = M.showDone ? 'expand' : ''; // 展开才跟随；收起不拽视口
       touchViewEpoch();
       renderAll();
       return;
@@ -773,6 +776,13 @@ let nextEnterFrom: 'right' | 'bottom' = 'right';
 let nextEnterSoft = false;
 /** 「折叠区这一次是刚点开的」——渲染时先落收起态，下一帧再放开（高度过渡的起点） */
 let doneJustOpened = false;
+/** 展开「已完成」/ 放全「更早 N 条」后的视口跟随标记（渲染侧消费一次即清；空态早退也不残留）：
+ *  修掉折叠区吃收缩量的裁切 bug（styles.css donearea 段）后，展开的条目全落在视口下方，
+ *  不跟随就是「点了折叠条没反应」（2026-11-11 用户报） */
+let followDoneView: '' | 'expand' | 'earlier' = '';
+/** 折叠区展开高度动画时长——与 styles.css 的 bz-memo-area-open 240ms 同源：动画播完才跟随，
+ *  动画中 scrollHeight 未长满，提前设 scrollTop 会被钳在低位 */
+const DONE_AREA_OPEN_MS = 240;
 
 /** 标记「下一次渲染算换了一批东西」——各视图入口调用（与影院 402 的 touchViewEpoch 同口径） */
 function touchViewEpoch(): void { viewEpoch++; }
@@ -913,6 +923,9 @@ function metaTags(it: MemoItem): string {
 function renderContent(items: MemoItem[]): void {
   const content = M.overlay!.querySelector('[data-memo-content]') as HTMLElement;
   if (!content) return;
+  // 视口跟随标记：先取后清（空态早退 / 后续渲染都不残留）
+  const follow = followDoneView;
+  followDoneView = '';
   // memo2-ui M2-4：纵滚位保持——重建前存 scrollTop，重建后恢复（长列表中段操作后
   // 不再跳回顶部；diary「保存 scrollTop 恢复」先例同款）
   const keepTop = content.scrollTop;
@@ -1013,6 +1026,34 @@ function renderContent(items: MemoItem[]): void {
     spin: flipSpin,
   });
   doneJustOpened = false; // 展开动画的类已在本次渲染里带上，用完即清
+
+  // 视口跟随（2026-11-11）：展开折叠区 / 放全「更早 N 条」后，新条目全落在视口下方，
+  // 不跟随就是「点了没反应」。可见性判据全走 offsetTop 布局几何（不用 getBoundingClientRect
+  // ——FLIP 入场动画挂着 transform，矩形量出来是错位的）；折叠条与卡片的 offsetParent 都是
+  // [data-memo-content]（position: relative 单源，styles.css [data-memo-content] 段）。
+  if (follow === 'expand') {
+    // 展开走 DONE_AREA_OPEN_MS 高度动画，播完再跟随（理由见常量处注释）。只在首张
+    // 已完成卡没有完整入视口时才滚——短列表/大面板里折叠条下方本来就放得下，别无故拽视口
+    window.setTimeout(() => {
+      const bar = content.querySelector('[data-memo-donebar]') as HTMLElement | null;
+      const first = content.querySelector('[data-memo-donearea] .bz-memo-card') as HTMLElement | null;
+      if (!bar || !first || !bar.isConnected) return; // 期间已关面板 / 折叠区已不在则不拽
+      if (first.offsetTop + first.offsetHeight - content.scrollTop <= content.clientHeight) return;
+      content.scrollTop = Math.max(0, bar.offsetTop - 8);
+    }, DONE_AREA_OPEN_MS);
+  } else if (follow === 'earlier') {
+    // 放全不演高度动画（areain 只在展开那一次挂），布局即刻终态。已完成项按到期/优先级/
+    // 创建排序、完成时间窗内外会交错（见 list.sort），新卡不一定连成一坨——锚「视口下方
+    // 的第一张卡」滚到上沿，谁在下面就带谁入眼，与排序无关
+    const cards = content.querySelectorAll('[data-memo-donearea] .bz-memo-card');
+    for (const c of cards) {
+      const el = c as HTMLElement;
+      if (el.offsetTop - content.scrollTop >= content.clientHeight) {
+        content.scrollTop = Math.max(0, el.offsetTop - 8);
+        break;
+      }
+    }
+  }
 
   // 链接点击：打开关联内容（内部笔记 / 外部 URL），不走浏览器默认
   content.querySelectorAll('[data-memo-openitem]').forEach((el) => {

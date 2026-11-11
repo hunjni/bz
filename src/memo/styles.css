@@ -324,10 +324,15 @@
 }
 @keyframes bz-memo-ring-count { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 53.4; } }
 
-/* ---- 折叠区高度过渡：容器常驻、收起时 0 行高，展开把下面的内容整体推开 ---- */
-.bz-memo-donearea { display: grid; grid-template-rows: 1fr; overflow: hidden; }
+/* ---- 折叠区高度过渡：容器常驻、收起时 0 行高，展开把下面的内容整体推开 ----
+   ⚠️ flex-shrink: 0 必须挂着（2026-11-11 用户报「已完成拉不到底」）：本容器是滚动容器
+   .bz-memo-content 的直接 flex 子项，而动画裁切用的 overflow: hidden 会把 flex 的自动
+   最小高度清零——列表一超长，收缩量全被折叠区吃掉、条目被自己剪掉，内容区恰好「装得下」
+   永不溢出，滚动整个失效（展开后只见零星几条、滚轮/拖动纹丝不动）。摘了必复发。 */
+.bz-memo-donearea { display: grid; grid-template-rows: 1fr; overflow: hidden; flex-shrink: 0; }
 .bz-memo-donearea > div { overflow: hidden; min-height: 0; }
-/* 点开的这一次：从 0 行高长出来（收起态根本不渲染这个容器，所以只演展开这一段） */
+/* 点开的这一次：从 0 行高长出来（收起态根本不渲染这个容器，所以只演展开这一段；
+   240ms 与 ui.ts 的 DONE_AREA_OPEN_MS 同源——视口跟随等它播完才滚） */
 .bz-memo-donearea.bz-memo-areain { animation: bz-memo-area-open 240ms var(--bz-ease-out); }
 @keyframes bz-memo-area-open {
   from { grid-template-rows: 0fr; }
