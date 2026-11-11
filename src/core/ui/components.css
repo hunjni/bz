@@ -886,6 +886,22 @@ textarea.bz-input { height: auto; min-height: 80px; padding: 8px 10px; line-heig
   display: none;
 }
 
+/* ═══ ADR-0122 补记（ADR-0295，2026-11-11）：显式恢复滚动条的唯一单点例外 ═══
+   备忘录双栏面板（未完成/已完成两块，ADR-0295）用户拍板要看得见、拖得动的滚动条。
+   只许挂 .bz-scroll-show 启用，域内仍不得自造滚动条规则；thumb 禁令不变——本段只
+   恢复 UA 原生形态（webkit 档只重开显示与占宽，不画 thumb），其余界面维持隐藏。
+   ⚠️ 本段必须紧跟上方隐藏规则之后：同特异性下「靠后的写者赢」。 */
+.bz-scroll-show, .bz-scroll-show * {
+  scrollbar-width: auto;
+  -ms-overflow-style: auto;
+}
+.bz-scroll-show::-webkit-scrollbar, .bz-scroll-show *::-webkit-scrollbar,
+.bz-scroll-show::-webkit-scrollbar-corner, .bz-scroll-show *::-webkit-scrollbar-corner {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
 .bz-panel-frame {
   position: relative;
   background: var(--bz-surface-2);
@@ -920,6 +936,25 @@ textarea.bz-input { height: auto; min-height: 80px; padding: 8px 10px; line-heig
 }
 @media (pointer: coarse) {
   .bz-vsplit { display: none; }
+}
+
+/* ═══════════ A3. 横向分割条 .bz-hsplit（ADR-0295）═══════════
+   上下两块面板间可拖分条（uiHSplitter）：A2 竖向分割线的行方向兄弟——
+   平时零视觉（贴合面板底色），hover/拖拽点亮 brand-soft；触屏隐藏
+  （移动端无块高拖拽），口径与 .bz-vsplit 全同。 */
+.bz-hsplit {
+  flex: 0 0 7px;
+  height: 7px;
+  cursor: row-resize;
+  background: transparent;
+  transition: background var(--bz-dur-fast) var(--bz-ease-out);
+}@media (hover: hover) {
+
+.bz-hsplit:hover,
+.bz-hsplit.is-drag { background: var(--bz-brand-soft); }
+}
+@media (pointer: coarse) {
+  .bz-hsplit { display: none; }
 }
 
 /* ═══════════ B. 窗口头行 .bz-panel-head ═══════════

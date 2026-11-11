@@ -41,7 +41,7 @@ import { topifyZ } from '../core/dom';
 import { isMobileEnv } from '../core/mobile';
 import { getSettings, saveSettings, tryGetSettings, panelSizePersist } from '../core/settings-provider';
 import { isRemoteSkinReady } from '../core/skin-pack';
-import { uiModal, uiIcon, uiChoice, uiSelect, uiSegmented, uiBtn, uiBtnRow, uiResizable, uiEmpty, mountIcons, uiSuggest } from '../core/ui';
+import { uiModal, uiIcon, uiChoice, uiSelect, uiSegmented, uiBtn, uiBtnRow, uiResizable, uiEmpty, mountIcons, uiSuggest, uiHSplitter } from '../core/ui';
 import { syncSlidePills, type BzSlidePillTarget } from '../core/ui/slide-pill';
 import { measureFlip, playFlip, safeAnimate } from '../core/ui/flip';
 import { bindFormSubmit } from '../core/ui/modal';
@@ -59,7 +59,7 @@ import { getDueStatus, formatDueText } from './due';
 import {
   MEMO_ICONS as ICON, iconSpan, sceneDot, sceneLabel, mainCountHtml,
   navBtnHtml, mobChipHtml, mobAddSceneChipHtml, panelShellHtml, metaTagsHtml,
-  cardHtml as renderCard, checkHtml, sectionLabelHtml, doneBarHtml, doneMoreHtml, type MetaDue,
+  cardHtml as renderCard, checkHtml, sectionLabelHtml, doneBarHtml, doneMoreHtml, donePaneHeadHtml, type MetaDue,
 } from './render';
 import type { MemoItem } from './types';
 import { M } from './state';
@@ -393,7 +393,8 @@ export function openMemoPanel(app: App, opts?: { notePath?: string }): void {
   // 在面板打开时初始化——此前恒「紧急优先」+ 折叠，两项设置对 memo 面板不生效
   const sortSetting = tryGetSettings().memoSortMode;
   M.sortMode = sortSetting === 'priority' || sortSetting === 'due' || sortSetting === 'created' ? sortSetting : 'priority';
-  M.showDone = tryGetSettings().memoShowArchivedByDefault === true;
+  M.showDone = false; // 折叠态只服务移动端折叠条（桌面双栏下块常驻，ADR-0295；memoShowArchivedByDefault 已退役）
+  donePaneH = Number(tryGetSettings().memoDonePaneH) || 0; // 双栏下块意图高：设置播种，会话内模块态接管
   // 打开默认场景（memoOpenScene）：提醒 notePath 定位恒「全部」——定位靠搜索过滤，场景过滤会把目标条目挡掉
   M.activeScene = opts?.notePath ? '全部' : resolveOpenScene();
   M.showEarlierDone = false; // 「更早 N 条」每次打开重新收起
@@ -732,6 +733,11 @@ export function closeMemoPanel(): void {
     panelResizeDetach.detach();
     panelResizeDetach = null;
   }
+  // 卸载双栏分割条（ADR-0295；同上，未落盘尾值立即补存）
+  if (paneSplitDetach) {
+    paneSplitDetach();
+    paneSplitDetach = null;
+  }
   // 摘排序下拉的 document 级监听（开合/ESC）
   if (sortSelectDetach) {
     sortSelectDetach();
@@ -755,6 +761,12 @@ export function registerEscapeHandler(): void {
 
 /** 面板当前 resize detach（打开期间非空，关闭清空） */
 let panelResizeDetach: { detach: () => void } | null = null;
+/** 桌面双栏（ADR-0295）：下块（已完成）意图高 px——拖动即时更新、防抖落盘 memoDonePaneH；
+ *  0 = 无记忆（走 CSS 默认 35%）。打开面板时从设置播种，会话内以模块态为准
+ *  （落盘防抖异步，重渲染别读回可能滞后的设置值） */
+let donePaneH = 0;
+/** 当前双栏分割条实例的 detach（每次渲染重建，先摘旧的；关面板补存尾值） */
+let paneSplitDetach: (() => void) | null = null;
 /** 排序下拉（uiSelect）的 document 级监听 detach（面板关闭时摘除，防孤儿监听） */
 let sortSelectDetach: (() => void) | null = null;
 /** 面板入焦圈闭解绑（trapPanelFocus，打开时挂、关闭时摘） */
@@ -995,29 +1007,87 @@ function renderContent(items: MemoItem[]): void {
     sections.push(sectionLabelHtml('其他', normal.length));
     sections.push(...normal.map((it) => cardHtml(it)));
   }
+  // 双栏分叉（ADR-0295）：桌面 = 未完成上块 / 已完成下块（各自滚 + 可拖分割条），折叠条退役；
+  // 移动 = 单列 + 折叠条（折叠态不渲染折叠区、flex-shrink 修复与视口跟随的既有路径）
+  const split = !isMobileEnv();
+  // 滚位还原分块口径：桌面两块各记各的；移动沿用整列 M2-4
+  const prevTop = split ? (content.querySelector('[data-memo-panetop]') as HTMLElement | null) : null;
+  const prevDoneScroll = split ? (content.querySelector('[data-memo-done-scroll]') as HTMLElement | null) : null;
+  const keepTopPane = prevTop?.scrollTop ?? 0;
+  const keepTopDone = prevDoneScroll?.scrollTop ?? 0;
+
+  let doneListed: MemoItem[] = [];
+  let doneEarlier = 0;
   if (done.length) {
-    const open = M.showDone;
-    // 时间界（设置 memoDoneWindow）：展开默认只列时间窗内完成的，更早的收进尾部「更早 N 条」（点开放全；全部=不收）
+    // 时间界（设置 memoDoneWindow）：默认只列时间窗内完成的，更早的收进尾部「更早 N 条」（点开放全；全部=不收）
     const win = doneWindowDays();
     const cutoff = win === null ? null : moment().subtract(win, 'days').format('YYYY-MM-DD HH:mm:ss');
     const recent = cutoff === null ? done : done.filter((i) => (i.completed as string) >= cutoff);
-    const earlier = done.length - recent.length;
-    const listed = !open || M.showEarlierDone ? done : recent;
-    sections.push(doneBarHtml(open, done.length));
-    if (open) {
-      // 折叠区容器只在展开时渲染（**收起态不渲染**——这是既有语义：收起时已完成条目就不在
-      // 列表里，卡片计数、分组、搜索都按这个口径走）。展开那一次从 0 高度长出来，
-      // 把下面的「更早 N 条」整体推开，而不是"啪"地跳出来。
-      sections.push(`<div class="bz-memo-donearea${doneJustOpened ? ' bz-memo-areain' : ''}" data-memo-donearea><div>`
-        + listed.map((it) => cardHtml(it)).join('') + '</div></div>');
-      if (earlier > 0 && !M.showEarlierDone) {
-        sections.push(doneMoreHtml(earlier));
+    doneEarlier = done.length - recent.length;
+    // 桌面下块常驻 = 恒展开；移动折叠态列为空（**收起态不渲染**——既有语义：收起时已完成
+    // 条目就不在列表里，卡片计数、分组、搜索都按这个口径走）
+    doneListed = (!split && !M.showDone) ? [] : (M.showEarlierDone || split ? done : recent);
+    if (!split) {
+      sections.push(doneBarHtml(M.showDone, done.length));
+      if (M.showDone) {
+        // 展开那一次从 0 高度长出来，把下面的「更早 N 条」整体推开，而不是"啪"地跳出来。
+        sections.push(`<div class="bz-memo-donearea${doneJustOpened ? ' bz-memo-areain' : ''}" data-memo-donearea><div>`
+          + doneListed.map((it) => cardHtml(it)).join('') + '</div></div>');
+        if (doneEarlier > 0 && !M.showEarlierDone) sections.push(doneMoreHtml(doneEarlier));
       }
     }
   }
-  content.innerHTML = sections.join('');
+  if (split) {
+    // 搜索/筛选只命中已完成时上块空转：上块与分割条整体隐藏、下块吃满（doneonly 修饰类）
+    const doneOnly = active.length === 0 && done.length > 0;
+    const donePane = done.length
+      ? `<div class="bz-memo-panedone" data-memo-panedone>`
+        + donePaneHeadHtml(done.length)
+        + `<div class="bz-memo-done-scroll bz-scroll-show" data-memo-done-scroll>`
+        + doneListed.map((it) => cardHtml(it)).join('')
+        + (doneEarlier > 0 && !M.showEarlierDone ? doneMoreHtml(doneEarlier) : '')
+        + `</div></div>`
+      : '';
+    content.classList.add('bz-memo-split');
+    content.classList.toggle('bz-memo-doneonly', doneOnly);
+    content.innerHTML = `<div class="bz-memo-panetop bz-scroll-show" data-memo-panetop>${sections.join('')}</div>${donePane}`;
+  } else {
+    content.classList.remove('bz-memo-split', 'bz-memo-doneonly');
+    content.innerHTML = sections.join('');
+  }
   mountIcons(content);
-  content.scrollTop = keepTop; // M2-4：滚位还原
+  const topPane = content.querySelector('[data-memo-panetop]') as HTMLElement | null;
+  const doneScroll = content.querySelector('[data-memo-done-scroll]') as HTMLElement | null;
+  if (topPane) topPane.scrollTop = keepTopPane;
+  if (doneScroll) doneScroll.scrollTop = keepTopDone;
+  content.scrollTop = keepTop; // M2-4：滚位还原（移动单列；桌面 content 不滚，赋值无害）
+
+  // 双栏分割条（ADR-0295）：每次渲染重建——先摘旧实例（flush 尾值），再挂新的插下块之前。
+  // doneonly（上块空转）没有可分的两块，不挂。
+  paneSplitDetach?.();
+  paneSplitDetach = null;
+  if (split && done.length && active.length > 0 && topPane && doneScroll) {
+    const paneDoneEl = content.querySelector('[data-memo-panedone]') as HTMLElement;
+    const splitter = uiHSplitter({
+      top: topPane,
+      bottom: paneDoneEl,
+      minTop: 160,
+      minBottom: 96,
+      persist: {
+        load: () => (donePaneH > 0 ? donePaneH : null),
+        save: (h) => {
+          donePaneH = h;
+          const rec = tryGetSettings() as unknown as Record<string, number>;
+          rec['memoDonePaneH'] = h;
+          void saveSettings().catch((e) => console.error('[bz] 备忘录双栏高度保存失败', e));
+        },
+      },
+      onChange: (h) => { donePaneH = h; },
+    });
+    paneDoneEl.parentElement!.insertBefore(splitter.el, paneDoneEl);
+    splitter.restore();
+    paneSplitDetach = splitter.detach;
+  }
   // 重排三件套：留下来的卡 FLIP 补位、消失的卡按旧矩形留幽灵淡出、新出现的卡接力入场
   playFlip(content, flipBefore, {
     item: '.bz-memo-card',
@@ -1029,11 +1099,14 @@ function renderContent(items: MemoItem[]): void {
 
   // 视口跟随（2026-11-11）：展开折叠区 / 放全「更早 N 条」后，新条目全落在视口下方，
   // 不跟随就是「点了没反应」。可见性判据全走 offsetTop 布局几何（不用 getBoundingClientRect
-  // ——FLIP 入场动画挂着 transform，矩形量出来是错位的）；折叠条与卡片的 offsetParent 都是
-  // [data-memo-content]（position: relative 单源，styles.css [data-memo-content] 段）。
+  // ——FLIP 入场动画挂着 transform，矩形量出来是错位的）。offsetParent 坐标系：
+  // 移动 = [data-memo-content]（position: relative 单源）；桌面 = 下块滚动容器
+  // .bz-memo-done-scroll（同为 position: relative，见域 styles 双栏段）——卡片 offsetTop
+  // 与所在滚动容器的 scrollTop 同系，减法才成立。
   if (follow === 'expand') {
     // 展开走 DONE_AREA_OPEN_MS 高度动画，播完再跟随（理由见常量处注释）。只在首张
-    // 已完成卡没有完整入视口时才滚——短列表/大面板里折叠条下方本来就放得下，别无故拽视口
+    // 已完成卡没有完整入视口时才滚——短列表/大面板里折叠条下方本来就放得下，别无故拽视口。
+    // 展开（折叠条）只在移动端存在，滚动容器恒为 content
     window.setTimeout(() => {
       const bar = content.querySelector('[data-memo-donebar]') as HTMLElement | null;
       const first = content.querySelector('[data-memo-donearea] .bz-memo-card') as HTMLElement | null;
@@ -1042,14 +1115,15 @@ function renderContent(items: MemoItem[]): void {
       content.scrollTop = Math.max(0, bar.offsetTop - 8);
     }, DONE_AREA_OPEN_MS);
   } else if (follow === 'earlier') {
-    // 放全不演高度动画（areain 只在展开那一次挂），布局即刻终态。已完成项按到期/优先级/
-    // 创建排序、完成时间窗内外会交错（见 list.sort），新卡不一定连成一坨——锚「视口下方
-    // 的第一张卡」滚到上沿，谁在下面就带谁入眼，与排序无关
-    const cards = content.querySelectorAll('[data-memo-donearea] .bz-memo-card');
+    // 放全不演高度动画（桌面下块本来常驻；移动 areain 只在展开那一次挂），布局即刻终态。
+    // 已完成项按到期/优先级/创建排序、完成时间窗内外会交错（见 list.sort），新卡不一定
+    // 连成一坨——锚「视口下方的第一张卡」滚到上沿，谁在下面就带谁入眼，与排序无关
+    const sc: HTMLElement = doneScroll ?? content; // 桌面 = 下块滚动容器；移动 = 整列
+    const cards = sc.querySelectorAll('.bz-memo-card');
     for (const c of cards) {
       const el = c as HTMLElement;
-      if (el.offsetTop - content.scrollTop >= content.clientHeight) {
-        content.scrollTop = Math.max(0, el.offsetTop - 8);
+      if (el.offsetTop - sc.scrollTop >= sc.clientHeight) {
+        sc.scrollTop = Math.max(0, el.offsetTop - 8);
         break;
       }
     }

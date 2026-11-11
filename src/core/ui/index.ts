@@ -52,3 +52,5 @@ export { uiResizable } from './resize';
 export type { BzResizableOpts, BzResizablePersist } from './resize';
 export { uiVSplitter } from './splitter';
 export type { BzVSplitterOpts, BzVSplitterPersist } from './splitter';
+export { uiHSplitter } from './hsplitter';
+export type { BzHSplitterOpts, BzHSplitterPersist } from './hsplitter';

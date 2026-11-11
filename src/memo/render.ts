@@ -251,10 +251,17 @@ export function sectionLabelHtml(label: string, count: number): string {
 	return `<div class="bz-memo-section-label">${label} <span class="bz-memo-sec-cnt">${count}</span></div>`;
 }
 
-/** 已完成折叠条（open = 展开态；role/tabindex 供键盘可达——memo2-ui M3-10） */
+/** 已完成折叠条（open = 展开态；role/tabindex 供键盘可达——memo2-ui M3-10。
+ *  移动端单列专用：桌面双栏后下块常驻，折叠交互退役（ADR-0295） */
 export function doneBarHtml(open: boolean, count: number): string {
 	return `<div class="bz-memo-donebar${open ? ' bz-memo-donebar-open' : ''}" data-memo-donebar role="button" tabindex="0">
       ${iconSpan(MEMO_ICONS.doneFold)} 已完成 <span class="bz-memo-donebar-cnt">${count}</span></div>`;
+}
+
+/** 已完成下块头行（桌面双栏专用，ADR-0295）：折叠条同族样式的纯计数牌，不可点——
+ *  下块常驻即恒展开，「展开」语义不复存在；计数复用 .bz-memo-donebar-cnt 单源样式 */
+export function donePaneHeadHtml(count: number): string {
+	return `<div class="bz-memo-done-head">${iconSpan(MEMO_ICONS.doneFold)} 已完成 <span class="bz-memo-donebar-cnt">${count}</span></div>`;
 }
 
 /** 「更早 N 条」放全钮 */

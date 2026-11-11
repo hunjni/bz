@@ -169,7 +169,8 @@ describe('memo2-ui MR2-2：公开课编辑联想层不请自来修复', () => {
 });
 
 describe('memo2-ui M3-10：键盘可达', () => {
-  it('卡片聚焦 Enter 打开操作菜单；勾选圈 Enter 走完成防抖；折叠条 Enter 切换展开', async () => {
+  it('卡片聚焦 Enter 打开操作菜单；勾选圈 Enter 走完成防抖；折叠条 Enter 切换展开（折叠条仅移动端，ADR-0295）', async () => {
+    MockPlatform.isMobile = true; // 折叠条键盘交互桌面已随双栏退役，挂移动端形态测
     const { app } = seed([
       item({ id: 'k1', title: '键盘条目' }),
       item({ id: 'k2', title: '昨天完成的', completed: at(-1, '18:00') }),

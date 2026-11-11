@@ -18,7 +18,7 @@ export interface MemoState {
   sortMode: string;
   /** 搜索关键字（桌面工具行） */
   search: string;
-  /** 已完成折叠区是否展开 */
+  /** 已完成折叠区是否展开（仅移动端折叠条消费；桌面双栏下块常驻，ADR-0295） */
   showDone: boolean;
   /** 已完成折叠区：「更早 N 条」（时间窗外，memoDoneWindow）是否展开 */
   showEarlierDone: boolean;

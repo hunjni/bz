@@ -162,8 +162,9 @@ export default interface BzSettings {
   memoScenarios: string;
   /** 🔀 默认排序方式：priority（紧急优先）/ due（仅到期）/ created（创建时间） */
   memoSortMode: string;
-  /** 📁 默认显示归档：打开面板时显示已归档条目 */
-  memoShowArchivedByDefault: boolean;
+  /** 📐 桌面双栏下块（已完成）意图高 px（ADR-0295；0 = 无记忆走 CSS 默认 35%）
+   *  （「默认显示已完成」开关已随折叠条桌面退役） */
+  memoDonePaneH: number;
   /** ⭐ 新条目默认优先级：minor / important */
   memoDefaultPriority: string;
   /** 🆕 新条目默认场景（空=第一个场景） */
@@ -1082,7 +1083,7 @@ export const DEFAULT_SETTINGS: BzSettings = {
   openNoteReminder: true,
   memoScenarios: '',
   memoSortMode: 'priority',
-  memoShowArchivedByDefault: false,
+  memoDonePaneH: 0,
   memoDefaultPriority: 'minor',
   memoDefaultScene: '',
   memoOpenScene: '@last',

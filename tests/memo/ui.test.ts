@@ -88,14 +88,17 @@ describe('memo 面板', () => {
     // 桌面横滑条门控（memo2-efficiency 旧#9）：桌面 display:none 却照建 DOM + 逐 chip 监听
     // 属空耗——修复后桌面不渲染移动场景条（isMobileEnv 门控）
     expect(overlay.querySelectorAll('[data-memo-mob-scenes] [data-memo-scene]').length).toBe(0);
-    // 列表卡片（3 未完成；已完成折叠不展开）
+    // 列表卡片（3 未完成上块 + 1 已完成下块——桌面双栏常驻，ADR-0295）
     await vi.waitFor(() => {
-      expect(overlay.querySelectorAll('.bz-memo-card').length).toBe(3);
+      expect(overlay.querySelectorAll('.bz-memo-card').length).toBe(4);
     });
+    expect(overlay.querySelector('[data-memo-done-scroll] .bz-memo-card.bz-memo-done')).toBeTruthy();
+    expect(overlay.querySelector('.bz-memo-done-head')?.textContent).toContain('已完成');
   });
 
-  it('已完成折叠区：默认折叠，点击展开显示已完成条目', async () => {
+  it('已完成折叠区（移动端单列）：默认折叠，点击展开显示已完成条目——折叠交互桌面已随双栏退役（ADR-0295）', async () => {
     const { app } = seedVault();
+    MockPlatform.isMobile = true;
     openMemoPanel(app);
     await vi.waitFor(() => {
       expect(document.querySelector('.bz-memo-donebar')).toBeTruthy();
@@ -126,10 +129,10 @@ describe('memo 面板', () => {
       expect(cards.length).toBe(1);
       expect(cards[0].textContent).toContain('完成阅读报告');
     });
-    // 再点一次取消筛选（重建后重新取节点）
+    // 再点一次取消筛选（重建后重新取节点）：全部 = 3 未完成上块 + 1 已完成下块（ADR-0295）
     navBtn().click();
     await vi.waitFor(() => {
-      expect(getCards()).toBe(3);
+      expect(getCards()).toBe(4);
     });
   });
 
@@ -169,7 +172,7 @@ describe('memo 面板', () => {
     input.value = '新录入一条';
     (document.querySelector('[data-memo-composer-add]') as HTMLElement).click();
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
+      expect(document.querySelectorAll('.bz-memo-card').length).toBe(5); // 4 未完成 + 1 已完成（ADR-0295 双栏）
     });
     // 落盘验证
     const raw = JSON.parse(vault.files.get('CONFIG/STORAGE/memo.json')!);
@@ -177,7 +180,7 @@ describe('memo 面板', () => {
     expect(raw[0].scene).toBe('剪藏'); // 默认第一个场景
   });
 
-  it('行内勾选完成：卡片移入已完成折叠区', async () => {
+  it('行内勾选完成：卡片移入已完成下块（桌面双栏常驻，ADR-0295）', async () => {
     const { app } = seedVault();
     openMemoPanel(app);
     await vi.waitFor(() => {
@@ -188,7 +191,9 @@ describe('memo 面板', () => {
     // 300ms 防抖
     await new Promise((r) => setTimeout(r, 450));
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.bz-memo-card').length).toBe(2);
+      // 2 未完成上块 + 2 已完成下块（勾走的卡片进下块，不消失）
+      expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
+      expect(document.querySelectorAll('.bz-memo-done-scroll .bz-memo-card.bz-memo-done').length).toBe(2);
     });
   });
 
@@ -261,10 +266,9 @@ describe('memo 面板', () => {
     }
   });
 
-  it('设置播种：memoSortMode/memoShowArchivedByDefault 打开面板时初始化排序与已完成折叠区', async () => {
+  it('设置播种：memoSortMode 打开面板时初始化排序（memoShowArchivedByDefault 已随双栏退役，ADR-0295）', async () => {
     const { app, settings, vault } = seedVault();
     settings.memoSortMode = 'created';
-    settings.memoShowArchivedByDefault = true;
     // 清空种子条目的截止：逾期/今日条目会因 dueRank 分组压过 created 排序，
     // 且「今天 HH:mm」过点即变逾期——断言需全天稳定（原 09:00 后单跑必挂的雷）
     {
@@ -277,38 +281,35 @@ describe('memo 面板', () => {
       expect(document.querySelector('.bz-memo-card')).toBeTruthy();
     });
     expect(M.sortMode).toBe('created');
-    expect(M.showDone).toBe(true);
-    // 按创建排序生效（created 降序：最新的「给影评加封面」在前）+ 已完成折叠区展开（4 卡全显）
+    // 按创建排序生效（created 降序：最新的「给影评加封面」在上块首位）；下块常驻 4 卡全显
     const cards = document.querySelectorAll('.bz-memo-card');
     expect(cards.length).toBe(4);
     expect(cards[0].textContent).toContain('给影评加封面');
   });
 
-  it('设置播种：非法 memoSortMode 回退紧急优先；memoShowArchivedByDefault 缺省折叠', async () => {
+  it('设置播种：非法 memoSortMode 回退紧急优先；桌面双栏缺省即全显（ADR-0295）', async () => {
     const { app, settings } = seedVault();
     settings.memoSortMode = 'bogus';
-    delete (settings as any).memoShowArchivedByDefault;
     openMemoPanel(app);
     await vi.waitFor(() => {
       expect(document.querySelector('.bz-memo-card')).toBeTruthy();
     });
     expect(M.sortMode).toBe('priority');
-    expect(M.showDone).toBe(false);
-    // 已完成折叠区默认收起：3 张未完成卡
-    expect(document.querySelectorAll('.bz-memo-card').length).toBe(3);
+    // 3 未完成上块 + 1 已完成下块
+    expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
   });
 
   it('搜索防抖 180ms：防抖窗口内不重渲，窗口后过滤生效（修复前每键全量重渲且注释称 250ms）', async () => {
     const { app } = seedVault();
     openMemoPanel(app);
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.bz-memo-card').length).toBe(3);
+      expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
     });
     const inp = document.querySelector('[data-memo-search]') as HTMLInputElement;
     inp.value = 'ffmpeg';
     inp.dispatchEvent(new Event('input'));
-    // 防抖窗口内：列表未过滤（仍 3 张未完成卡）
-    expect(document.querySelectorAll('.bz-memo-card').length).toBe(3);
+    // 防抖窗口内：列表未过滤（仍 3 未完成上块 + 1 已完成下块）
+    expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
     await new Promise((r) => setTimeout(r, 250));
     expect(document.querySelectorAll('.bz-memo-card').length).toBe(1);
     expect(document.querySelectorAll('.bz-memo-card')[0].textContent).toContain('ffmpeg 转写参数整理');
@@ -827,9 +828,10 @@ describe('memo 增强包（场景工作台已拍板项）', () => {
     expect(document.querySelector('.bz-memo-panel .bz-rail-foot')).toBeNull();
   });
 
-  it('「今日」口径改只看今天：已完成区仅今天完成的，历史完成不显示', async () => {
+  it('「今日」口径改只看今天：已完成区仅今天完成的，历史完成不显示（移动折叠条形态，ADR-0295）', async () => {
     const { vault, app } = seedVault();
     pushItem(vault, { id: 'e', title: '今天补完的逾期项', scene: '生活', priority: 'minor', created: at(-1, '10:00'), completed: at(0, '09:00') });
+    MockPlatform.isMobile = true; // 折叠交互桌面已退役；语义断言挂移动端折叠条
     openMemoPanel(app);
     await vi.waitFor(() => {
       expect(document.querySelector('[data-memo-scene="今日"]')).toBeTruthy();
@@ -858,7 +860,7 @@ describe('memo 增强包（场景工作台已拍板项）', () => {
     });
     (document.querySelector('[data-memo-scene="今日"]') as HTMLElement).click();
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.bz-memo-card').length).toBe(2);
+      expect(document.querySelectorAll('.bz-memo-card').length).toBe(3); // a/c 上块 + 今天完成的 e 下块（ADR-0295）
     });
     const navBtn = document.querySelector('[data-memo-scene="今日"]') as HTMLElement;
     expect(navBtn.querySelector('.bz-rail-count')?.textContent).toBe('3'); // a + c + e
@@ -867,9 +869,10 @@ describe('memo 增强包（场景工作台已拍板项）', () => {
     expect(count).toContain('2 未完成');
   });
 
-  it('已完成折叠时间界：展开默认只列近 30 天，尾部「更早 N 条」放全', async () => {
+  it('已完成折叠时间界：展开默认只列近 30 天，尾部「更早 N 条」放全（移动折叠条形态，ADR-0295）', async () => {
     const { vault, app } = seedVault();
     pushItem(vault, { id: 'f', title: '四十天前的旧账', scene: '工作', priority: 'minor', created: at(-41, '10:00'), completed: at(-40, '10:00') });
+    MockPlatform.isMobile = true; // 折叠交互桌面已退役；时间界语义挂移动端折叠条
     openMemoPanel(app);
     await vi.waitFor(() => {
       expect(document.querySelector('.bz-memo-donebar')).toBeTruthy();
@@ -893,10 +896,11 @@ describe('memo 增强包（场景工作台已拍板项）', () => {
     expect(document.querySelector('[data-memo-donemore]')).toBeNull();
   });
 
-  it('已完成显示范围（memoDoneWindow）：7 天窗把窗外完成收进「更早 N 条」，全部=不折叠', async () => {
+  it('已完成显示范围（memoDoneWindow）：7 天窗把窗外完成收进「更早 N 条」，全部=不折叠（移动折叠条形态，ADR-0295）', async () => {
     const { vault, app, settings } = seedVault();
     settings.memoDoneWindow = '7';
     pushItem(vault, { id: 'f', title: '十天前完成的旧账', scene: '工作', priority: 'minor', created: at(-11, '10:00'), completed: at(-10, '10:00') });
+    MockPlatform.isMobile = true; // 折叠交互桌面已退役；窗口语义挂移动端折叠条
     openMemoPanel(app);
     await vi.waitFor(() => {
       expect(document.querySelector('.bz-memo-donebar')).toBeTruthy();
@@ -1043,7 +1047,7 @@ describe('memo 增强包（场景工作台已拍板项）', () => {
     const { app } = seedVault();
     openMemoPanel(app);
     await vi.waitFor(() => {
-      expect(document.querySelectorAll('.bz-memo-card').length).toBe(3);
+      expect(document.querySelectorAll('.bz-memo-card').length).toBe(4);
     });
     const inp = document.querySelector('[data-memo-search]') as HTMLInputElement;
     inp.value = '绝对不存在的关键词';
@@ -1199,10 +1203,7 @@ describe('备忘录×番茄联动（专注这个）', () => {
   it('已完成条目右键菜单不含「专注这个」', async () => {
     const { app } = seedVault();
     openMemoPanel(app);
-    await vi.waitFor(() => {
-      expect(document.querySelector('.bz-memo-donebar')).toBeTruthy();
-    });
-    (document.querySelector('.bz-memo-donebar') as HTMLElement).click(); // 展开已完成折叠区
+    // 桌面双栏下块常驻（ADR-0295）：已完成卡直接可见，无需展开折叠区
     await vi.waitFor(() => {
       expect(document.querySelector('.bz-memo-card.bz-memo-done')).toBeTruthy();
     });

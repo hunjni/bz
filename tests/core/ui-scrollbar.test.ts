@@ -77,7 +77,16 @@ describe('issue 277：滚动条隐藏收敛界面级单源（ADR-0122）', () =>
   it('全仓 src 下全部 css：thin/auto 与 ::-webkit-scrollbar-thumb 零回潮（杜绝可见条）', () => {
     const hits: string[] = [];
     for (const file of listDomainStyles('src')) {
-      const css = repo(file);
+      let css = repo(file);
+      if (file.endsWith('components.css')) {
+        // ADR-0295 唯一显式恢复例外：截掉 .bz-scroll-show 规则段再扫（段外同规，绝无第二处）。
+        // 该段只许恢复原生条（scrollbar-width: auto + webkit 重开显示/占宽），仍禁自绘 thumb
+        const showBlocks = css.match(/\.bz-scroll-show[^{]*\{[^}]*\}/g) ?? [];
+        expect(showBlocks.length, 'components.css 缺 .bz-scroll-show 例外段').toBeGreaterThan(0);
+        expect(css.indexOf('.bz-scroll-show'), '例外段必须排在界面级隐藏规则之后（同特异性靠后的写者赢）')
+          .toBeGreaterThan(css.indexOf('[class^="bz-"]'));
+        css = css.replace(/\.bz-scroll-show[^{]*\{[^}]*\}/g, '');
+      }
       for (const m of css.matchAll(/scrollbar-width:\s*(thin|auto)\b/g)) hits.push(`${file}: ${m[0]}`);
       if (css.includes('::-webkit-scrollbar-thumb')) hits.push(`${file}: ::-webkit-scrollbar-thumb`);
     }

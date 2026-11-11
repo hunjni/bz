@@ -69,12 +69,8 @@ export function memoSettingsSchema(): SettingsSchema {
               { value: 'created', label: '按创建时间' },
             ],
           },
-          {
-            type: 'toggle',
-            name: '默认显示已完成',
-            desc: '打开面板时同时展开已完成折叠区',
-            binding: { key: 'memoShowArchivedByDefault' },
-          },
+          // 「默认显示已完成」开关已随折叠条桌面退役（ADR-0295）：
+          // 桌面双栏下块常驻即恒展开，移动端折叠条默认收起，无「默认展开」可设
           {
             type: 'select',
             name: '已完成显示范围',

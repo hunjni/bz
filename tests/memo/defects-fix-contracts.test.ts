@@ -233,8 +233,7 @@ describe('T4：写路径失败分支表驱动（updateItem 拒绝 → notifySave
   it('恢复未完成失败 → 错误通知', async () => {
     const { app } = seed([item({ id: 'f1', title: '已完成的', completed: at(-1, '18:00') })]);
     openMemoPanel(app);
-    await vi.waitFor(() => expect(document.querySelector('.bz-memo-donebar')).toBeTruthy());
-    (document.querySelector('.bz-memo-donebar') as HTMLElement).click();
+    // 桌面双栏下块常驻（ADR-0295）：已完成卡直接可见，无需展开折叠区
     await vi.waitFor(() => expect(document.querySelector('.bz-memo-card[data-memo-id="f1"]')).toBeTruthy());
     const spy = vi.spyOn(MemoData, 'updateItem').mockRejectedValue(new Error('盘坏了'));
     try {

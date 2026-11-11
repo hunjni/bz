@@ -339,6 +339,37 @@
   to { grid-template-rows: 1fr; }
 }
 
+/* ---- 桌面双栏（ADR-0295）：未完成上块 / 已完成下块，中间 .bz-hsplit（core 组件）可拖 ----
+   content 由「整列滚动」变为「不滚的宿主」（.bz-memo-split 改写 156 行的 overflow），
+   两块各自滚并挂 core 单点类 .bz-scroll-show 显式恢复滚动条（ADR-0122 补记，唯一例外；
+   移动端不走此分支——ui.ts 挂类才生效，折叠条/整列滚动原样保留）。
+   ⚠️ 两块滚动容器必须 position: relative：卡片 offsetTop 要落在自身坐标系里，
+   视口跟随的「视口下方第一张卡」判据靠 offsetTop - scrollTop 同系相减。 */
+.bz-memo-content.bz-memo-split { overflow: hidden; }
+.bz-memo-panetop,
+.bz-memo-done-scroll { position: relative; }
+.bz-memo-panetop { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.bz-memo-panedone {
+  flex: 0 0 auto; height: 35%; min-height: 88px; /* 无记忆的默认块高；记忆值由 uiHSplitter restore 写行内 */
+  display: flex; flex-direction: column;
+}
+/* 下块头行：折叠条同族样式的纯计数牌（不可点——下块常驻即恒展开），计数复用 .bz-memo-donebar-cnt */
+.bz-memo-done-head {
+  display: flex; align-items: center; gap: var(--bz-space-sm);
+  margin: var(--bz-space-sm) var(--bz-space-xs) 2px; padding: 7px var(--bz-space-sm);
+  border: 1px dashed var(--bz-border-strong); border-radius: var(--bz-radius-sm);
+  background: var(--bz-surface-1);
+  font-size: var(--bz-font-meta); color: var(--bz-text-2);
+  flex-shrink: 0;
+}
+.bz-memo-done-head .bz-ic { width: 13px; height: 13px; }
+.bz-memo-done-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* 搜索/筛选只命中已完成：上块与分割条整体隐藏，下块吃满（ui.ts 挂 bz-memo-doneonly） */
+.bz-memo-content.bz-memo-doneonly .bz-memo-panetop { display: none; }
+.bz-memo-content.bz-memo-doneonly .bz-memo-panedone { flex: 1 1 auto; height: auto; }
+/* 分割条左右让位上块的滚动条槽：贴边距出 10px（.bz-scroll-show 的占宽），拖条不满穿 */
+.bz-memo-content.bz-memo-split .bz-hsplit { margin: 0 10px; }
+
 /* ---- 删除起势：卡片被抽走的那一下（紧接着的 refresh 由幽灵接住） ---- */
 .bz-memo-card.bz-memo-vanishing {
   animation: bz-memo-vanish 180ms cubic-bezier(0.34, 0.06, 0.16, 1) forwards;

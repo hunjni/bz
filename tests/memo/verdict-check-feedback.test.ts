@@ -66,7 +66,8 @@ afterEach(() => {
 async function openSeeded(): Promise<ReturnType<typeof seedVault>> {
   const seeded = seedVault();
   openMemoPanel(seeded.app);
-  await vi.waitFor(() => expect(document.querySelectorAll('.bz-memo-card').length).toBe(2));
+  // 桌面双栏下块常驻（ADR-0295）后卡数随端口不同（桌面 2+1、移动折叠 2）——按锚卡等，不数总数
+  await vi.waitFor(() => expect(document.querySelector('.bz-memo-card[data-memo-id="f1"]')).toBeTruthy());
   return seeded;
 }
 
@@ -88,9 +89,9 @@ describe('呈报#12（12A）：勾选 300ms 反悔窗口「待定」视觉态', 
     const check = document.querySelector('[data-memo-check]') as HTMLElement;
     check.click();
     expect(check.classList.contains('bz-memo-pending')).toBe(true);
-    // 尚未落定：列表不变、无完成态
-    expect(document.querySelectorAll('.bz-memo-card').length).toBe(2);
-    expect(document.querySelector('.bz-memo-card.bz-memo-done')).toBeNull();
+    // 尚未落定：上块列表不变、无新增完成态（下块的 f3 是种子既有，与此无关）
+    expect(document.querySelectorAll('[data-memo-panetop] .bz-memo-card').length).toBe(2);
+    expect(document.querySelectorAll('[data-memo-done-scroll] .bz-memo-card').length).toBe(1);
   });
 
   it('窗口内再点 = 反悔：待定态摘除、不落盘', async () => {
@@ -101,26 +102,23 @@ describe('呈报#12（12A）：勾选 300ms 反悔窗口「待定」视觉态', 
     check.click();
     expect(check.classList.contains('bz-memo-pending')).toBe(false);
     await wait(450); // 越过原防抖窗口
-    expect(document.querySelectorAll('.bz-memo-card').length).toBe(2); // 仍 2 条未完成
+    expect(document.querySelectorAll('[data-memo-panetop] .bz-memo-card').length).toBe(2); // 仍 2 条未完成
     const raw = JSON.parse(vault.files.get('CONFIG/STORAGE/memo.json')!);
     expect(raw.find((r: any) => r.id === 'f1').completed).toBeNull();
   });
 
-  it('落定：待定态摘除，条目划线进已完成折叠区', async () => {
+  it('落定：待定态摘除，条目划线进已完成下块（桌面双栏常驻，ADR-0295）', async () => {
     await openSeeded();
-    const check = document.querySelector('[data-memo-check]') as HTMLElement;
+    // created 降序：上块首卡是 f2（11:00 > 10:00），点它的勾选圈
+    const check = document.querySelector('[data-memo-panetop] .bz-memo-card[data-memo-id="f2"] [data-memo-check]') as HTMLElement;
     check.click();
     await wait(450); // 300ms 防抖落定
-    await wait(1200); // 卷/飞/撞击动效演完 → refresh（折叠区计数 +1）
-    // 折叠区默认收起：条目从列表消失、计数 +1（与 13A 口径同源）
-    expect(document.querySelectorAll('.bz-memo-card').length).toBe(1);
-    expect(document.querySelector('[data-memo-donebar] .bz-memo-donebar-cnt')!.textContent).toBe('2');
-    // 展开折叠区：完成条目勾选圈 checked、无待定态
-    (document.querySelector('[data-memo-donebar]') as HTMLElement).click();
-    await wait(50);
-    const doneCard = document.querySelector('.bz-memo-card.bz-memo-done');
-    expect(doneCard).toBeTruthy();
-    const c = doneCard!.querySelector('[data-memo-check]') as HTMLElement;
+    await wait(1200); // 卷/飞/撞击动效演完 → refresh
+    // 下块常驻：f2 划线进下块（与种子 f3 同块共 2 张），上块剩 f1
+    expect(document.querySelectorAll('[data-memo-panetop] .bz-memo-card').length).toBe(1);
+    const doneIds = [...document.querySelectorAll('[data-memo-done-scroll] .bz-memo-card')].map((c) => c.getAttribute('data-memo-id'));
+    expect(doneIds.sort()).toEqual(['f2', 'f3']);
+    const c = document.querySelector('[data-memo-done-scroll] .bz-memo-card[data-memo-id="f2"] [data-memo-check]') as HTMLElement;
     expect(c.classList.contains('bz-memo-pending')).toBe(false);
     expect(c.classList.contains('bz-memo-checked')).toBe(true);
   });
@@ -139,7 +137,8 @@ describe('呈报#13（13A）：完成去向轻量反馈（不自动展开）', (
     document.body.innerHTML = '';
   });
 
-  it('完成后折叠条挂 bz-memo-donebar-bump，计数 +1，折叠区保持收起', async () => {
+  it('完成后折叠条挂 bz-memo-donebar-bump，计数 +1，折叠区保持收起（移动折叠条形态，ADR-0295）', async () => {
+    MockPlatform.isMobile = true; // 折叠条 bump 反馈桌面已随双栏退役（下块常驻），挂移动端形态测
     await openSeeded();
     const bar = () => document.querySelector('[data-memo-donebar]') as HTMLElement;
     expect(bar().querySelector('.bz-memo-donebar-cnt')!.textContent).toBe('1');
