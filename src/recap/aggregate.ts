@@ -280,8 +280,20 @@ export function localDayStr(anchor: number): string {
   return localDayKey(anchor);
 }
 
+/**
+ * 单轮采集的共享 IO（ADR-0295 去重）：一轮 collectRiver 里 7 天 recap 并发起跑，
+ * memo/pomodoro/EPUB 三源本会被各读 7 遍（计数波再来各 1 遍）。调用方把**在途 Promise**
+ * 存进 shared 传下来，7 天共享同一次读盘——存值不存 Promise 的话并发起跑时谁都还没拿到
+ * 结果，去重不生效。三段均可缺省 = 各自直读（签名兼容旧调用方与单测）。
+ */
+export interface RecapSharedIO {
+  memoJson?: Promise<unknown>;
+  pomodoroJson?: Promise<unknown>;
+  epubItems?: Promise<Awaited<ReturnType<typeof loadEpubItems>>>;
+}
+
 /** 采集当天五域痕迹（各源独立容错，失败该域记入 failed 不炸整面板；全程只读不建文件/目录） */
-export async function collectRecap(app: App, now: number = Date.now()): Promise<RecapData> {
+export async function collectRecap(app: App, now: number = Date.now(), shared?: RecapSharedIO): Promise<RecapData> {
   const range = todayRange(now);
   const failed: RecapDomain[] = [];
   const sources: RecapSources = {
@@ -351,7 +363,7 @@ export async function collectRecap(app: App, now: number = Date.now()): Promise<
         sources.books.push({ title: b.title, finished: false, progress: b.progress, ts: mtime });
       }
     }
-    for (const b of await loadEpubItems(app)) {
+    for (const b of await (shared?.epubItems ?? loadEpubItems(app))) {
       if (parseLocalDay(b.completionDate) === range.start) {
         sources.books.push({ title: b.title, finished: true, progress: null, ts: range.start });
       }
@@ -362,7 +374,7 @@ export async function collectRecap(app: App, now: number = Date.now()): Promise<
 
   // 备忘录：memo.json 直读（memo 同源；不依赖 DataManager 单例初始化，文件缺失不建）
   try {
-    const raw = await readJsonIfExists(app, storageFile('memo.json'));
+    const raw = await (shared?.memoJson ?? readJsonIfExists(app, storageFile('memo.json')));
     const all = Array.isArray(raw) ? (raw as Array<Record<string, unknown>>) : [];
     for (const it of all) {
       const title = typeof it?.title === 'string' ? it.title : '';
@@ -378,7 +390,7 @@ export async function collectRecap(app: App, now: number = Date.now()): Promise<
 
   // 番茄：pomodoro.json history（文件缺失不建文件；直读不走 DataManager 防坏文件触发留档重建）
   try {
-    const raw = await readJsonIfExists(app, storageFile('pomodoro.json'));
+    const raw = await (shared?.pomodoroJson ?? readJsonIfExists(app, storageFile('pomodoro.json')));
     const history = Array.isArray((raw as { history?: unknown })?.history)
       ? ((raw as { history: unknown[] }).history as Array<Record<string, unknown>>)
       : [];

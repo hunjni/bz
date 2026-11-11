@@ -23,7 +23,7 @@
  *    （今天未写不断签；ADR-0130 一目一文件口径）。
  */
 import type { App, TFile } from 'obsidian';
-import { collectRecap, settingDir, fileIfExists, readJsonIfExists } from '../recap/aggregate';
+import { collectRecap, settingDir, fileIfExists, readJsonIfExists, type RecapSharedIO } from '../recap/aggregate';
 import { collectTimelineEvents, type TimelineEvent } from './timeline-collect';
 import type { RecapSummary } from '../recap/aggregate';
 import { tryGetSettings } from '../core/settings-provider';
@@ -108,13 +108,13 @@ function collectCinemaCounts(app: App, c: RiverCounts): void {
   }
 }
 
-/** 书库：在读 / 读完（md + EPUB 三分口径，同 bookshelf 域） */
-async function collectBookshelfCounts(app: App, c: RiverCounts): Promise<void> {
+/** 书库：在读 / 读完（md + EPUB 三分口径，同 bookshelf 域）；EPUB 复用共享在途 Promise（ADR-0295） */
+async function collectBookshelfCounts(app: App, c: RiverCounts, shared?: RecapSharedIO): Promise<void> {
   for (const b of scanMarkdownBooks(app)) {
     if (b.status === '在读') c.bookshelfReading++;
     else if (b.status === '已读') c.bookshelfFinished++;
   }
-  for (const b of await loadEpubItems(app)) {
+  for (const b of await (shared?.epubItems ?? loadEpubItems(app))) {
     if (b.status === '在读') c.bookshelfReading++;
     else if (b.status === '已读') c.bookshelfFinished++;
   }
@@ -150,8 +150,8 @@ async function collectBelongingsCounts(app: App, c: RiverCounts): Promise<void> 
 /** 备忘录：未完成条数 + 重要未完成条数（memo.json 同源直读，不依赖 DataManager 单例；文件缺失不建）。
  *  「重要」判定先例 = memo/reminder.ts（priority==='important' 且未完成；item-1789106079981 彩点 hot 条件）；
  *  memoOpen 继续全量口径（riverCountText「N 条待办」在用），两字段互不覆盖。 */
-async function collectMemoCounts(app: App, c: RiverCounts): Promise<void> {
-  const raw = await readJsonIfExists(app, storageFile('memo.json'));
+async function collectMemoCounts(app: App, c: RiverCounts, shared?: RecapSharedIO): Promise<void> {
+  const raw = await (shared?.memoJson ?? readJsonIfExists(app, storageFile('memo.json')));
   const all = Array.isArray(raw) ? raw : [];
   const open = (all as Array<Record<string, unknown>>).filter((m) => !m?.completed);
   c.memoOpen = open.length;
@@ -199,8 +199,8 @@ function collectSecondbrainBytes(app: App, c: RiverCounts): void {
 /** 番茄钟：累计专注轮数（2026-09-18 用户点名）= history 明细条数 + 周归档 count 合计。
  *  trimWithArchive 落账口径：明细与归档按日恒不交（issue 357），两段相加不双计；
  *  pomodoro.json 同源直读（getPomodoroFilePath 跟随 storagePath），缺失/坏数据回落 0。 */
-async function collectPomodoroTotal(app: App, c: RiverCounts): Promise<void> {
-  const raw = await readJsonIfExists(app, getPomodoroFilePath());
+async function collectPomodoroTotal(app: App, c: RiverCounts, shared?: RecapSharedIO): Promise<void> {
+  const raw = await (shared?.pomodoroJson ?? readJsonIfExists(app, getPomodoroFilePath()));
   if (!raw || typeof raw !== 'object') return;
   const d = raw as { history?: unknown[]; archived?: Array<{ count?: unknown }> };
   c.pomodoroTotal =
@@ -343,9 +343,18 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
   } catch {
     mdFiles = []; // 目录读取失败：knowledge/diary 计数回落 0（同旧各自容错口径）
   }
+  // 共享 IO（ADR-0295 去重）：memo/pomodoro/EPUB 一轮采集内只读一次，7 天 recap 与下方
+  // 计数波复用同一在途 Promise（存 Promise 不存值——并发起跑时值还没到，只有 Promise 能去重）。
+  // .catch 回落 = 缺失/坏数据按「空源」处理，与 readJsonIfExists 的缺失语义一致，
+  // recap 内层 per-source 容错照常工作（拿不到就空，不炸面板）。
+  const shared: RecapSharedIO = {
+    memoJson: readJsonIfExists(app, storageFile('memo.json')).catch(() => undefined),
+    pomodoroJson: readJsonIfExists(app, getPomodoroFilePath()).catch(() => undefined),
+    epubItems: loadEpubItems(app).catch(() => []),
+  };
   const [dayRecaps, timelineEvents] = await Promise.all([
     Promise.all(
-      Array.from({ length: DAYS_N }, (_, i) => collectRecap(app, now - i * DAY_MS).catch(() => null))
+      Array.from({ length: DAYS_N }, (_, i) => collectRecap(app, now - i * DAY_MS, shared).catch(() => null))
     ),
     // 时间线痕迹源 = 各域数据文件现算（不再读小橘行为流）
     collectTimelineEvents(app, { now, days: DAYS_N, mdFiles }).catch(() => [] as TimelineEvent[]),
@@ -364,15 +373,15 @@ export async function collectRiver(app: App, now: number = Date.now()): Promise<
       [
         () => collectReviewCounts(app, now, counts),
         () => collectCinemaCounts(app, counts),
-        () => collectBookshelfCounts(app, counts),
+        () => collectBookshelfCounts(app, counts, shared),
         () => collectClippingCounts(app, counts),
         () => collectFavoritesCounts(app, counts),
         () => collectBelongingsCounts(app, counts),
-        () => collectMemoCounts(app, counts),
+        () => collectMemoCounts(app, counts, shared),
         () => collectGameshelfCounts(app, counts),
         () => collectKnowledgeCounts(mdFiles, counts),
         () => collectSecondbrainBytes(app, counts),
-        () => collectPomodoroTotal(app, counts),
+        () => collectPomodoroTotal(app, counts, shared),
       ].map(safe)
     ),
     collectFocusing(),

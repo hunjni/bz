@@ -99,7 +99,7 @@ import { openEncrypt, encryptCurrentNote, lockEncrypt, changeSafePassword, unloa
 // 密码本（password-vault 域，ADR-0109 自统一保险库拆回独立域；ADR-0078 成型版，共享保险箱锁与数据）
 import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook } from './password-vault';
 // 内容首页（home 域，ticket 177；旧入口页 launcher 已退役删除，ADR-0093）
-import { openHome, unloadHome, runAccounting } from './home';
+import { openHome, unloadHome, runAccounting, prewarmHome } from './home';
 // recap 域面板已退役（ADR-0157）：总结链路一度迁 home 时间线卡动作行，
 // 该入口 2026-09-17 也已去掉（用户点名：首页不留「生成今日总结」）。
 // 纯函数库留 src/recap：collectRecap 仍供 home/river 摘要数字，summarize（AI 总结写日记）
@@ -648,6 +648,16 @@ export default class BzPlugin extends Plugin {
         idleHost.requestIdleCallback(kickGameshelfSync, { timeout: 8000 });
       } else {
         setTimeout(kickGameshelfSync, 8000);
+      }
+      // 首页活动河预热（ADR-0295）：启动风暴窗口里整条采集链实测 8s（空闲 0.16s），用户
+      // 在窗口里点开首页 = 骨架挂满整个风暴。idle 预热把采集挪到后台：打开时 H.river 已暖、
+      // 秒出内容；快照（home-river.json）再兜一层，预热没跑完也能先渲染上次内容。
+      // 闸门在 prewarmHome 内（只读采集，失败静默，打开时的正常刷新兜底）；卸载旗标照传（C13）。
+      const kickHomePrewarm = (): void => { if (!this.unloaded) void prewarmHome(getApp()); };
+      if (typeof idleHost.requestIdleCallback === 'function') {
+        idleHost.requestIdleCallback(kickHomePrewarm, { timeout: 8000 });
+      } else {
+        setTimeout(kickHomePrewarm, 8000);
       }
       // 小橘：启动即挂载（ADR-0254 域总闸；桌面宠物常驻）
       if (this.smartcatDomainOn) void ensureSmartCat(this.app);
