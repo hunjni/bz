@@ -27,6 +27,7 @@ import { getApp } from '../core/app';
 import { enqueueFileTask } from '../core/storage';
 import {
   buildPlanMirrorSplit,
+  parsePoolTaskTexts,
   parsePoolTasks,
   planAnnualNotePath,
   planDailyNotePath,
@@ -108,7 +109,8 @@ function unwrapProjectionText(s: string): string {
 export function applyMirrorSections(
   content: string,
   parents: PlanMirrorRow[],
-  todoRows: Array<{ text: string; checked: boolean }>
+  todoRows: Array<{ text: string; checked: boolean }>,
+  poolAllTexts: Set<string> = new Set()
 ): { content: string; changed: boolean; missing: boolean; evicted: string[] } {
   const trackLines = parents.map(rowLine);
   const todoLines = todoRows.map(rowLine);
@@ -148,8 +150,12 @@ export function applyMirrorSections(
       const resClean = editSectionLines(cleaned, ACTIVITY_HEADING, (sectionLines) => {
         const kept = sectionLines.filter((l) => {
           const m = l.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
-          // 投影行（带 N. 前缀 / -HH:mm 后缀）剥包装后比对；纯文本行直接比对
-          return !(m && (todoTexts.has(m[2].trim()) || todoTexts.has(unwrapProjectionText(m[2]))));
+          if (!m) return true;
+          // 投影行（带 N. 前缀 / -HH:mm 后缀）剥包装后比对；纯文本行直接比对。
+          // 镜像集（当日）+ 任务池全量（顺延到别的日期的任务，历史日记的投影残留也能认领）
+          const bare = unwrapProjectionText(m[2]);
+          return !(todoTexts.has(bare) || poolAllTexts.has(bare) ||
+                   todoTexts.has(m[2].trim()) || poolAllTexts.has(m[2].trim()));
         });
         return kept.length === sectionLines.length ? null : kept;
       });
@@ -262,7 +268,7 @@ export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
       clearDiarySnap();
       return 'no-diary' as const;
     }
-    const res = applyMirrorSections(existing, split.parents, todoRows);
+    const res = applyMirrorSections(existing, split.parents, todoRows, parsePoolTaskTexts(poolMd));
     if (res.missing) {
       clearDiarySnap();
       return 'no-section' as const;

@@ -114,6 +114,23 @@ export function parsePoolTasks(tasksMd: string, date: string): PoolTaskRow[] {
 }
 
 /**
+ * 任务池**全量**展示文本集（node 可测）：任意到期日的任务文本都在内。
+ * 行为记录清重用——被 PlanFlow 顺延到别的日期的任务（原昨日投影还留在历史日记里），
+ * 按「今日到期」筛不到、清不掉；按全量认领才能把「计划拆的活」从行为记录里根除
+ * （显示仍按当日到期口径，全量只服务清重判定）。
+ */
+export function parsePoolTaskTexts(tasksMd: string): Set<string> {
+  const out = new Set<string>();
+  for (const line of (tasksMd || '').split(/\r?\n/)) {
+    const cb = parseCheckboxLine(line);
+    if (!cb) continue;
+    const text = displayOf(cb.tail);
+    if (text) out.add(text);
+  }
+  return out;
+}
+
+/**
  * 任务池定点回写（纯函数，node 可测）：把**今日到期**且展示文本等于 text 的行翻成 checked
  * ——只动勾选括号，其余字节不动；不增删行。语义与 setPlanCheckState 一致，只是范围过滤
  * 多一道「📅 {date} 到期」判定（任务.md 是全量任务池，只准碰今天的）。

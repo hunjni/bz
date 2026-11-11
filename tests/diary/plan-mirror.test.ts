@@ -433,3 +433,30 @@ describe('行为记录清重：投影行包装形态（ADR-0297 补记修正）'
     expect(readDiary(vault)).toContain('早上开了个会-备份'); // 不匹配镜像集 → 保留
   });
 });
+
+describe('行为记录清重：任务池全量认领（ADR-0297 补记修订 2）', () => {
+  let vault: MockVault;
+
+  beforeEach(() => {
+    vault = new MockVault();
+    setApp(mockAppWithVault(vault) as any);
+  });
+
+  it('被 PlanFlow 顺延到别的日期的任务，历史日记的投影残留也清掉', async () => {
+    // 女娲创世原是 11-11 的任务，已顺延到 11-12（📅 2026-11-12）——按「今日到期」筛不到
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD + '\n- [x] 第一卷 综合型创世卷（女娲创世（汉族）） #计划/阅读 🛫 2026-11-12 📅 2026-11-12\n');
+    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT.replace(
+      '# 日常行为记录\n',
+      '# 日常行为记录\n- [x] 7. 第一卷 综合型创世卷（女娲创世（汉族））-08:12\n'
+    ));
+    await syncPlanMirror(DATE);
+    const act = readDiary(vault).slice(
+      readDiary(vault).indexOf('# 日常行为记录'),
+      readDiary(vault).indexOf('# 日程规划')
+    );
+    expect(act).not.toContain('女娲创世'); // 全量认领：顺延任务的历史残留清掉
+    expect(act).toContain('备忘录某条目'); // 票据保留
+  });
+});
