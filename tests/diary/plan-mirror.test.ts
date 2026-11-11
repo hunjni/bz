@@ -185,7 +185,7 @@ describe('applyMirrorSections（纯函数）', () => {
     const r = applyMirrorSections(
       noTodo,
       [{ text: '运动', checked: false, plan: '运动' }],
-      [{ text: '拉升 1次', checked: false, plan: '运动' }]
+      [{ text: '拉升 1次', checked: false }]
     );
     expect(r.missing).toBe(false);
     expect(r.changed).toBe(true);
@@ -211,7 +211,7 @@ describe('applyMirrorSections（纯函数）', () => {
     const r = applyMirrorSections(
       historical,
       [{ text: '📖 阅读', checked: true, plan: '阅读' }],
-      [{ text: '文献复习 5篇（实 9篇）', checked: true, plan: '笔记复习' }]
+      [{ text: '文献复习 5篇（实 9篇）', checked: true }]
     );
     expect(r.missing).toBe(false);
     expect(r.changed).toBe(true);
@@ -241,7 +241,7 @@ describe('applyMirrorSections（纯函数）', () => {
     const r = applyMirrorSections(
       today,
       [{ text: '📖 阅读', checked: true, plan: '阅读' }],
-      [{ text: '文献复习 5篇（实 7篇）', checked: true, plan: '笔记复习' }]
+      [{ text: '文献复习 5篇（实 7篇）', checked: true }]
     );
     expect(r.evicted).toEqual([]);
     expect(r.content).not.toContain('# 日常行为记录'); // 没有节被建出来
@@ -325,5 +325,70 @@ describe('diffDiaryFlips / processDiaryModify（反向：日记→计划）', ()
     const before = readPlan.call(null, vault).length ? readPlan(vault) : vault.files.get(`CONFIG/计划/计划2026/每日/${old}.md`)!;
     await processDiaryModify(old); // 非今天 → 直接返回
     expect(vault.files.get(`CONFIG/计划/计划2026/每日/${old}.md`)).toBe(before);
+  });
+});
+
+// ===== ADR-0297 补记：任务池章节任务进代办事项 =====
+
+const POOL_PATH = `CONFIG/计划/计划2026/任务.md`;
+const POOL_MD = [
+  '- [x] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+  '- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+  '- [x] 昨天的章节 #计划/阅读 🛫 2026-11-10 📅 2026-11-10', // 非今日到期：不进
+].join('\n');
+
+describe('syncPlanMirror + 任务池（ADR-0297 补记）', () => {
+  let vault: MockVault;
+
+  beforeEach(() => {
+    vault = new MockVault();
+    setApp(mockAppWithVault(vault) as any);
+  });
+
+  it('代办事项 = 打卡量化子项 + 任务池今日任务（章节进驻，非今日任务不进）', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+    await expect(syncPlanMirror(DATE)).resolves.toBe('synced');
+    const todo = readDiary(vault).slice(
+      readDiary(vault).indexOf('## 代办事项'),
+      readDiary(vault).indexOf('## 完成情况跟踪')
+    );
+    expect(todo).toContain('- [x] 🗣️ 文献复习 5篇（实 7篇）'); // 打卡子项
+    expect(todo).toContain('- [x] 拉升 1次');
+    expect(todo).toContain('- [x] 量价典型股票盘口分析（4.13 上升节节放量）'); // 任务池今日
+    expect(todo).toContain('- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族））');
+    expect(todo).not.toContain('昨天的章节'); // 非今日到期不进
+  });
+
+  it('行为记录清重：此前被误抢救的章节残留行删除，备忘录票据保留', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    // 模拟误抢救残留：行为记录里有章节行 + 备忘录票据行
+    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT + '\n\n- [x] 4. 量价典型股票盘口分析（4.13 上升节节放量）-08:30\n- [x] 5. 第一卷 综合型创世卷（开天辟地歌（壮族））-08:31\n');
+    await syncPlanMirror(DATE);
+    const next = readDiary(vault);
+    const act = next.slice(next.indexOf('# 日常行为记录'), next.indexOf('# 日程规划'));
+    expect(act).not.toContain('4.13 上升节节放量'); // 章节残留清掉（回代办事项）
+    expect(act).not.toContain('开天辟地歌');
+    expect(act).toContain('备忘录某条目'); // 票据保留（Q2 拍板：杂事住行为记录）
+  });
+
+  it('日记勾章节行 → 回写任务.md（只翻括号，元数据原样）', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+    await syncPlanMirror(DATE); // 建快照
+    vault.files.set(DIARY_PATH, readDiary(vault).replace(
+      '- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族））',
+      '- [x] 第一卷 综合型创世卷（开天辟地歌（壮族））'
+    ));
+    await processDiaryModify(DATE);
+    const pool = vault.files.get(POOL_PATH) ?? '';
+    expect(pool).toContain('- [x] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 2026-11-11 📅 2026-11-11');
+    expect(pool).toContain('- [x] 昨天的章节'); // 非今日行不受影响
   });
 });

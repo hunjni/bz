@@ -29,6 +29,11 @@ export function planAnnualNotePath(date: string): string {
   return `${PLAN_NOTE_ROOT}/计划${date.slice(0, 4)}/年度计划.md`;
 }
 
+/** 任务池路径（PlanFlow 计划骨架文件之一：阅读/写作按章节分解的任务都在这，ADR-0297 补记） */
+export function planTaskPoolPath(date: string): string {
+  return `${PLAN_NOTE_ROOT}/计划${date.slice(0, 4)}/任务.md`;
+}
+
 /** 打卡小节标题（`## ✅ 今日打卡`；层级宽容 2-6 级，home ADR-0132 同款正则） */
 export const PLAN_CHECKIN_HEADING_RE = /^#{2,6}\s+✅\s*今日打卡\s*$/;
 
@@ -75,6 +80,62 @@ export function parsePlanCheckinLines(dailyMd: string): PlanCheckRow[] {
 /** 行尾展示文本（解析与定点回写共用一条剥离口径，单源） */
 function displayOf(tail: string): string {
   return tail.replace(META_TAIL_RE, '').replace(/\s{2,}/g, ' ').trim();
+}
+
+/** 复选框行共通解析：`- [x] 正文…` → { checked, tail }；非复选框行 null */
+function parseCheckboxLine(line: string): { checked: boolean; tail: string } | null {
+  const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
+  return m ? { checked: m[1].toLowerCase() === 'x', tail: m[2] } : null;
+}
+
+// ===== 任务池（任务.md，ADR-0297 补记：代办事项的章节任务源） =====
+
+/** 任务池行（今日到期）：text 展示文本（元数据剥离）；checked 勾选态 */
+export interface PoolTaskRow {
+  text: string;
+  checked: boolean;
+}
+
+/**
+ * 解析任务池（node 可测）：任务.md 逐行收**到期日 = date** 的任务（`📅 {date}` 元数据，
+ * PlanFlow 按到期日派发今天要干的活）；展示文本剥 `#计划/x` 与 🛫/📅 元数据。
+ * 任务池缺失/无今日任务返回空数组（调用方按无任务处理）。
+ */
+export function parsePoolTasks(tasksMd: string, date: string): PoolTaskRow[] {
+  const dueRe = new RegExp(`(?:^|\\s)📅\\s*${date}(?:\\s|$)`);
+  const out: PoolTaskRow[] = [];
+  for (const line of (tasksMd || '').split(/\r?\n/)) {
+    const cb = parseCheckboxLine(line);
+    if (!cb) continue;
+    if (!dueRe.test(cb.tail)) continue;
+    out.push({ text: displayOf(cb.tail), checked: cb.checked });
+  }
+  return out;
+}
+
+/**
+ * 任务池定点回写（纯函数，node 可测）：把**今日到期**且展示文本等于 text 的行翻成 checked
+ * ——只动勾选括号，其余字节不动；不增删行。语义与 setPlanCheckState 一致，只是范围过滤
+ * 多一道「📅 {date} 到期」判定（任务.md 是全量任务池，只准碰今天的）。
+ */
+export function setPoolCheckState(
+  tasksMd: string,
+  date: string,
+  text: string,
+  checked: boolean
+): { content: string; flipped: boolean } {
+  const eol = /\r\n/.test(tasksMd) ? '\r\n' : '\n';
+  const lines = (tasksMd || '').split(/\r?\n/);
+  const dueRe = new RegExp(`(?:^|\\s)📅\\s*${date}(?:\\s|$)`);
+  for (let i = 0; i < lines.length; i++) {
+    const cb = parseCheckboxLine(lines[i]);
+    if (!cb || !dueRe.test(cb.tail)) continue;
+    if (displayOf(cb.tail) !== text) continue;
+    if (cb.checked === checked) return { content: tasksMd, flipped: false };
+    lines[i] = lines[i].replace(/^(\s*[-*]\s+\[)([ xX])(\])/, `$1${checked ? 'x' : ' '}$3`);
+    return { content: lines.join(eol), flipped: true };
+  }
+  return { content: tasksMd, flipped: false };
 }
 
 /**

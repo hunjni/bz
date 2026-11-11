@@ -14,9 +14,12 @@ import {
   parsePlanCheckins,
   parsePlanCheckinLines,
   parsePlanGoalSpecs,
+  parsePoolTasks,
   planAnnualNotePath,
   planDailyNotePath,
+  planTaskPoolPath,
   setPlanCheckState,
+  setPoolCheckState,
 } from '../../src/core/plan-note';
 
 describe('路径常量（单点：home 计划卡与 diary 镜像共用，别处不得再写字面量）', () => {
@@ -338,5 +341,54 @@ describe('setPlanCheckState（定点回写，ADR-0132 契约修订）', () => {
     const r = setPlanCheckState(crlf, '📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]', true);
     expect(r.flipped).toBe(true);
     expect(r.content).toBe(crlf.replace('- [ ] 📈', '- [x] 📈'));
+  });
+});
+
+// ===== 任务池（任务.md，ADR-0297 补记）=====
+
+describe('任务池解析与定点回写（ADR-0297 补记）', () => {
+  const POOL = [
+    '- [x] 量价典型股票盘口分析（4.12 间断性的大抛单） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+    '- [x] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+    '- [ ] 量价典型股票盘口分析（4.14 水平放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+    '- [x] 昨天的任务 #计划/阅读 🛫 2026-11-10 📅 2026-11-10',
+    '- [ ] 明天的任务 #计划/阅读 🛫 2026-11-12 📅 2026-11-12',
+  ].join('\n');
+
+  it('parsePoolTasks：只收到期日=指定日期的任务，元数据剥离', () => {
+    expect(parsePoolTasks(POOL, '2026-11-11')).toEqual([
+      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true },
+      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true },
+      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false },
+    ]);
+    expect(parsePoolTasks(POOL, '2026-11-12')).toEqual([
+      { text: '明天的任务', checked: false },
+    ]);
+  });
+
+  it('任务池缺失/空 → 空数组', () => {
+    expect(parsePoolTasks('', '2026-11-11')).toEqual([]);
+    expect(parsePoolTasks('# 没有任务', '2026-11-11')).toEqual([]);
+  });
+
+  it('setPoolCheckState：按展示文本翻今日任务勾，元数据原样', () => {
+    const r = setPoolCheckState(POOL, '2026-11-11', '量价典型股票盘口分析（4.14 水平放量）', true);
+    expect(r.flipped).toBe(true);
+    expect(r.content).toContain('- [x] 量价典型股票盘口分析（4.14 水平放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11');
+  });
+
+  it('setPoolCheckState：只碰今日到期任务——同文本但到期日不同的行不动', () => {
+    const md = '- [ ] 重读 #计划/阅读 🛫 2026-11-10 📅 2026-11-10';
+    const r = setPoolCheckState(md, '2026-11-11', '重读', true);
+    expect(r.flipped).toBe(false);
+    expect(r.content).toBe(md);
+  });
+
+  it('setPoolCheckState：文本不在今日任务里 → 原样', () => {
+    expect(setPoolCheckState(POOL, '2026-11-11', '没有的行', true)).toEqual({ content: POOL, flipped: false });
+  });
+
+  it('planTaskPoolPath：按日期年份拼装', () => {
+    expect(planTaskPoolPath('2026-11-11')).toBe('CONFIG/计划/计划2026/任务.md');
   });
 });

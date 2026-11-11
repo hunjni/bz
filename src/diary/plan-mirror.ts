@@ -27,9 +27,12 @@ import { getApp } from '../core/app';
 import { enqueueFileTask } from '../core/storage';
 import {
   buildPlanMirrorSplit,
+  parsePoolTasks,
   planAnnualNotePath,
   planDailyNotePath,
+  planTaskPoolPath,
   setPlanCheckState,
+  setPoolCheckState,
   type PlanMirrorRow,
 } from '../core/plan-note';
 import { DIARY_DIRECTORY } from './config';
@@ -85,17 +88,21 @@ function withTrailingBlank(sectionLines: string[], block: string[]): string[] {
 }
 
 /**
- * 双节替换变换（纯函数，node 可测）：跟踪节 ← 大项，代办节 ← 子项。
- * 返回 null = 两节都无需改动；todo 节缺失时文末建节（骨架文件不会发生，旧文件兜底）；
+ * 双节替换变换（纯函数，node 可测）：跟踪节 ← 大项，代办节 ← todoRows
+ * （= 今日打卡量化子项 + 任务池今日任务，调用方合并好）。
+ * 代办节重绘前先抢救：节内住着的非镜像行（手写行 / **历史日记的备忘录投影**——迁移只在
+ * 今天跑，历史文件的投影没人搬）**搬**去日常行为记录；同时**清重**——行为记录里已有的、
+ * 文本在本次镜像集内的行（此前的 PlanFlow 章节投影被误抢救的残留）删除——它们会在
+ * 代办事项以正确形态重现，留着就是双份。
  * track 节缺失返回 { missing: true }（日程序骨架不完整，调用方按 no-section 处理，不代建）。
  */
 export function applyMirrorSections(
   content: string,
   parents: PlanMirrorRow[],
-  children: PlanMirrorRow[]
+  todoRows: Array<{ text: string; checked: boolean }>
 ): { content: string; changed: boolean; missing: boolean; evicted: string[] } {
   const trackLines = parents.map(rowLine);
-  const todoLines = children.map(rowLine);
+  const todoLines = todoRows.map(rowLine);
 
   let working = content;
   let changed = false;
@@ -110,10 +117,7 @@ export function applyMirrorSections(
   working = resTrack.content;
   changed = changed || resTrack.changed;
 
-  // 代办节重绘前先抢救：节内住着的非镜像行（手写行 / **历史日记的备忘录投影**——迁移只在
-  // 今天跑，历史文件的投影没人搬）不能跟着整节重绘消失，**搬**去日常行为记录（不是复制——
-  // 该节此后由镜像行接管）。镜像位按展示文本判定（勾选态不参与——镜像行的勾由计划权威重建）。
-  const todoTexts = new Set(children.map((c) => c.text));
+  const todoTexts = new Set(todoRows.map((r) => r.text));
   const evicted: string[] = [];
   let todoFound = false;
   const resTodo = editSectionLines(working, TODO_HEADING, (sectionLines) => {
@@ -127,14 +131,30 @@ export function applyMirrorSections(
   });
   working = resTodo.content;
   changed = changed || resTodo.changed;
-  if (evicted.length > 0) {
-    // 抢救行写成未勾复选框行（原勾选态信息在备忘录面板/memo.json 里仍是真的）
-    working = insertBlockIntoSection(
-      working,
-      ACTIVITY_HEADING,
-      evicted.map((t) => `- [ ] ${t}`).join('\n'),
-      { createIfNotFound: true }
-    ).content;
+  if (evicted.length > 0 || todoTexts.size > 0) {
+    // 行为记录清重 + 抢救写入：与镜像集同文本的行是误抢残留（会以正确形态回代办事项），删；
+    // 非镜像行（备忘录票据/手写行）抢救成未勾行落活动节（权威态在 memo.json/用户手里）
+    let cleaned = working;
+    if (todoTexts.size > 0) {
+      const resClean = editSectionLines(cleaned, ACTIVITY_HEADING, (sectionLines) => {
+        const kept = sectionLines.filter((l) => {
+          const m = l.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
+          return !(m && todoTexts.has(m[2].trim()));
+        });
+        return kept.length === sectionLines.length ? null : kept;
+      });
+      if (resClean.changed) changed = true;
+      cleaned = resClean.content;
+    }
+    if (evicted.length > 0) {
+      cleaned = insertBlockIntoSection(
+        cleaned,
+        ACTIVITY_HEADING,
+        evicted.map((t) => `- [ ] ${t}`).join('\n'),
+        { createIfNotFound: true }
+      ).content;
+    }
+    working = cleaned;
   }
   if (!todoFound && todoLines.length > 0) {
     // 兜底：无代办节（非模板骨架的旧文件）→ 现场建节（文末追加，与日程规划补写同款语义；
@@ -200,8 +220,26 @@ export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
       annualMd = '';
     }
   }
+  // 任务池（章节任务源，ADR-0297 补记）：缺失/读失败 → 代办事项只剩量化子项，不阻断
+  let poolMd = '';
+  const tf = app.vault.getAbstractFileByPath(planTaskPoolPath(date)) as TFile | null;
+  if (tf) {
+    try {
+      poolMd = await app.vault.read(tf);
+    } catch {
+      poolMd = '';
+    }
+  }
   const split = buildPlanMirrorSplit(dailyMd, annualMd);
-  if (split.parents.length === 0 && split.children.length === 0) return 'empty-plan';
+  // 代办事项 = 打卡量化子项在前 + 任务池今日到期任务在后（文本 Set 去重保序）
+  const seen = new Set<string>();
+  const todoRows: Array<{ text: string; checked: boolean }> = [];
+  for (const r of [...split.children, ...parsePoolTasks(poolMd, date)]) {
+    if (seen.has(r.text)) continue;
+    seen.add(r.text);
+    todoRows.push(r);
+  }
+  if (split.parents.length === 0 && todoRows.length === 0) return 'empty-plan';
 
   const path = diaryPath(date);
   const df = app.vault.getAbstractFileByPath(path) as TFile | null;
@@ -214,7 +252,7 @@ export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
       clearDiarySnap();
       return 'no-diary' as const;
     }
-    const res = applyMirrorSections(existing, split.parents, split.children);
+    const res = applyMirrorSections(existing, split.parents, todoRows);
     if (res.missing) {
       clearDiarySnap();
       return 'no-section' as const;
@@ -282,28 +320,53 @@ export async function processDiaryModify(date: string): Promise<void> {
   snapshotDiary(date, content);
   if (flips.length === 0) return;
 
+  // 回写两个落点：翻转项先试任务池（章节任务），再试今日打卡（大项/量化子项）——
+  // 文本不撞（章节是书名+章节名，子项含配额字样），命中即止。各自入各自文件的队列。
   const planPath = planDailyNotePath(date);
+  const poolPath = planTaskPoolPath(date);
   const pf = app.vault.getAbstractFileByPath(planPath) as TFile | null;
-  if (!pf) return;
+  const tf = app.vault.getAbstractFileByPath(poolPath) as TFile | null;
   try {
-    await enqueueFileTask(planPath, async () => {
-      let dailyMd: string;
-      try {
-        dailyMd = await app.vault.read(pf);
-      } catch {
-        return;
-      }
-      let working = dailyMd;
-      let flipped = 0;
-      for (const f of flips) {
-        const r = setPlanCheckState(working, f.text, f.checked);
-        if (r.flipped) {
-          working = r.content;
-          flipped++;
+    if (pf) {
+      await enqueueFileTask(planPath, async () => {
+        let dailyMd: string;
+        try {
+          dailyMd = await app.vault.read(pf);
+        } catch {
+          return;
         }
-      }
-      if (flipped > 0) await app.vault.modify(pf, working);
-    });
+        let working = dailyMd;
+        let flipped = 0;
+        for (const f of flips) {
+          const r = setPlanCheckState(working, f.text, f.checked);
+          if (r.flipped) {
+            working = r.content;
+            flipped++;
+          }
+        }
+        if (flipped > 0) await app.vault.modify(pf, working);
+      });
+    }
+    if (tf) {
+      await enqueueFileTask(poolPath, async () => {
+        let poolMd: string;
+        try {
+          poolMd = await app.vault.read(tf);
+        } catch {
+          return;
+        }
+        let working = poolMd;
+        let flipped = 0;
+        for (const f of flips) {
+          const r = setPoolCheckState(working, date, f.text, f.checked);
+          if (r.flipped) {
+            working = r.content;
+            flipped++;
+          }
+        }
+        if (flipped > 0) await app.vault.modify(tf, working);
+      });
+    }
   } catch (e) {
     console.error('[diary-plan-mirror] 回写计划勾选失败', e);
   }
@@ -332,7 +395,8 @@ function onVaultModify(file: TAbstractFile): void {
     debounce('diaryMod', 300, () => void processDiaryModify(today));
     return;
   }
-  if (file.path === planDailyNotePath(today)) {
+  if (file.path === planDailyNotePath(today) || file.path === planTaskPoolPath(today)) {
+    // 打卡笔记 / 任务池（PlanFlow UI 勾章节任务落任务.md）→ 正向对账
     debounce('planMod', 300, () => syncQuiet(today));
   }
 }
