@@ -88,6 +88,15 @@ function withTrailingBlank(sectionLines: string[], block: string[]): string[] {
 }
 
 /**
+ * 剥投影行包装（清重比对用）：行为记录里的残留行多为编号投影形态
+ * `9. 量价典型股票盘口分析（4.13 上升节节放量）-08:30`，镜像集里是剥净的纯文本——
+ * 比对前先剥 `N. ` 序号前缀与 `-HH:mm` 时间后缀，否则精确匹配永不命中、残留永不清。
+ */
+function unwrapProjectionText(s: string): string {
+  return s.trim().replace(/^\d+\.\s*/, '').replace(/-\d{2}:\d{2}$/, '').trim();
+}
+
+/**
  * 双节替换变换（纯函数，node 可测）：跟踪节 ← 大项，代办节 ← todoRows
  * （= 今日打卡量化子项 + 任务池今日任务，调用方合并好）。
  * 代办节重绘前先抢救：节内住着的非镜像行（手写行 / **历史日记的备忘录投影**——迁移只在
@@ -139,7 +148,8 @@ export function applyMirrorSections(
       const resClean = editSectionLines(cleaned, ACTIVITY_HEADING, (sectionLines) => {
         const kept = sectionLines.filter((l) => {
           const m = l.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
-          return !(m && todoTexts.has(m[2].trim()));
+          // 投影行（带 N. 前缀 / -HH:mm 后缀）剥包装后比对；纯文本行直接比对
+          return !(m && (todoTexts.has(m[2].trim()) || todoTexts.has(unwrapProjectionText(m[2]))));
         });
         return kept.length === sectionLines.length ? null : kept;
       });

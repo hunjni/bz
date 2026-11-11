@@ -332,8 +332,8 @@ describe('diffDiaryFlips / processDiaryModify（反向：日记→计划）', ()
 
 const POOL_PATH = `CONFIG/计划/计划2026/任务.md`;
 const POOL_MD = [
-  '- [x] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
+  `- [x] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
   '- [x] 昨天的章节 #计划/阅读 🛫 2026-11-10 📅 2026-11-10', // 非今日到期：不进
 ].join('\n');
 
@@ -388,7 +388,48 @@ describe('syncPlanMirror + 任务池（ADR-0297 补记）', () => {
     ));
     await processDiaryModify(DATE);
     const pool = vault.files.get(POOL_PATH) ?? '';
-    expect(pool).toContain('- [x] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 2026-11-11 📅 2026-11-11');
+    expect(pool).toContain(`- [x] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`);
     expect(pool).toContain('- [x] 昨天的章节'); // 非今日行不受影响
+  });
+});
+
+describe('行为记录清重：投影行包装形态（ADR-0297 补记修正）', () => {
+  let vault: MockVault;
+
+  beforeEach(() => {
+    vault = new MockVault();
+    setApp(mockAppWithVault(vault) as any);
+  });
+
+  it('带序号前缀与时间后缀的章节残留行（PlanFlow 投影形态）剥包装后命中清掉', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    // 三行插进活动节内（清重只扫该节）；16 号票据不在镜像集，保留
+    const wrapped = DIARY_WITH_DRIFT.replace(
+      '# 日常行为记录\n',
+      '# 日常行为记录\n' +
+        '- [x] 9. 量价典型股票盘口分析（4.13 上升节节放量）-08:30\n' +
+        '- [x] 10. 第一卷 综合型创世卷（开天辟地歌（壮族））-08:31\n' +
+        '- [x] 16. 备忘录已完成没有滚动条-08:55\n'
+    );
+    vault.files.set(DIARY_PATH, wrapped);
+    await syncPlanMirror(DATE);
+    const act = readDiary(vault).slice(
+      readDiary(vault).indexOf('# 日常行为记录'),
+      readDiary(vault).indexOf('# 日程规划')
+    );
+    expect(act).not.toContain('4.13 上升节节放量'); // 章节（剥包装后命中）清掉
+    expect(act).not.toContain('开天辟地歌');
+    expect(act).toContain('备忘录已完成没有滚动条'); // 票据保留
+  });
+
+  it('正文里夹时间戳但行尾不是时间后缀的行不误伤', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT + '\n\n- [ ] 11-11 早上开了个会-备份\n');
+    await syncPlanMirror(DATE);
+    expect(readDiary(vault)).toContain('早上开了个会-备份'); // 不匹配镜像集 → 保留
   });
 });
