@@ -55,6 +55,9 @@ import {
   openTodayDiary,
   runTaskCheck,
   ensureDiaryEditorMenu,
+  syncPlanMirrorToday,
+  ensureDiaryPlanMirror,
+  unloadDiaryPlanMirror,
   prewarmDiary,
   unloadDiary,
 } from './diary';
@@ -181,6 +184,7 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-diary-review', name: '每日触动点记录', icon: 'notebook-pen', callback: () => openDiaryReview(getApp()) },
   { id: 'bz-diary-activity-capture', name: '日常行为记录', icon: 'footprints', callback: () => openDiaryActivityCapture(getApp()) },
   { id: 'bz-diary-task-check', name: '当天任务完成情况', icon: 'list-checks', callback: () => void runTaskCheck() },
+  { id: 'bz-diary-plan-sync', name: '同步完成情况跟踪', icon: 'calendar-check', callback: () => void syncPlanMirrorToday() },
   // 收藏本
   { id: 'bz-favorites-open', name: '收藏本', icon: DOMAIN_ICONS.favorites, callback: () => openFavoritesPanel(getApp()) },
   { id: 'bz-favorites-add', name: '加收藏', icon: 'bookmark', callback: () => addFavoriteItem(getApp()) },
@@ -668,6 +672,8 @@ export default class BzPlugin extends Plugin {
       void migrateCinemaFolder(this.app);
       // 编辑器右键「打开今日日记」（自 bz fork 移植；registerEvent 保证卸载自动清理）
       ensureDiaryEditorMenu(this);
+      // 完成情况跟踪镜像（ADR-0296）：打开日记即对账同日期计划打卡 + 启动对今天对一次
+      ensureDiaryPlanMirror(this);
       // 编辑器右键「加入/移出/批量加入复习计划」（自 bz fork 移植，票 321 同款挂点）
       ensureReviewEditorMenu(this);
       // 工具坞调度（ADR-0236）：就绪后延迟首跑、之后轮询兜到点触发；只在桌面端起。
@@ -754,6 +760,8 @@ export default class BzPlugin extends Plugin {
     // 未初始化域调用为幂等空清理，不引起无谓装载）
     // 日记本（diary 域，ADR-0115）：面板 DOM 清理 + 模块单例复位
     unloadDiary();
+    // 完成情况跟踪镜像（ADR-0296）：收尾打开监听的去抖定时器（事件本身 registerEvent 已摘）
+    unloadDiaryPlanMirror();
     unloadBelongings();
     unloadFavorites();
     // 脸谱本（people 域，issue 435）：面板 overlay 摘除 + ESC 层注销

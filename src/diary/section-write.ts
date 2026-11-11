@@ -29,6 +29,9 @@ export const REVIEW_HEADING = '# 当日触动点';
 /** 待办事项小节标记（bz fork ADR-0122 备忘录日记投影用，层级同 bz） */
 export const TODO_HEADING = '## 代办事项';
 
+/** 完成情况跟踪小节标记（日程三段之一；PlanFlow 今日打卡的只读投影落点，ADR-0296） */
+export const PLAN_TRACK_HEADING = '## 完成情况跟踪';
+
 /** 日常行为记录小节标记（QuickAdd 宏 insertAfter.after 同名，层级上提一级） */
 export const ACTIVITY_HEADING = '# 日常行为记录';
 

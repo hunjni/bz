@@ -914,28 +914,3 @@ export interface CollectRecentItem {
   category: string;
   text: string;
 }
-
-/** PlanFlow 每日笔记打卡小节标题（bz ADR-0132 同款；## 级 ✅ 今日打卡） */
-const PLAN_CHECKIN_HEADING_RE = /^#{2,6}\s+✅\s*今日打卡\s*$/;
-
-/** 解析 PlanFlow 每日笔记「✅ 今日打卡」小节的复选框行（bz ADR-0132 同款，node 可测）：
- *  小节内 `- [x]`/`- [ ]` 逐行计数；下一标题即止；无小节返回 {0,0}。 */
-export function parsePlanCheckins(dailyMd: string): { done: number; total: number } {
-  const lines = (dailyMd || '').split(/\r?\n/);
-  let start = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (PLAN_CHECKIN_HEADING_RE.test(lines[i])) { start = i; break; }
-  }
-  if (start < 0) return { done: 0, total: 0 };
-  let done = 0;
-  let total = 0;
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^#{1,6}\s/.test(line)) break; // 下一个标题 = 小节结束
-    const m = line.match(/^\s*[-*]\s+\[([ xX])\]/);
-    if (!m) continue;
-    total++;
-    if (m[1].toLowerCase() === 'x') done++;
-  }
-  return { done, total };
-}

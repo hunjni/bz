@@ -42,7 +42,7 @@ import { getKnowledgeBoxes } from '../core/knowledge-boxes';
 import { getPomodoroFilePath } from '../pomodoro/data';
 import { EMPTY_COUNTS, EMPTY_SUMMARY, dateStrOf, timelineRangeDays } from './shared';
 import type { AccountingSnapshot, CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
-import { parsePlanCheckins } from './shared';
+import { parsePlanCheckins, planDailyNotePath } from '../core/plan-note';
 import { readLedgerRecords, countActionDay, sumSpendOnDay, sumSpendInMonth, recentRecords, recordAmount } from './accounting';
 import { getApp } from '../core/app';
 
@@ -314,13 +314,12 @@ async function collectAccountingData(app: App, now: number, c: RiverCounts): Pro
 }
 
 /** 计划卡（外部插件 PlanFlow，ADR-0132/票 304）：今日打卡 已勾/总数。
- *  只读解析 planflow 的每日笔记「## ✅ 今日打卡」小节（解析纯函数 parsePlanCheckins 在 ./shared）；
- *  路径按 planflow 默认 rootPath `CONFIG/计划` + 年目录约定 `计划{year}`（planflow ADR-0002）。
+ *  只读解析 planflow 的每日笔记「## ✅ 今日打卡」小节（路径与计数解析单点在 core/plan-note，
+ *  与日记完成情况跟踪镜像 ADR-0296 共用一份常量）。
  *  只读契约：文件缺失/读失败/解析失败一律留 0（计数回落域副题），不建目录不写任何文件；
  *  不读 planflow 设置（data.json）——用户改过 rootPath 时计数隐藏，属 ADR-0132 已知限制。 */
 async function collectPlanCounts(app: App, now: number, c: RiverCounts): Promise<void> {
-  const d = new Date(now);
-  const filePath = `CONFIG/计划/计划${d.getFullYear()}/每日/${dateStrOf(now)}.md`;
+  const filePath = planDailyNotePath(dateStrOf(now));
   try {
     const f = app.vault.getAbstractFileByPath(filePath) as TFile | null;
     if (!f) return;

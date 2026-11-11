@@ -16,7 +16,8 @@ import { openFlowDialog } from '../core/flow-dialog';
 import { enqueueFileTask, jsonFileStore, updateFileSections } from '../core/storage';
 import { getApp } from '../core/app';
 import { DIARY_DIRECTORY } from './config';
-import { ensureDiaryFolder, REVIEW_HEADING } from './section-write';
+import { ensureDiaryFolder, PLAN_TRACK_HEADING, REVIEW_HEADING } from './section-write';
+import { syncPlanMirror } from './plan-mirror';
 
 // ===== 当天任务完成情况 =====
 
@@ -190,8 +191,9 @@ export const PLAN_MARKER = '## 代办事项';
 /**
  * 重复检测第二个标记：须与 PLAN_MARKER 同时命中才算「已有日程规划」——
  * 单看 PLAN_MARKER 会被「当日待办」小节误伤（同标题，ADR-0111）。
+ * 字面单点在 section-write 的 PLAN_TRACK_HEADING（PlanFlow 打卡镜像同用此小节，ADR-0296）。
  */
-export const PLAN_TRACK_MARKER = '## 完成情况跟踪';
+export const PLAN_TRACK_MARKER = PLAN_TRACK_HEADING;
 
 /** 日程规划目标：当日 = 今天，明日 = 明天 */
 export type PlanTarget = 'today' | 'tomorrow';
@@ -203,17 +205,14 @@ export const PLAN_HEADING = '# 日程规划';
  * 日程三段兜底块（不含 `- [ ]` 空占位——待办行写在 `## 代办事项` 下即可）。
  * 正常路径三段由模板文件自带（extractPlanBlock），本函数只在「模板没有 `# 日程规划`
  * 标题」或「存量旧文件有标题但内容空」时兜底。
+ * 完成情况跟踪小节只给标题不带内容：该节 = PlanFlow 今日打卡的只读投影（ADR-0296），
+ * 打开日记时镜像自动填；旧「计划完成|实际完成」空表随镜像接管退役（2026-11-11 用户拍板）。
  */
 export function buildPlanContent(): string {
   return [
     '## 代办事项',
     '',
-    '## 完成情况跟踪',
-    '| 计划完成 | 实际完成 |',
-    '| -------- | -------- |',
-    '|  |  |',
-    '|  |  |',
-    '|  |  |',
+    PLAN_TRACK_HEADING,
     '',
     '## 备注',
     '1. ',
@@ -410,6 +409,8 @@ export async function planDiary(target: PlanTarget): Promise<void> {
     } else {
       notice(`已在 ${date} 日记中创建日程规划`, 'success');
     }
+    // 建档/补写后顺带对账完成情况跟踪（ADR-0296 时机 1）；计划笔记缺失时镜像自然跳过
+    void syncPlanMirror(date).catch((e) => console.error('[diary-plan-mirror] 日程规划后同步失败', e));
   } catch (e: any) {
     console.error('创建日程规划失败', e);
     notice('创建日程规划失败：' + (e?.message || e), 'error');
@@ -460,6 +461,10 @@ export async function openTodayDiary(): Promise<void> {
     });
     await (app.workspace as any).openLinkText?.(path, '', false, { active: true });
     if (created) notice(`已创建并打开今日日记（${path}）`, 'success');
+    // 打开即对账（ADR-0296 时机 2 的确定性入口；active-leaf-change 监听覆盖其余打开路径）
+    void syncPlanMirror(now.format('YYYY-MM-DD')).catch((e) =>
+      console.error('[diary-plan-mirror] 打开今日日记后同步失败', e)
+    );
   } catch (e: any) {
     console.error('打开今日日记失败', e);
     notice('打开今日日记失败：' + (e?.message || e), 'error');

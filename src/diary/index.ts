@@ -90,6 +90,8 @@ export function openDiaryActivityCapture(_app: App): void {
 
 // 打开今日日记 / 当天任务完成情况 / 编辑器右键入口：daily.ts 直通（main.ts 命令表用）
 export { openTodayDiary, runTaskCheck, ensureDiaryEditorMenu };
+// 完成情况跟踪镜像（ADR-0296）：手动同步命令 + 打开监听生命周期，main.ts 直通用
+export { syncPlanMirrorToday, ensureDiaryPlanMirror, unloadDiaryPlanMirror } from './plan-mirror';
 
 /** 启动后台预热墙数据（②）：仅 loadWallEntries 填数据缓存，不建 DOM/不实例化控制器——
  *  ADR-0003 兼容（UI 仍懒加载，不拖慢启动关键路径）。幂等；延迟一拍到浏览器空闲再读。
