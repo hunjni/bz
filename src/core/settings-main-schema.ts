@@ -110,16 +110,14 @@ function currentProviderId(): string {
 }
 
 /** 读当前 provider 的值（覆盖 > 按当前模型查官方档位 > 注册表默认） */
-function providerValue(kind: 'model' | 'maxTokens' | 'endpoint'): string {
+function providerValue(kind: 'model' | 'maxTokens'): string {
   const id = currentProviderId();
   const s = tryGetSettings() as any;
-  const mapKey: OverrideMapKey =
-    kind === 'model' ? 'aiModelOverrides' : kind === 'maxTokens' ? 'aiMaxTokensOverrides' : 'aiEndpointOverrides';
+  const mapKey: OverrideMapKey = kind === 'model' ? 'aiModelOverrides' : 'aiMaxTokensOverrides';
   const over = s[mapKey]?.[id];
-  if (over !== undefined && over !== null && String(over).trim() !== '') return String(over);
+  if (over !== undefined && over !== null && over !== '') return String(over);
   const d = getProviderDescriptor(id);
   if (kind === 'model') return d.model || '';
-  if (kind === 'endpoint') return d.endpoint;
   // 未填覆盖：按「当前生效模型名」取官方最大档（issue 342/ADR-0151 单一事实源，与 ai.ts 解析同源）。
   // issue 457：改走 providerMaxOutputCap——原实现只看注册表默认模型名，一旦「模型名称」行覆盖了模型，
   // 面板显示值与请求实际生效值就会分叉（显示 393216 / 实发 16384 这类缝）。
@@ -173,10 +171,20 @@ function setProviderValue(mapKey: OverrideMapKey, raw: string): void {
   void saveSettings();
 }
 
+/** 当前 provider 的 Base URL 覆盖原值（未填 = 空串；**不回显默认**，见 providerEndpointRow 注释） */
+function providerEndpointOverride(): string {
+  const id = currentProviderId();
+  const s = tryGetSettings() as any;
+  return String(s.aiEndpointOverrides?.[id] ?? '');
+}
+
 /**
  * 「Base URL」per-provider 行（ADR-0300）：接口地址也进面板，按服务商分存（覆盖 > 注册表 endpoint）。
- * 留空即回显注册表默认地址（用户看得见「当前实际用哪个」）；填了以填的为准，请求链与「获取模型名」
- * 共用 `providerEndpointOf` 这一处解析。只填到版本段——插件自己拼 `/chat/completions`。
+ * **输入框只回显覆盖值，未填就空着**——提前把注册表默认灌进输入框，用户点进去粘贴新地址会变成
+ * 「默认 + 新地址」两串拼接（2026-11-13 实测踩坑），请求必然失败。占位提示固定为「留空用默认地址」
+ * （函数型 placeholder 在切服务商时不保证刷新，别拿它显示逐家默认值）；默认地址写进帮助示例。
+ * 清空即回落默认。请求链与「获取模型名」共用 `providerEndpointOf` 这一处解析；只填到版本段——
+ * 插件自己拼 `/chat/completions`。
  */
 function providerEndpointRow(): SettingsRow {
   return {
@@ -187,13 +195,13 @@ function providerEndpointRow(): SettingsRow {
       '当前服务商的接口根地址，按服务商分别存储，切服务商互不覆盖；留空就用注册表默认值。' +
       '只填到版本段（如 https://ark.cn-beijing.volces.com/api/plan/v3），插件自己拼 /chat/completions；' +
       '末尾多余的斜杠会被忽略。地址不做格式校验，写错由请求直接失败。',
-    placeholder: '默认地址',
+    placeholder: '留空用默认地址',
     binding: {
-      get: () => providerValue('endpoint'),
+      get: () => providerEndpointOverride(),
       set: (v) => setProviderValue('aiEndpointOverrides', v),
       save: () => {},
     },
-    refreshKey: () => providerValue('endpoint'),
+    refreshKey: () => providerEndpointOverride(),
   } as SettingsRow;
 }
 

@@ -543,24 +543,26 @@ describe('主设置页 AI per-provider 配置三行（ticket 172）', () => {
     expect(state.aiModelOverrides?.ollama).toBeUndefined(); // 清空 = 回落默认
   });
 
-  it('Base URL 行：按服务商覆盖、留空回落注册表默认（ADR-0300）', () => {
+  it('Base URL 行：只回显覆盖值、默认走占位提示、留空回落默认（ADR-0300）', () => {
     state.aiProvider = 'volcano-ark-plan';
     state.aiEndpointOverrides = {};
     const container = document.createElement('div');
     renderProviderRows(container);
     const row = findRow(container, 'Base URL');
-    // 初始 = 该通道注册表地址（用户看得见当前实际用哪个）
-    expect(textControlOf(row).value).toBe('https://ark.cn-beijing.volces.com/api/plan/v3');
+    // 未填覆盖：输入框空着（防止把默认值当正文、粘贴变拼接），占位只提示「留空用默认地址」
+    expect(textControlOf(row).value).toBe('');
+    expect(textControlOf(row).placeholder).toBe('留空用默认地址');
     textControlOf(row).trigger('https://gateway.example/v1/');
     expect(state.aiEndpointOverrides?.['volcano-ark-plan']).toBe('https://gateway.example/v1/');
     // 切走再切回：覆盖值按 provider 分存，互不污染
     controlOf(findRow(container, 'AI 服务商')).trigger('deepseek');
-    expect(textControlOf(findRow(container, 'Base URL')).value).toBe('https://api.deepseek.com');
+    expect(textControlOf(findRow(container, 'Base URL')).value).toBe('');
     controlOf(findRow(container, 'AI 服务商')).trigger('volcano-ark-plan');
     expect(textControlOf(findRow(container, 'Base URL')).value).toBe('https://gateway.example/v1/');
     // 清空 = 回落注册表默认
     textControlOf(findRow(container, 'Base URL')).trigger('');
     expect(state.aiEndpointOverrides?.['volcano-ark-plan']).toBeUndefined();
+    expect(textControlOf(findRow(container, 'Base URL')).value).toBe('');
   });
 
   it('切换 provider 后两行值联动刷新（onRefresh）', () => {
