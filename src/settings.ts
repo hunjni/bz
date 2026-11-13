@@ -40,6 +40,9 @@ export default interface BzSettings {
   ollamaApiKey: string;
   /** 🧠 每提供商模型覆盖（ticket 172，键 = provider id）：未填用注册表默认模型 */
   aiModelOverrides: Record<string, string>;
+  /** 🔗 每提供商接口地址覆盖（ADR-0300，键 = provider id）：空 = 用注册表 endpoint；
+   *  只填到 /v3 这一级，插件自己拼 /chat/completions。用于套餐/自建网关地址变更 */
+  aiEndpointOverrides: Record<string, string>;
   /** 📏 每提供商最大输出 token 覆盖（键 = provider id）：未填按当前模型查官方最大档
    *  （issue 342/ADR-0151 core/model-limits），未收录回落注册表 defaultMaxTokens。
    *  原 aiContextOverrides（上下文窗口覆盖）已退役——模型固有属性、插件零消费点（issue 342 后续） */
@@ -1033,6 +1036,7 @@ export const DEFAULT_SETTINGS: BzSettings = {
   volcanoArkPlanApiKey: '',
   ollamaApiKey: '',
   aiModelOverrides: {},
+  aiEndpointOverrides: {},
   aiMaxTokensOverrides: {},
   // 每提供商思考档位（issue 411/ADR-0179）：空 = 各 provider 都跟随模型默认（不注入思考参数）
   aiThinkingOverrides: {},

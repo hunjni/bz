@@ -83,6 +83,28 @@ describe('fetchProviderModels：端点与请求', () => {
     expect(models.map((m) => m.id)).toEqual(['llama3.1:latest']);
   });
 
+  it('Base URL 面板覆盖：模型列表用覆盖地址，去尾斜杠（ADR-0300）', async () => {
+    state.aiProvider = 'deepseek';
+    state.deepseekApiKey = 'sk-d';
+    state.aiEndpointOverrides = { deepseek: 'https://gateway.example/v1/' };
+    const fetchFn = vi.fn(async (u: string) => {
+      expect(u).toBe('https://gateway.example/v1/models');
+      return okOpenAI({ data: [{ id: 'deepseek-chat' }] });
+    });
+    const models = await fetchProviderModels(undefined, { fetchFn });
+    expect(models.map((m) => m.id)).toEqual(['deepseek-chat']);
+  });
+
+  it('Ollama 覆盖地址同样去 /v1 再拼 /api/tags（ADR-0300）', async () => {
+    state.aiProvider = 'ollama';
+    state.aiEndpointOverrides = { ollama: 'http://192.168.1.9:11434/v1/' };
+    const fetchFn = vi.fn(async (u: string) => {
+      expect(u).toBe('http://192.168.1.9:11434/api/tags');
+      return okOpenAI({ models: [{ name: 'llama3.1:latest' }] });
+    });
+    await fetchProviderModels(undefined, { fetchFn });
+  });
+
   it('DeepSeek：GET {endpoint}/models（官方端点）+ Bearer key', async () => {
     state.aiProvider = 'deepseek';
     state.deepseekApiKey = 'sk-d';

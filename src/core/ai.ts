@@ -46,6 +46,8 @@ export interface AISettingsLike {
   ollamaApiKey?: string;
   /** 每提供商模型覆盖（键 = provider id；未填用注册表默认） */
   aiModelOverrides?: Record<string, string>;
+  /** 每提供商接口地址覆盖（键 = provider id；空 = 用注册表 endpoint，ADR-0300） */
+  aiEndpointOverrides?: Record<string, string>;
   /** 每提供商最大输出 token 覆盖（键 = provider id；未填用注册表 defaultMaxTokens） */
   aiMaxTokensOverrides?: Record<string, number>;
   /** 每提供商思考档位（键 = provider id，值 = 该 provider 档位表内的 value；缺省 auto 不注入）。
@@ -383,6 +385,17 @@ export function thinkingLevelsOf(providerId?: string): AIThinkingLevel[] {
 }
 
 /**
+ * 该 provider 当前生效的接口地址（ADR-0300）：设置里的 per-provider 覆盖 > 注册表 endpoint。
+ * 覆盖值去首尾空白、去尾部斜杠（调用方统一拼 `${endpoint}/chat/completions` 或 `/models`）；
+ * 空串 / 全空白 = 未覆盖。请求链与模型列表拉取共用这一处，禁止各写一份判定。
+ */
+export function providerEndpointOf(id: string, settings: AISettingsLike = getQ3Settings()): string {
+  const desc = getProviderDescriptor(id);
+  const over = String(settings.aiEndpointOverrides?.[desc.id] ?? '').trim();
+  return (over || desc.endpoint).replace(/\/+$/, '');
+}
+
+/**
  * 输出上限护栏基准（issue 457/ADR-0193）：先按该 provider **当前生效模型**（面板覆盖 > 注册表
  * 默认）查 model-limits 的官方最大输出；查不到再取注册表 `maxOutputCap`；两者皆无 → `undefined`，
  * 表示**该通道无官方上限可依、不设围栏**（模型任意的本地 Ollama 即此例，面板可自由设值）。
@@ -517,7 +530,7 @@ export async function getAIProvider(override?: string | AIOverrideObject): Promi
       : cap ?? desc.defaultMaxTokens;
   return cachePut({
     id: name,
-    endpoint: desc.endpoint,
+    endpoint: providerEndpointOf(name, s),
     apiKey: (key as string) || '',
     model: effModel || undefined,
     defaultMaxTokens,

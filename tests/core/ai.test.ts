@@ -303,6 +303,24 @@ describe('AIService', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe('glm-5.3-flash');
   });
 
+  it('Base URL 面板覆盖：请求地址取 per-provider 覆盖并去尾斜杠（ADR-0300）', async () => {
+    setAISettingsProvider(() => ({
+      ...DEFAULT_SETTINGS,
+      aiProvider: 'deepseek',
+      aiEndpointOverrides: { deepseek: 'https://gateway.example/v1/' },
+    }));
+    resetAIProviderCache();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: sseBody(['data: {"choices":[{"delta":{"content":"ok"}}]}\n', 'data: [DONE]\n']),
+    });
+
+    const ai = new AIService({}, 'deepseek-chat');
+    await ai.prompt('x');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://gateway.example/v1/chat/completions');
+  });
+
   it('chat/json：专用方法正确透传 modelOptions', async () => {
     const makeResp = () => ({
       ok: true,

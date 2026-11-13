@@ -99,8 +99,9 @@ function importCliBilibiliCookie(): void {
   }
 }
 
-/** per-provider 覆盖 map 键集合（ticket 172；issue 342 后续：aiContextOverrides 随「上下文窗口」行退役） */
-type OverrideMapKey = 'aiModelOverrides' | 'aiMaxTokensOverrides';
+/** per-provider 覆盖 map 键集合（ticket 172；issue 342 后续：aiContextOverrides 随「上下文窗口」行退役；
+ *  ADR-0300 增 aiEndpointOverrides——Base URL 也按服务商分存） */
+type OverrideMapKey = 'aiModelOverrides' | 'aiMaxTokensOverrides' | 'aiEndpointOverrides';
 
 /** 当前 provider id（设置未显式时取注册表缺省服务商） */
 function currentProviderId(): string {
@@ -109,14 +110,16 @@ function currentProviderId(): string {
 }
 
 /** 读当前 provider 的值（覆盖 > 按当前模型查官方档位 > 注册表默认） */
-function providerValue(kind: 'model' | 'maxTokens'): string {
+function providerValue(kind: 'model' | 'maxTokens' | 'endpoint'): string {
   const id = currentProviderId();
   const s = tryGetSettings() as any;
-  const mapKey: OverrideMapKey = kind === 'model' ? 'aiModelOverrides' : 'aiMaxTokensOverrides';
+  const mapKey: OverrideMapKey =
+    kind === 'model' ? 'aiModelOverrides' : kind === 'maxTokens' ? 'aiMaxTokensOverrides' : 'aiEndpointOverrides';
   const over = s[mapKey]?.[id];
-  if (over !== undefined && over !== null && over !== '') return String(over);
+  if (over !== undefined && over !== null && String(over).trim() !== '') return String(over);
   const d = getProviderDescriptor(id);
   if (kind === 'model') return d.model || '';
+  if (kind === 'endpoint') return d.endpoint;
   // 未填覆盖：按「当前生效模型名」取官方最大档（issue 342/ADR-0151 单一事实源，与 ai.ts 解析同源）。
   // issue 457：改走 providerMaxOutputCap——原实现只看注册表默认模型名，一旦「模型名称」行覆盖了模型，
   // 面板显示值与请求实际生效值就会分叉（显示 393216 / 实发 16384 这类缝）。
@@ -162,12 +165,36 @@ function setProviderValue(mapKey: OverrideMapKey, raw: string): void {
   const v = raw.trim();
   if (!s[mapKey] || typeof s[mapKey] !== 'object') s[mapKey] = {};
   const map = s[mapKey] as Record<string, any>;
-  if (v === '' || v === '0') {
+  if (v === '' || (mapKey === 'aiMaxTokensOverrides' && v === '0')) {
     delete map[id];
   } else {
-    map[id] = mapKey === 'aiModelOverrides' ? v : Number(v);
+    map[id] = mapKey === 'aiMaxTokensOverrides' ? Number(v) : v;
   }
   void saveSettings();
+}
+
+/**
+ * 「Base URL」per-provider 行（ADR-0300）：接口地址也进面板，按服务商分存（覆盖 > 注册表 endpoint）。
+ * 留空即回显注册表默认地址（用户看得见「当前实际用哪个」）；填了以填的为准，请求链与「获取模型名」
+ * 共用 `providerEndpointOf` 这一处解析。只填到版本段——插件自己拼 `/chat/completions`。
+ */
+function providerEndpointRow(): SettingsRow {
+  return {
+    type: 'text',
+    name: 'Base URL',
+    desc: '留空用该服务商的默认地址',
+    help:
+      '当前服务商的接口根地址，按服务商分别存储，切服务商互不覆盖；留空就用注册表默认值。' +
+      '只填到版本段（如 https://ark.cn-beijing.volces.com/api/plan/v3），插件自己拼 /chat/completions；' +
+      '末尾多余的斜杠会被忽略。地址不做格式校验，写错由请求直接失败。',
+    placeholder: '默认地址',
+    binding: {
+      get: () => providerValue('endpoint'),
+      set: (v) => setProviderValue('aiEndpointOverrides', v),
+      save: () => {},
+    },
+    refreshKey: () => providerValue('endpoint'),
+  } as SettingsRow;
 }
 
 /** 「模型名称」per-provider 行（ticket 172/173）：声明式 text + 行内「获取模型名」按钮
@@ -343,12 +370,13 @@ function providerThinkingRow(): SettingsRow {
   } as SettingsRow;
 }
 
-/** 「模型配置」组行（issue 331 拆组）：ticket 172 per-provider 两行——模型行 custom
- *  （内嵌「获取模型名」按钮）+ 最大输出 token 标准 number 行
+/** 「模型配置」组行（issue 331 拆组）：ADR-0300 先给 Base URL（接口地址），再 ticket 172 per-provider
+ *  两行——模型行 custom（内嵌「获取模型名」按钮）+ 最大输出 token 标准 number 行
  *  （refreshKey 随服务商切换联动，跨组生效）+ 思考档位（issue 411/ADR-0179 起随服务商显示）。
  *  「上下文窗口」行已删（issue 342 后续）：模型固有属性、零消费点，非可调参数。 */
 function modelGroupRows(): SettingsRow[] {
   return [
+    providerEndpointRow(),
     providerModelCustomRow(),
     providerMaxTokensRow(),
     providerThinkingRow(),

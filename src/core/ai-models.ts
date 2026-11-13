@@ -7,7 +7,7 @@
  * 「获取模型」按钮消费，端点取第二大脑的 Ollama 服务地址（移动端优先远程地址）。
  */
 import { requestUrl } from 'obsidian';
-import { getProviderDescriptor, DEFAULT_AI_PROVIDER } from './ai';
+import { getProviderDescriptor, providerEndpointOf, DEFAULT_AI_PROVIDER } from './ai';
 import type { AIProviderDescriptor } from './ai';
 import { isMobileEnv } from './mobile';
 import { tryGetSettings } from './settings-provider';
@@ -40,9 +40,9 @@ export function providerDescriptorOf(id: string): AIProviderDescriptor {
   return getProviderDescriptor(id);
 }
 
-/** 当前服务商的可拉取端点（注册表 endpoint；三条在册通道端点均非空） */
+/** 当前服务商的可拉取端点（ADR-0300：面板覆盖 > 注册表 endpoint，去尾斜杠） */
 function endpointFor(id: string): string {
-  return providerDescriptorOf(id).endpoint.replace(/\/+$/, '');
+  return providerEndpointOf(id, tryGetSettings() as any);
 }
 
 /** 当前服务商的 API key（Ollama 本地无鉴权返回空串） */
@@ -158,8 +158,10 @@ export async function fetchProviderModels(
     return desc.modelOptions.map((m) => ({ id: m, detail: desc.label }));
   }
 
-  // 端点来源：Ollama 用本地根地址（注册表 /v1 兼容面去掉后缀），其余用注册表 endpoint
-  const endpoint = desc.id === 'ollama' ? OLLAMA_BASE_URL : endpointFor(id);
+  // 端点来源：Ollama 的模型列表挂在服务根（注册表填的是 /v1 兼容面，面板覆盖同口径去 /v1），
+  // 其余直接用生效地址（ADR-0300：覆盖 > 注册表）
+  const endpoint =
+    desc.id === 'ollama' ? endpointFor(id).replace(/\/v1$/, '') || OLLAMA_BASE_URL : endpointFor(id);
 
   const key = keyFor(id);
   // 除 Ollama 本地服务外，缺 key 即拦截（对齐 getAIProvider 的拦截文案）

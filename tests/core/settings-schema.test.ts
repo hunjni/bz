@@ -60,7 +60,7 @@ describe('mainSettingsSchema：主设置页区块（issue 422 起 AI 页按模�
     });
   });
 
-  it('LLM 组模型行（原「模型配置」组）：模型名称 + 最大输出 token + 思考档位（issue 411 起选项随服务商换表）', () => {
+  it('LLM 组模型行（原「模型配置」组）：Base URL + 模型名称 + 最大输出 token + 思考档位（issue 411 起选项随服务商换表）', () => {
     const rows = schema.groups[0].rows.slice(1 + AI_PROVIDER_REGISTRY.length) as Array<{
       name: string;
       type: string;
@@ -68,9 +68,9 @@ describe('mainSettingsSchema：主设置页区块（issue 422 起 AI 页按模�
       visibleWhen?: (s: SettingsSnapshot) => boolean;
       refreshKey?: unknown;
     }>;
-    expect(rows.map((r) => r.name)).toEqual(['模型名称', '最大输出 token', '思考 reasoning']);
-    expect(rows.map((r) => r.type)).toEqual(['text', 'number', 'select']);
-    // 三行都是 per-provider 行：三函数绑定（不用 key 直绑）+ refreshKey 随服务商联动
+    expect(rows.map((r) => r.name)).toEqual(['Base URL', '模型名称', '最大输出 token', '思考 reasoning']);
+    expect(rows.map((r) => r.type)).toEqual(['text', 'text', 'number', 'select']);
+    // 四行都是 per-provider 行：三函数绑定（不用 key 直绑）+ refreshKey 随服务商联动
     rows.forEach((r) => {
       expect(r.visibleWhen).toBeUndefined();
       expect(typeof r.refreshKey).toBe('function');
@@ -78,10 +78,10 @@ describe('mainSettingsSchema：主设置页区块（issue 422 起 AI 页按模�
       expect('get' in r.binding!).toBe(true);
     });
     // 模型行内嵌「获取模型名」按钮
-    expect((rows[0] as any).actions?.map((a: { text: string }) => a.text)).toEqual(['获取模型名']);
+    expect((rows[1] as any).actions?.map((a: { text: string }) => a.text)).toEqual(['获取模型名']);
     // 思考档位（issue 411/ADR-0179）：options 为函数——按当前服务商取其档位表（core/ai 单源），
     // 值存 aiThinkingOverrides[provider]（三函数绑定）
-    const thinkingRow = rows[2] as unknown as {
+    const thinkingRow = rows[3] as unknown as {
       binding: { get: () => string; set: (v: string) => void; save: () => unknown };
       visibleWhen?: unknown;
       refreshKey: unknown;
