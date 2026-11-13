@@ -16,6 +16,8 @@ import { DEFAULT_W } from './fsrs';
 import { DEFAULT_R_THRESHOLD, isDueToday, isEarlyDue, roundQueue } from './queue';
 import { computeStats } from './stats';
 import { emitDomainEvent } from '../core/domain-bus';
+import { roundOf } from './round';
+import { scheduleReviewBadgeRefresh, setReviewBadgeSnapshot } from './link-badge';
 
 /** item 5：普通复习离篇宽限期（ms）——持续离篇超过此时长才算中断；测试可注入 */
 export let REVIEW_AWAY_GRACE_MS = 120000;
@@ -261,7 +263,13 @@ export const reviewApp = {
         it.lastDifficulty = rating;
         it.totalReviews = (it.totalReviews || 0) + 1;
         if (!it.reviewHistory) it.reviewHistory = [];
-        const entry: Record<string, unknown> = { timestamp: now.toISOString(), stage: decision.historyStage, rating };
+        // ADR-0298：历史条目带轮次——拟合按轮分段（重置后的第 2 轮不与第 1 轮串样本）
+        const entry: Record<string, unknown> = {
+          timestamp: now.toISOString(),
+          stage: decision.historyStage,
+          rating,
+          round: roundOf(it),
+        };
         // ADR-0077：S/D 记入历史（下游拟合配对依赖上一条含 stability/difficulty）
         if (decision.historyStability !== null) {
           entry.stability = decision.historyStability;
@@ -271,6 +279,7 @@ export const reviewApp = {
         it.reviewHistory.push(entry as (typeof it.reviewHistory)[number]);
         it.nextReviewDate = nextDate.toISOString();
         if (decision.enteringFsrs) it.completed = false; // 进入 FSRS 不算完成
+        it.roundPending = false; // 本轮第一次评级：`*/N` → 具体阶段
 
         // ticket 098：做题会话自动评级未通过/通过联动待重做标记；其余路径 good/easy 清（ADR-0044）
         if (opts?.autoPending) it.pendingRedo = rating === 'again' || rating === 'hard';
@@ -296,6 +305,8 @@ export const reviewApp = {
     // ADR-0077：评级也累计拟合计数（含阶梯阶段；样本过滤在 fit.ts 内做）。
     // fire-and-forget：计数在入口同步累加，拟合自防重入；不 await 避免大历史时卡评级路径
     void this.maybeRunFit(getApp());
+    // ADR-0298：评级后双链徽章就地刷新（打开中的阅读视图不重渲染也能变）
+    scheduleReviewBadgeRefresh();
     // 行为流（issue 261）：评分入小橘行为流（review:rated，域事件总线；未装小橘时订阅端静默）
     emitDomainEvent('review', { kind: 'rated', title: item.name || filePath, rating });
   },
@@ -770,6 +781,8 @@ export const reviewApp = {
     this.ensure(app);
     const allItems = items || (await this.dataManager!.loadItems());
     this._lastItems = allItems; // F9：全量结果入快照，供 vault modify 单文件路径复用
+    // ADR-0298：顺手把条目快照喂给双链徽章（同一份 loadItems 结果，零额外读盘）
+    setReviewBadgeSnapshot(allItems);
     const itemByPath = new Map<string, ReviewItem>();
     for (const item of allItems) {
       if (item.filePath) itemByPath.set(item.filePath, item);

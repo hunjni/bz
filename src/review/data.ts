@@ -12,6 +12,7 @@ import { enqueueFileTask, jsonFileStore, storageFile } from '../core/storage';
 import { tryGetSettings } from '../core/settings-provider';
 import { FSRS_FIRST_INTERVALS, LADDER_MAX, TOTAL_STAGES } from './fsrs';
 import { clipWToBounds } from './fit';
+import { roundOf } from './round';
 
 export const REVIEW_FILE_PATH = 'CONFIG/STORAGE/review.json';
 
@@ -39,6 +40,12 @@ export interface ReviewItem {
   completed: boolean;
   /** 待重做（做题会话首次评级 ∈ {忘了,困难} 置位；重做通过只清标记不写 FSRS——ADR-0044） */
   pendingRedo?: boolean;
+  /** 复习轮次（ADR-0298）：第 1 轮 = 阶梯；进 FSRS 后手动「重新开始一轮」才 +1。存量缺省读作 1 */
+  round?: number;
+  /** 本轮已开、尚未复习（重置后显示 `* / N`；第一次评级即清） */
+  roundPending?: boolean;
+  /** 历次「重新开始一轮」的时间戳（ISO；历史条目自带 round 字段，这份留作审计/回溯） */
+  roundResets?: string[];
   /** 置顶/星标（ADR-0077：先于逾期队列排序、仅列表置顶、与 R 优先级互斥） */
   pinned?: boolean;
   /** 运行时：文件在 vault 中不存在（挂起记录，列表删除线展示） */
@@ -78,6 +85,7 @@ export class ReviewDataManager {
         item.name = item.name || stripMdExt(item.filePath.split('/').pop() || '') || item.filePath;
         item.isCompleted = item.completed || false;
         item.isOverdue = false;
+        item.round = roundOf(item); // ADR-0298：存量缺省 = 第 1 轮
         item.currentStage = (item.stage ?? (item.reviewStage || 1) - 1) + 1;
         item.totalStages = TOTAL_STAGES;
         valid.push(item);
@@ -90,6 +98,7 @@ export class ReviewDataManager {
       if (item.stability === undefined) item.stability = 1;
       if (item.difficulty === undefined) item.difficulty = 0.3;
       if (item.phase === undefined) item.phase = item.stage >= LADDER_MAX ? 'fsrs' : 'ladder';
+      item.round = roundOf(item); // ADR-0298：存量缺省 = 第 1 轮（不批量回写，下次落盘自愈）
       const now = new Date();
       const isCompleted = item.completed || false;
       // F7 审查修复：非法 nextReviewDate（手改/外部写坏）不再静默滞留未来列（恒不逾期不提醒）——
@@ -155,6 +164,9 @@ export class ReviewDataManager {
       lastReviewed: null,
       lastDifficulty: null,
       completed: false,
+      round: 1,
+      roundPending: false,
+      roundResets: [],
     };
   }
 
@@ -196,6 +208,31 @@ export class ReviewDataManager {
       if (idx === -1) throw new Error('条目不存在');
       updateFn(items[idx]);
     }).then(() => undefined);
+  }
+
+  /** 重新开始一轮（ADR-0298）：只有走完阶梯（phase='fsrs'）的条目才有资格。
+   *  语义 = 完全重来：stage 归零回阶梯、记忆参数清回初值、立即到期、清完成/待重做；
+   *  复习历史原样保留（条目自带 round 字段分段，拟合只取当前轮），返回新轮次。 */
+  restartRound(filePath: string): Promise<number> {
+    return this.mutate((items) => {
+      const idx = items.findIndex((i) => i.filePath === filePath);
+      if (idx === -1) throw new Error('条目不存在');
+      const it = items[idx];
+      if (it.isMissing) throw new Error('笔记文件已不存在，无法重新开始一轮');
+      if (it.phase !== 'fsrs') throw new Error('阶梯尚未走完，暂不能重新开始一轮');
+      const now = new Date();
+      it.round = roundOf(it) + 1;
+      it.roundPending = true;
+      it.roundResets = [...(it.roundResets || []), now.toISOString()];
+      it.stage = 0;
+      it.phase = 'ladder';
+      it.stability = 1;
+      it.difficulty = 0.3;
+      it.completed = false;
+      it.pendingRedo = false;
+      it.nextReviewDate = now.toISOString();
+      return it.round;
+    });
   }
 
   /** 移除条目（同路径重复条目全数移除，与旧 filter 语义一致） */

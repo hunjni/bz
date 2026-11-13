@@ -42,7 +42,7 @@ export function dateKey(d: Date): string {
   return localDayKey(d);
 }
 
-/** 解析 reviewHistory 成 { timestamp, rating, stage, stability, R? } 列表 */
+/** 解析 reviewHistory 成 { timestamp, rating, stage, stability, R?, round? } 列表 */
 export interface HistoryEntry {
   timestamp: string;
   rating: string;
@@ -50,6 +50,8 @@ export interface HistoryEntry {
   stability?: number;
   difficulty?: number;
   R?: number;
+  /** 所属复习轮次（ADR-0298；旧数据无此字段 = 第 1 轮） */
+  round?: number;
   /** 所属笔记路径（flatten 时注入） */
   filePath?: string;
 }
@@ -62,6 +64,7 @@ export function historyOf(item: ReviewItem): HistoryEntry[] {
     stability: h.stability,
     difficulty: h.difficulty,
     R: h.R,
+    round: h.round,
   }));
 }
 

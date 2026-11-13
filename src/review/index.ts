@@ -16,6 +16,7 @@ import { resetQuiz } from './quiz-core';
 import { closeStatsModal } from './stats-ui';
 import { unloadReviewAnalysis } from './analysis/index';
 import { cancelActiveFlowDialog } from '../core/flow-dialog';
+import { scheduleReviewBadgeRefresh } from './link-badge';
 import type { Rating } from './fsrs';
 
 let initialized = false;
@@ -198,6 +199,7 @@ export async function reviewAddCurrentWithLinks(app: App, file?: { path: string;
   if (fresh.length) {
     const r = await dataManager!.addItems(fresh.map((t) => ({ filePath: t.path, fileName: t.basename })));
     added = r.added;
+    if (added > 0) scheduleReviewBadgeRefresh(); // ADR-0298：批量加入后双链徽章跟上
   }
   notice(
     added > 0 ? `已加入 ${added} 篇${skipped > 0 ? `，${skipped} 篇已在计划中跳过` : ''}` : `共 ${targets.length} 篇，均已在复习计划中`,

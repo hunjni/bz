@@ -288,6 +288,14 @@ export function reviewSettingsSchema(deps: { app: App; dataManager: ReviewDataMa
               '关掉只是不画这些视觉标记，排期计算与到期提醒都不受影响，文件树恢复宿主原样。',
             binding: { key: 'reviewTreeBadge' },
           },
+          {
+            type: 'toggle', name: '双链徽章', desc: '笔记里给复习双链标阶段与轮次',
+            help:
+              '阅读视图里，指向复习条目的 [[双链]] 后面挂一枚小字徽章：阶梯中显示阶段（如 2/10），第 2 轮起带轮次（2/10 · 2轮），' +
+              '深度复习显示「深度」，重新开始一轮后未复习时显示 */2。只装饰渲染结果，不改笔记原文；别名链与嵌入链不标。' +
+              '关掉只是不显示徽章，排期与到期提醒都不受影响。',
+            binding: { key: 'reviewLinkBadge' },
+          },
         ],
       },
     ],
