@@ -38,11 +38,15 @@ export interface ReplaySeries {
  * 只取 FSRS 相位记录：scheduleNext 仅 FSRS 相位（含进入点）写 stability，阶梯阶段固定表
  * 不参与拟合——history.stability 存在即 FSRS 相位标记（旧数据只含 stability 无 difficulty 亦可，
  * 回放从权重重建 S/D，不读录得值）。相邻配对 t<=0 剔除（零间隔重复复习不带信息）。
+ * ADR-0298：只回放**当前轮**——第 1 轮的 FSRS 段与第 2 轮串起来会生成假样本（跨轮间隔、
+ * 记忆参数已被重置），所以按 history.round 切段（旧数据无 round = 第 1 轮）。
  */
 export function buildReplaySeries(
-  history: Array<{ timestamp: string; stage?: number; rating: string; stability?: number }>
+  history: Array<{ timestamp: string; stage?: number; rating: string; stability?: number; round?: number }>,
+  round?: number
 ): ReplaySeries | null {
-  const fsrsEntries = history.filter((h) => h.stability !== undefined);
+  const target = round ?? latestRoundOf(history);
+  const fsrsEntries = history.filter((h) => (h.round ?? 1) === target && h.stability !== undefined);
   if (fsrsEntries.length < 2) return null;
   const initRating = RATING_INDEX[fsrsEntries[0].rating];
   if (initRating === undefined) return null;
@@ -58,13 +62,23 @@ export function buildReplaySeries(
   return { initRating, pairs };
 }
 
-/** 全条目 → 回放序列列表（配对不跨条目：不同笔记的历史串联会产生假样本） */
+/** 历史里最后一条带 round 的记录所属轮次（旧数据/空历史 = 1） */
+function latestRoundOf(history: Array<{ round?: number }>): number {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const r = history[i]?.round;
+    if (typeof r === 'number' && r >= 1) return Math.floor(r);
+  }
+  return 1;
+}
+
+/** 全条目 → 回放序列列表（配对不跨条目：不同笔记的历史串联会产生假样本；
+ *  ADR-0298：传 item.round 时只回放当前轮） */
 export function buildReplaySeriesFromItems(
-  items: Array<{ reviewHistory?: Array<{ timestamp: string; stage?: number; rating: string; stability?: number }> }>
+  items: Array<{ round?: number; reviewHistory?: Array<{ timestamp: string; stage?: number; rating: string; stability?: number; round?: number }> }>
 ): ReplaySeries[] {
   const out: ReplaySeries[] = [];
   for (const it of items) {
-    const s = buildReplaySeries(it.reviewHistory || []);
+    const s = buildReplaySeries(it.reviewHistory || [], it.round);
     if (s) out.push(s);
   }
   return out;

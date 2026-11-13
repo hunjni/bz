@@ -150,6 +150,30 @@ describe('buildReplaySeries', () => {
     // 单条目多条记录 → 1 个序列
     expect(buildReplaySeriesFromItems(items.slice(0, 1).map((i) => ({ reviewHistory: [...i.reviewHistory!, { timestamp: '2026-09-01T00:00:00.000Z', stage: 10, rating: 'easy', stability: 8 }] })))).toHaveLength(1);
   });
+
+  it('ADR-0298 轮次分段：只回放当前轮，第 1 轮与第 2 轮不串样本', () => {
+    const history = [
+      // 第 1 轮（FSRS 段两条）
+      { timestamp: '2026-08-01T10:00:00.000Z', stage: 10, rating: 'good', stability: 5, difficulty: 0.3, round: 1 },
+      { timestamp: '2026-08-11T10:00:00.000Z', stage: 10, rating: 'easy', stability: 10, difficulty: 0.3, round: 1 },
+      // 重置后第 2 轮（阶梯一条 + FSRS 两条）
+      { timestamp: '2026-09-01T10:00:00.000Z', stage: 1, rating: 'good', round: 2 },
+      { timestamp: '2026-09-02T10:00:00.000Z', stage: 10, rating: 'good', stability: 2, difficulty: 0.4, round: 2 },
+      { timestamp: '2026-09-12T10:00:00.000Z', stage: 10, rating: 'hard', stability: 6, difficulty: 0.6, round: 2 },
+    ];
+    // 不传 round：取最后一条记录所属轮次（第 2 轮）
+    const latest = buildReplaySeries(history)!;
+    expect(latest.initRating).toBe(2); // 第 2 轮首条 FSRS = good
+    expect(latest.pairs).toEqual([{ t: 10, rating: 1 }]); // 09-02 → 09-12
+    // 显式传轮次：两条轮次各自成段
+    expect(buildReplaySeries(history, 1)!.pairs).toEqual([{ t: 10, rating: 3 }]);
+    expect(buildReplaySeries(history, 2)!.pairs).toEqual([{ t: 10, rating: 1 }]);
+    // 条目只剩 1 轮的 FSRS 记录（另一轮不足 2 条）→ 该轮 null
+    expect(buildReplaySeries(history, 3)).toBeNull();
+    // buildReplaySeriesFromItems 透传 item.round
+    expect(buildReplaySeriesFromItems([{ round: 2, reviewHistory: history }])).toHaveLength(1);
+    expect(buildReplaySeriesFromItems([{ round: 1, reviewHistory: history }])[0].pairs).toEqual([{ t: 10, rating: 3 }]);
+  });
 });
 
 // ==================== replayLogLikelihood ====================

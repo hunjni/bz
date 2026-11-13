@@ -79,6 +79,7 @@ import { openGameshelf, openGameshelfStats, syncGameshelf, startupSyncGameshelf,
 import { openBookshelf, openBookshelfReport, continueReading, unloadBookshelf, fillShelfDoubanCommand } from './bookshelf';
 // 影视分析报告独立域已退役（ADR-0090：报告窗并入影院内嵌分析页，命令直达 bz-cinema-analysis）
 import { openReviewPanel, openReviewReport, openReviewAnalysis, openQuizPractice, reviewAddCurrent, reviewRemoveCurrent, reviewJumpOverdue, reviewMarkDialog, reviewMarkRating, reviewStart, reviewCountStart, openTodayReviewed, openReviewBatchRemove, reviewAddCurrentWithLinks, ensureReview, ensureReviewEditorMenu, unloadReview } from './review';
+import { registerReviewLinkBadges } from './review/link-badge';
 import {
   openSecondBrainPanel,
   openSecondBrainReference,
@@ -676,6 +677,9 @@ export default class BzPlugin extends Plugin {
       ensureDiaryPlanMirror(this);
       // 编辑器右键「加入/移出/批量加入复习计划」（自 bz fork 移植，票 321 同款挂点）
       ensureReviewEditorMenu(this);
+      // 复习双链徽章（ADR-0298）：阅读视图里给指向复习条目的双链挂阶段/轮次小字。
+      // 刻意与 ensureReview 解耦——到期提醒关着、面板没开过也照常工作（只读 review.json）。
+      registerReviewLinkBadges(this.app, this);
       // 工具坞调度（ADR-0236）：就绪后延迟首跑、之后轮询兜到点触发；只在桌面端起。
       // 传卸载旗标进去 —— 插件禁用后到点的定时器必须短路，不能幽灵运行（同 C13）。
       startDockScheduler(this.app, () => this.unloaded);

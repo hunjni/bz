@@ -5,7 +5,7 @@
  * 一旦 FSRS.R 引入 w 依赖（或换模型），排序与展示即漂移；现排序透传 ctx.w 同源。
  */
 import { describe, it, expect } from 'vitest';
-import { queueViewHtml, sortColumn, currentRPct, quizPracticeSetupHtml, quizPracticeSummaryHtml } from '../../src/review/render';
+import { queueViewHtml, sortColumn, currentRPct, quizPracticeSetupHtml, quizPracticeSummaryHtml, stageTagHtml } from '../../src/review/render';
 import { DEFAULT_W } from '../../src/review/fsrs';
 import type { ReviewItem } from '../../src/review/data';
 
@@ -105,5 +105,31 @@ describe('做题练习 markup（审查体验修复）', () => {
     expect(html).toContain('本轮未答题已保留');
     expect(html).not.toContain('正确率');
     expect(html).toContain('答错的题留在题库，下轮再见');
+  });
+});
+
+describe('stageTagHtml 轮次（ADR-0298）', () => {
+  it('第 1 轮阶梯：只有阶段 tag，不挂轮次', () => {
+    const html = stageTagHtml(mkItem({ phase: 'ladder', stage: 1, currentStage: 2, round: 1 }));
+    expect(html).toContain('阶段 2/10');
+    expect(html).not.toContain('is-round');
+  });
+
+  it('第 2 轮起：阶段 + 「第N轮」', () => {
+    const html = stageTagHtml(mkItem({ phase: 'ladder', stage: 3, currentStage: 4, round: 2 }));
+    expect(html).toContain('阶段 4/10');
+    expect(html).toContain('第2轮');
+  });
+
+  it('重置后本轮未复习：只给 `*/N`，不假装阶段 1/10', () => {
+    const html = stageTagHtml(mkItem({ phase: 'ladder', stage: 0, currentStage: 1, round: 2, roundPending: true }));
+    expect(html).toContain('*/2');
+    expect(html).not.toContain('阶段 1/10');
+  });
+
+  it('FSRS 第 2 轮：R 分档 tag + 轮次 tag 并存', () => {
+    const html = stageTagHtml(mkItem({ phase: 'fsrs', stage: 9, round: 3, lastReviewed: new Date().toISOString() }));
+    expect(html).toContain('is-r');
+    expect(html).toContain('第3轮');
   });
 });

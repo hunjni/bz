@@ -24,6 +24,7 @@ import { mountIcons } from '../core/ui';
 import type { ReviewDataManager, ReviewItem, FittedParams } from './data';
 import { computeStats, loadDistribution, historyOf, dateKey, RATING_NAMES, RATING_COLORS } from './stats';
 import { DEFAULT_W, currentR as fsrsCurrentR } from './fsrs';
+import { roundOf } from './round';
 import { motionStats, motionHistory } from './motion';
 
 let statsMask: HTMLElement | null = null;
@@ -301,15 +302,19 @@ export async function showTimeline(app: App, dm: ReviewDataManager, item: Review
   // 当前状态（替代标题栏：笔记名 + 阶段/当前 R 小字，紧凑一行）
   const status = document.createElement('div');
   status.className = 'bz-review-history-status';
-  const stageText = item.phase === 'fsrs'
-    ? `FSRS Lv.${(item.stage || 0) - 9 + 1}`
-    : `${(item.stage || 0) + 1}/10`;
+  // ADR-0298：重置后未复习显示 `*/N`；第 2 轮起在状态行带轮次
+  const stageText = item.roundPending
+    ? `*/${roundOf(item)}`
+    : item.phase === 'fsrs'
+      ? `FSRS Lv.${(item.stage || 0) - 9 + 1}`
+      : `${(item.stage || 0) + 1}/10`;
+  const roundText = roundOf(item) > 1 ? ` · 第${roundOf(item)}轮` : '';
   // A7：R 公式单源 fsrs.currentR（权重=拟合 currentW 回退默认）
   const R = fsrsCurrentR(item, w || DEFAULT_W);
   const curR = R === null ? null : ` · 当前 R ${Math.round(R * 100)}%`;
   status.innerHTML = `
     <div class="bz-review-history-name">${escapeHtml(stripTitleMarks(item.name))}</div>
-    <div class="bz-review-history-sub">${stageText} · 共 ${history.length} 次复习${curR || ''}</div>
+    <div class="bz-review-history-sub">${stageText}${roundText} · 共 ${history.length} 次复习${curR || ''}</div>
   `;
   body.appendChild(status);
 
@@ -326,8 +331,13 @@ export async function showTimeline(app: App, dm: ReviewDataManager, item: Review
   // src/review/styles.css .bz-review-history-*，圆点/评级字色为 RATING_COLORS 动态内联）
   const tl = document.createElement('div');
   tl.className = 'bz-review-history-tl';
+  // ADR-0298：轮次变化处插一条分隔（旧数据全无 round → 全程第 1 轮，不插）
+  let prevRound = history[0]?.round ?? 1;
   const itemsHTML = history.map((h, i) => {
     const isLast = i === history.length - 1;
+    const round = h.round ?? 1;
+    const roundDivider = round !== prevRound ? `<div class="bz-review-history-round">第 ${round} 轮</div>` : '';
+    prevRound = round;
     const ratingName = RATING_NAMES[h.rating] || h.rating;
     const color = RATING_COLORS[h.rating] || '#888';
     // app.ts 落盘 R 已是 0-100（Math.round(R*100)），直接取整展示；
@@ -336,7 +346,7 @@ export async function showTimeline(app: App, dm: ReviewDataManager, item: Review
     const sText = h.stability !== undefined ? `S=${h.stability}` : '';
     const meta = [rText, sText].filter(Boolean).join(' · ');
     const line = isLast ? '' : '<div class="bz-review-history-line"></div>';
-    return `
+    return roundDivider + `
       <div class="bz-review-history-item${isLast ? ' is-last' : ''}">
         ${line}
         <div class="bz-review-history-dot" style="background:${color};"></div>

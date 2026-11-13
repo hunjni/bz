@@ -653,3 +653,38 @@
 /* ---- 笔记内嵌预览（bz-review-preview-pop） ---- */
 .bz-review-preview-md { max-height: 60vh; overflow-y: auto; font-size: 14px; }
 .bz-review-preview-plain { max-height: 60vh; overflow-y: auto; white-space: pre-wrap; font-size: 13px; opacity: .9; }
+
+/* ==================== 复习轮次（ADR-0298） ==================== */
+
+/* 双链徽章：链属性 + ::after（阅读视图与实时预览同一套；不改原文；别名链/嵌入不标）。
+   颜色沿用文件树四色语义：蓝=初学 黄=中阶 绿=高阶/深度 红=逾期，完成=绿。 */
+a.internal-link[data-bz-badge]::after,
+.cm-hmd-internal-link[data-bz-badge]::after {
+  content: attr(data-bz-badge);
+  display: inline-block; margin-left: 4px; padding: 0 5px;
+  border-radius: 8px; border: 1px solid var(--bz-border);
+  background: var(--bz-surface-3); color: var(--bz-text-2);
+  font-size: var(--bz-font-caption); line-height: 1.5;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  vertical-align: baseline; user-select: none; text-decoration: none;
+}
+a.internal-link[data-bz-state="is-new"]::after, .cm-hmd-internal-link[data-bz-state="is-new"]::after { color: var(--bz-info); border-color: color-mix(in srgb, var(--bz-info) 35%, transparent); background: color-mix(in srgb, var(--bz-info) 10%, transparent); }
+a.internal-link[data-bz-state="is-mid"]::after, .cm-hmd-internal-link[data-bz-state="is-mid"]::after { color: var(--bz-warning); border-color: color-mix(in srgb, var(--bz-warning) 35%, transparent); background: color-mix(in srgb, var(--bz-warning) 10%, transparent); }
+a.internal-link[data-bz-state="is-late"]::after, .cm-hmd-internal-link[data-bz-state="is-late"]::after { color: var(--bz-success); border-color: color-mix(in srgb, var(--bz-success) 35%, transparent); background: color-mix(in srgb, var(--bz-success) 10%, transparent); }
+a.internal-link[data-bz-state="is-overdue"]::after, .cm-hmd-internal-link[data-bz-state="is-overdue"]::after { color: var(--bz-danger); border-color: color-mix(in srgb, var(--bz-danger) 40%, transparent); background: color-mix(in srgb, var(--bz-danger) 12%, transparent); font-weight: 600; }
+a.internal-link[data-bz-state="is-done"]::after, .cm-hmd-internal-link[data-bz-state="is-done"]::after { color: var(--bz-success); border-color: color-mix(in srgb, var(--bz-success) 35%, transparent); background: color-mix(in srgb, var(--bz-success) 10%, transparent); }
+
+/* 面板卡片轮次 tag（第 2 轮起；重置后未复习时独占显示 `* / N`） */
+.bz-q-tag.is-round { background: color-mix(in srgb, var(--bz-brand) 12%, transparent); color: var(--bz-brand); font-weight: 600; }
+
+/* 单条历史弹窗：轮次分隔行 */
+.bz-review-history-round {
+  margin: 10px 0 6px; text-align: center;
+  font-size: var(--bz-font-caption); color: var(--bz-text-3);
+  letter-spacing: .08em;
+}
+
+/* 「重新开始一轮」确认框：穿复习域的皮（共享壳居中/宽度挂在 id 上，皮肤类只能与 id 复合） */
+#__shared_confirm_popup__.bz-rv-restart-dialog h4 { color: var(--bz-text-1); }
+#__shared_confirm_popup__.bz-rv-restart-dialog p { color: var(--bz-text-2); line-height: 1.7; }
+#__shared_confirm_popup__.bz-rv-restart-dialog #__shared_confirm_ok__ { color: var(--bz-danger); font-weight: 600; }

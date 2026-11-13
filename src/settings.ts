@@ -376,6 +376,8 @@ export default interface BzSettings {
   reviewIntervalScale: number;
   /** 🆕 文件树标记（ticket 100：为复习笔记着色并标到期时间；关=清爽文件树） */
   reviewTreeBadge: boolean;
+  /** 🆕 双链徽章（ADR-0298：阅读视图里指向复习条目的 [[双链]] 后挂阶段/轮次小字；关=不装饰，不改原文） */
+  reviewLinkBadge: boolean;
   /** 🆕 FSRS 参数自动拟合开关（ADR-0077：按个人复习历史拟合权重，默认开） */
   reviewEnableFit: boolean;
   /** 🆕 每 N 次复习自动重拟合（ADR-0077：全自动定期重算，默认 10） */
@@ -1185,6 +1187,7 @@ export const DEFAULT_SETTINGS: BzSettings = {
   reviewCountHistoryRatio: 70,
   reviewCountLastInput: 0,
   reviewTreeBadge: true,
+  reviewLinkBadge: true,
   reviewEnableFit: true,
   reviewFitEveryN: 10,
   reviewRThreshold: 0.9,

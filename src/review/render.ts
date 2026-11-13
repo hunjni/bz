@@ -13,6 +13,7 @@ import type { ReviewItem } from './data';
 import { DEFAULT_W, TOTAL_STAGES, currentR as fsrsCurrentR } from './fsrs';
 import { partitionQueue, isEarlyDue } from './queue';
 import { computeStats, RATING_NAMES } from './stats';
+import { roundOf, roundTagText } from './round';
 
 /** 题面结构面（对齐 quiz-core/manager 的 QuizQuestion；此处只读 markup 所需字段） */
 interface QuestionLike {
@@ -75,9 +76,10 @@ export function currentRPct(item: ReviewItem, w: number[] = DEFAULT_W, now: numb
   return R === null ? null : Math.round(R * 100);
 }
 
-/** 卡片右上阶段号（FSRS Lv.n / 阶梯 n/10 / 挂起） */
+/** 卡片右上阶段号（FSRS Lv.n / 阶梯 n/10 / 挂起 / 本轮未开始 `*`） */
 export function stageNum(item: ReviewItem): string {
   if (item.isMissing) return '挂起';
+  if (item.roundPending) return '*'; // ADR-0298：重置后第一次评级前
   if (item.phase === 'fsrs') {
     const LADDER_MAX = 9;
     return `FSRS Lv.${item.stage - LADDER_MAX + 1}`;
@@ -85,18 +87,22 @@ export function stageNum(item: ReviewItem): string {
   return `${item.currentStage ?? item.stage + 1}/${TOTAL_STAGES}`;
 }
 
-/** 阶段标签（FSRS=R% 分档色 / 阶梯=阶段 n/10 / 已完成） */
+/** 阶段标签（FSRS=R% 分档色 / 阶梯=阶段 n/10 / 已完成；第 2 轮起追加「第N轮」） */
 export function stageTagHtml(item: ReviewItem, w: number[] = DEFAULT_W, now: number = Date.now()): string {
-  if (item.completed) return '<span class="bz-q-tag is-done">已完成</span>';
+  // ADR-0298：本轮已开未复习 → 只给 `*/N`（不假装「阶段 1/10」）
+  if (item.roundPending) return `<span class="bz-q-tag is-round">*/${roundOf(item)}</span>`;
+  const roundTag = roundTagText(item);
+  const extra = roundTag ? `<span class="bz-q-tag is-round">${roundTag}</span>` : '';
+  if (item.completed) return '<span class="bz-q-tag is-done">已完成</span>' + extra;
   if (item.phase === 'fsrs') {
     const r = currentRPct(item, w, now);
     if (r !== null) {
       const cls = r >= 90 ? 'r-high' : r >= 70 ? 'r-mid' : 'r-low';
-      return `<span class="bz-q-tag is-r ${cls}">R=${r}%</span>`;
+      return `<span class="bz-q-tag is-r ${cls}">R=${r}%</span>` + extra;
     }
-    return `<span class="bz-q-tag is-r">FSRS</span>`;
+    return '<span class="bz-q-tag is-r">FSRS</span>' + extra;
   }
-  return `<span class="bz-q-tag is-stage">阶段 ${item.currentStage ?? item.stage + 1}/${TOTAL_STAGES}</span>`;
+  return `<span class="bz-q-tag is-stage">阶段 ${item.currentStage ?? item.stage + 1}/${TOTAL_STAGES}</span>` + extra;
 }
 
 /** 列内排序（V1 拍板：置顶 → R 升序 → 到期时间；阶梯无 R 视为最低优先级靠后。

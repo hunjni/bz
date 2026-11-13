@@ -48,6 +48,8 @@ import {
   motionQueueBoot, motionChargeStrip, motionDrawCard, motionTeardown, motionRatingBar,
 } from './motion';
 import { DEFAULT_R_THRESHOLD, isDueToday } from './queue';
+import { roundOf } from './round';
+import { scheduleReviewBadgeRefresh } from './link-badge';
 import { SprintSession } from './sprint';
 import type { SprintMode } from './sprint';
 import type { QuizQuestion } from './quiz-core/manager';
@@ -509,6 +511,14 @@ export class UIManager {
           })();
         },
       },
+      // ADR-0298：只有走完阶梯（FSRS 相位）的条目才有资格开新一轮——阶梯没爬完不给入口，防手滑清进度
+      ...(item.phase === 'fsrs' && !item.isMissing
+        ? [{
+            icon: 'rotate-ccw',
+            label: '重新开始一轮',
+            onClick: () => void this.confirmRestartRound(item),
+          } as ItemActionLite]
+        : []),
       {
         icon: 'trash-2',
         label: '移出复习计划',
@@ -522,6 +532,7 @@ export class UIManager {
               await this.refreshPanel();
               const { reviewApp } = await import('./app');
               await reviewApp.applyReviewStyles(this.app);
+              scheduleReviewBadgeRefresh();
               notifyUndo(`已移出「${item.name}」`, () => {
                 void (async () => {
                   try {
@@ -529,6 +540,7 @@ export class UIManager {
                     await this.refreshPanel();
                     const { reviewApp: ra } = await import('./app');
                     await ra.applyReviewStyles(this.app);
+                    scheduleReviewBadgeRefresh();
                   } catch (e) {
                     notifySaveError(e, '恢复复习条目');
                   }
@@ -545,6 +557,36 @@ export class UIManager {
     // 绑定监听的辅助，首按只挂监听不弹层，二按才真正开菜单）；bz-rv-menu = 面板同皮（styles.css）
     openItemMenu(x, y, actions, true, 'bz-rv-menu');
     resetItemMenuClickGuard();
+  }
+
+  /** 重新开始一轮（ADR-0298）：确认框说清代价（清空阶梯进度、历史保留、立即到期），
+   *  确认后走数据层 restartRound，面板/文件树/双链徽章三处同步刷新。 */
+  private async confirmRestartRound(item: ReviewItem): Promise<void> {
+    const nextRound = roundOf(item) + 1;
+    const v = await openFlowDialog({
+      title: `重新开始第 ${nextRound} 轮`,
+      message:
+        `「${item.name}」的阶梯已经走完（当前在深度复习）。重新开始会：\n` +
+        `· 清空本轮阶梯进度，回到第 1 阶段并立即到期\n` +
+        `· 复习历史保留（单条历史弹窗按轮次分组）\n` +
+        `下一轮再次爬满 10 级后进入深度复习，轮次继续往上加。`,
+      actions: [
+        { label: '取消', value: 'cancel' },
+        { label: '重新开始', value: 'restart', danger: true },
+      ],
+      className: 'bz-rv-restart-dialog',
+    });
+    if (v !== 'restart') return;
+    try {
+      const round = await this.dataManager.restartRound(item.filePath);
+      await this.refreshPanel();
+      const { reviewApp } = await import('./app');
+      await reviewApp.applyReviewStyles(this.app);
+      scheduleReviewBadgeRefresh(0);
+      notice(`已开始第 ${round} 轮，可立即复习`, 'success');
+    } catch (e) {
+      notifyActionError(e, '重新开始一轮');
+    }
   }
 
   private async openItemFile(item: ReviewItem): Promise<void> {
