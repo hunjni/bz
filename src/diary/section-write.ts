@@ -19,6 +19,7 @@
  */
 import { enqueueFileTask } from '../core/storage';
 import { DIARY_DIRECTORY, getTagEmoji } from './config';
+import { sectionMaxSeq } from './activity-lines';
 
 /** 写日记落点小节（骨架自带；缺失不建——追加文末并说明，存量文件一字不改） */
 export const ESSAY_HEADING = '# 随笔';
@@ -225,9 +226,40 @@ export function sanitizeCaptureText(text: string): string {
   return (text || '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
 }
 
-/** 日常行为记录行：`- HH:mm-活动`（QuickAdd format `- {{DATE:HH:mm}}-{{VALUE}}` 逐字形态） */
-export function buildActivityLine(text: string, time: string): string {
-  return `- ${time}-${sanitizeCaptureText(text)}`;
+/** 日常行为记录行（ADR-0301）：`- {N}. {活动}-{HH:mm}`（与备忘录投影共用小节序号） */
+export function buildActivityLine(seq: number, text: string, time: string): string {
+  return `- ${seq}. ${sanitizeCaptureText(text)}-${time}`;
+}
+
+/**
+ * 往「# 日常行为记录」插一条活动（ADR-0301）：序号接小节既有最大号
+ * （备忘录投影 + 活动行同一把尺，见 activity-lines.ts），插在节内最后一个非空行后；
+ * 小节缺失 → 追加文末（沿用「不代建节」语义）。
+ */
+export function insertActivityIntoSection(
+  content: string,
+  heading: string,
+  text: string,
+  time: string
+): { content: string; placed: 'section' | 'append-end' } {
+  if (!content.trim()) {
+    return { content: `${heading}\n${buildActivityLine(1, text, time)}\n`, placed: 'section' };
+  }
+  const lines = content.replace(/\r\n?/g, '\n').split('\n');
+  const spot = locateSection(lines, heading);
+  if (!spot) {
+    const trimmed = trimTrailingBlanks(lines);
+    trimmed.push(buildActivityLine(1, text, time));
+    return { content: trimmed.join('\n') + '\n', placed: 'append-end' };
+  }
+  const section = lines.slice(spot.markerIdx + 1, spot.sectionEnd);
+  const line = buildActivityLine(sectionMaxSeq(section) + 1, text, time);
+  let at = spot.markerIdx + 1;
+  for (let k = spot.markerIdx + 1; k < spot.sectionEnd; k++) {
+    if (lines[k].trim() !== '') at = k + 1;
+  }
+  lines.splice(at, 0, line);
+  return { content: lines.join('\n'), placed: 'section' };
 }
 
 // ===== 薄壳 IO（本文件内唯一触碰 vault 的一层） =====
@@ -290,15 +322,20 @@ export async function writeDiarySection(
   });
 }
 
-/** 捕获一行到日记小节末尾（行为记录用；未命中追加文末，不建节） */
-export async function captureToDiarySection(
+/** 捕获一条活动到「# 日常行为记录」末尾（ADR-0301：自动接小节序号；未命中追加文末，不建节） */
+export async function captureActivityToDiarySection(
   app: any,
   dateStr: string,
-  heading: string,
-  line: string,
+  text: string,
+  time: string,
   opts: { seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryCaptureResult> {
-  return writeDiarySection(app, dateStr, (existing) => insertIntoSection(existing, heading, line), opts);
+  return writeDiarySection(
+    app,
+    dateStr,
+    (existing) => insertActivityIntoSection(existing, ACTIVITY_HEADING, text, time),
+    opts
+  );
 }
 
 /** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节） */

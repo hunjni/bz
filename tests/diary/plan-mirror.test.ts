@@ -1,12 +1,9 @@
 /**
- * 双向同步（ADR-0297）：跟踪节=大项、代办节=子项，与 PlanFlow 今日打卡互同步。
- * 本文件锁语义：
- *  - 正向（计划→日记）：两节整节重绘，文本跟计划走（实 7篇→实 8篇），计划外行不进来；
- *  - 反向（日记→计划）：勾选翻转定点回写计划（只翻括号），不增删行不改文本；
- *  - 回声抑制：自己写的 modify 到达时快照已刷新 → 零翻转；
- *  - 首见当天只建快照不动作（防启动误翻）；历史日期不回写；
- *  - 计划缺失/为空、日记缺失/无跟踪节 → 一个字节不动；
- *  - 备忘录投影（现在住日常行为记录）不进 diff、不被清。
+ * 日记三节 ↔ PlanFlow（ADR-0301）：
+ *  - 跟踪节 = 第一层计划行（1:1 勾选），表格原样保留；
+ *  - 代办节 = 最末可勾叶（次行 / 子项行 / 生活事项 / 任务池叶 / 复习文档行）；
+ *  - 日常行为记录 = 备忘录投影 + 活动行统一编号；计划行不进该节（旧残留删、旧备忘录投影迁回）；
+ *  - 反向：日记勾选定点回写计划笔记 / 任务池；复习文档行只读；大项不级联。
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { moment } from 'obsidian';
@@ -17,26 +14,36 @@ import {
   applyMirrorSections,
   diffDiaryFlips,
   processDiaryModify,
+  reconcileMemoChecks,
+  reviewDocRowsForDate,
 } from '../../src/diary/plan-mirror';
 
-const DATE = moment().format('YYYY-MM-DD'); // 反向同步只认今天
+const DATE = moment().format('YYYY-MM-DD');
+const YESTERDAY = moment().subtract(1, 'day').format('YYYY-MM-DD');
+const TWO_DAYS_AGO = moment().subtract(2, 'day').format('YYYY-MM-DD');
 const PLAN_PATH = `CONFIG/计划/计划2026/每日/${DATE}.md`;
 const ANNUAL_PATH = 'CONFIG/计划/计划2026/年度计划.md';
+const POOL_PATH = 'CONFIG/计划/计划2026/任务.md';
 const DIARY_PATH = `我的/日记/${DATE}.md`;
+const REVIEW_PATH = 'CONFIG/STORAGE/review.json';
 
 const PLAN_MD = [
-  '# 日程规划',
+  '# 📅 今日',
   '',
   '## ✅ 今日打卡',
-  '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]] #计划/复盘 🛫 2026-11-11 📅 2026-11-11',
-  '- [x] 📖 阅读 #计划/阅读 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 🗣️ 笔记复习 #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
-  '- [x] 📝 日记 #计划/日记 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 运动 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-  '- [x] 🗣️ 文献复习 5篇（实 7篇） #计划/笔记复习 🛫 2026-11-11 📅 2026-11-11',
-  '- [x] 拉升 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 八段锦 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
-  '- [ ] 平板撑 3组 #计划/运动 🛫 2026-11-11 📅 2026-11-11',
+  `- [ ] 📈 复盘 #计划/复盘 🛫 ${DATE} 📅 ${DATE}`,
+  `- [x] 📖 阅读 #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+  `- [x] 🗣️ 笔记复习 #计划/笔记复习 🛫 ${DATE} 📅 ${DATE}`,
+  `- [x] 📝 日记 #计划/日记 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 💪 运动 #计划/运动 🛫 ${DATE} 📅 ${DATE}`,
+  `- [x] 🗣️ 文献复习 5篇（实 7篇） #计划/笔记复习 🛫 ${DATE} 📅 ${DATE}`,
+  `- [x] 💪 拉伸 2次 #计划/运动 🛫 ${DATE} 📅 ${DATE}`,
+  `\t- [x] 拉伸第1次 #计划/运动 🛫 ${DATE} 📅 ${DATE}`,
+  `\t- [ ] 拉伸第2次 #计划/运动 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 💪 八段锦 1次 #计划/运动 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 🏠 日常生活 #计划/日常生活 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 做卫生 #计划/日常生活 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 睡前清理厨房 #计划/日常生活 🛫 ${DATE} 📅 ${DATE}`,
   '',
   '## 📝 今日总结',
 ].join('\n');
@@ -44,44 +51,75 @@ const PLAN_MD = [
 const ANNUAL_MD = [
   '---',
   'plans:',
+  '  复盘:',
+  '    label: 📈',
+  '    daily: true',
+  '  阅读:',
+  '    label: 📖',
+  '    daily: true',
+  '    goals:',
+  '      - name: 量价典型股票盘口分析',
+  '        count: 158',
+  '        unit: 小节',
+  '        mode: reading',
   '  笔记复习:',
+  '    label: 🗣️',
   '    goals:',
   '      - name: 文献复习',
   '        unit: 篇',
+  '        mode: review',
   '        floor: 5',
+  '  日记:',
+  '    label: 📝',
+  '    goals:',
+  '      - name: 日记',
+  '        unit: 个',
+  '        mode: diary',
   '  运动:',
   '    goals:',
-  '      - name: 拉升',
+  '      - name: 拉伸',
   '        unit: 次',
-  '        floor: 1',
+  '        mode: exercise',
+  '        floor: 2',
   '      - name: 八段锦',
   '        unit: 次',
+  '        mode: exercise',
   '        floor: 1',
-  '      - name: 平板撑',
-  '        unit: 组',
-  '        floor: 3',
+  '  日常生活:',
+  '    goals:',
+  '      - name: 做卫生',
+  '        mode: chore',
+  '      - name: 睡前清理厨房',
+  '        mode: chore',
   '---',
 ].join('\n');
 
-/** 手抄时代的漂移形态 + 备忘录投影混居（迁移前的代办事项） */
-const DIARY_WITH_DRIFT = [
+const POOL_MD = [
+  `- [x] 量价典型股票盘口分析（4.12 间断性的大抛单） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+  `- [ ] 昨天没做完的章节 #计划/阅读 🛫 ${YESTERDAY} 📅 ${YESTERDAY}`,
+  `- [x] 更早做完的章节 #计划/阅读 🛫 ${TWO_DAYS_AGO} 📅 ${TWO_DAYS_AGO}`,
+].join('\n');
+
+/** 用户手搓的脏形态：行为记录混入计划行、代办混入备忘录投影、跟踪混入手抄漂移 + 表格 */
+const DIARY_DIRTY = [
   '# 睡眠相关',
   '- 起床时间：7:00',
+  '',
   '# 日常行为记录',
+  '- [ ] 1. 备忘录某条目-08:55',
+  '- 16:29-手动添加了几个新文档的复习。',
+  '- [ ] 🗣️ 文献复习 5篇',
+  '- [ ] 💪 拉伸 2次',
   '',
   '# 日程规划',
   '',
   '## 代办事项',
-  '- [x] 1. 备忘录某条目-08:55',
-  '- [ ] 2. 日记中的完成情况跟踪项需要跟今日计划保持一致-08:58',
+  '- [x] 1. 历史备忘录条目-08:55',
+  '- [x] 🗣️ 文献复习 5篇（实 1篇）',
   '',
   '## 完成情况跟踪',
-  '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]',
-  '- [x] 📖 阅读',
-  '- [ ] 运动 每天半小时',
-  '- [ ] 🗣️ 文献复习 5篇',
-  '',
-  '- [ ] 🗣️ 文献复习 5篇（实 1篇）',
+  '- [ ] 手抄漂移行',
   '',
   '| 计划完成 | 实际完成 |',
   '| -------- | -------- |',
@@ -93,8 +131,36 @@ const DIARY_WITH_DRIFT = [
 
 const readDiary = (vault: MockVault): string => vault.files.get(DIARY_PATH) ?? '';
 const readPlan = (vault: MockVault): string => vault.files.get(PLAN_PATH) ?? '';
+const readPool = (vault: MockVault): string => vault.files.get(POOL_PATH) ?? '';
+const sectionOf = (md: string, start: string, end: string): string =>
+  md.slice(md.indexOf(start), end ? md.indexOf(end) : undefined);
 
-describe('syncPlanMirror（正向：计划→日记双节重绘）', () => {
+describe('reconcileMemoChecks（备忘录勾选态回填，纯函数）', () => {
+  it('按 标题-时间 命中：完成→勾、未完成→退勾；不在表里的行不动', () => {
+    const states = new Map<string, boolean>([
+      ['今天完成的-09:00', true],
+      ['没完成的-08:00', false],
+    ]);
+    const r = reconcileMemoChecks(
+      [
+        '- [ ] 1. 今天完成的-09:00',
+        '- [x] 2. 没完成的-08:00',
+        '- [x] 3. 不在表里的-07:00',
+        '- 不是投影行',
+      ],
+      states
+    );
+    expect(r.changed).toBe(true);
+    expect(r.lines).toEqual([
+      '- [x] 1. 今天完成的-09:00',
+      '- [ ] 2. 没完成的-08:00',
+      '- [x] 3. 不在表里的-07:00',
+      '- 不是投影行',
+    ]);
+  });
+});
+
+describe('syncPlanMirror（正向：计划 → 日记三节）', () => {
   let vault: MockVault;
 
   beforeEach(() => {
@@ -102,153 +168,166 @@ describe('syncPlanMirror（正向：计划→日记双节重绘）', () => {
     setApp(mockAppWithVault(vault) as any);
   });
 
-  it('首次对账：跟踪=大项、代办=备忘录投影被清、计划子项进驻；节外一字不动', async () => {
+  it('跟踪=大项、代办=最末可勾叶、行为记录清残留并统一编号', async () => {
     vault.files.set(PLAN_PATH, PLAN_MD);
     vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
 
     await expect(syncPlanMirror(DATE)).resolves.toBe('synced');
-
     const next = readDiary(vault);
-    // 跟踪节 = 大项（勾选原样，不合成）；日程三段里代办事项在前、跟踪在后
-    const track = next.slice(next.indexOf('## 完成情况跟踪'), next.indexOf('## 备注'));
-    expect(track).toContain('- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]');
+
+    const track = sectionOf(next, '## 完成情况跟踪', '## 备注');
+    expect(track).toContain('- [ ] 📈 复盘');
     expect(track).toContain('- [x] 📖 阅读');
-    expect(track).toContain('- [ ] 🗣️ 笔记复习');
-    expect(track).toContain('- [ ] 运动');
-    expect(track).not.toContain('文献复习'); // 子项不进跟踪
-    expect(track).not.toContain('运动 每天半小时'); // 手抄漂移清掉
-    // 代办节 = 子项（备忘录投影行被清出）
-    const todo = next.slice(next.indexOf('## 代办事项'), next.indexOf('## 完成情况跟踪'));
-    expect(todo).toContain('- [x] 🗣️ 文献复习 5篇（实 7篇）');
-    expect(todo).toContain('- [ ] 八段锦 1次');
-    expect(todo).toContain('- [ ] 平板撑 3组');
-    expect(todo).not.toContain('备忘录某条目'); // 投影已搬走
-    expect(todo).not.toContain('（实 1篇）'); // 手抄实例行清掉
-    // 节外不越界
-    expect(next).toContain('# 睡眠相关');
-    expect(next).toContain('## 备注');
-    expect(next).not.toContain('| 计划完成 | 实际完成 |');
+    expect(track).toContain('- [x] 🗣️ 笔记复习');
+    expect(track).toContain('- [x] 📝 日记');
+    expect(track).toContain('- [ ] 💪 运动');
+    expect(track).toContain('- [ ] 🏠 日常生活');
+    expect(track).not.toContain('拉伸'); // 次行/子项不进跟踪
+    expect(track).not.toContain('做卫生'); // 生活事项不进跟踪
+    expect(track).not.toContain('手抄漂移行'); // 计划外行清掉
+    expect(track).toContain('| 计划完成 | 实际完成 |'); // 模板表格原样保留
+
+    const todo = sectionOf(next, '## 代办事项', '## 完成情况跟踪');
+    // 任务池：今天到期（含已勾）都算；逾期未勾顺延算；更早已勾不算
+    expect(todo).toContain('- [x] 量价典型股票盘口分析（4.12 间断性的大抛单）');
+    expect(todo).toContain('- [ ] 量价典型股票盘口分析（4.13 上升节节放量）');
+    expect(todo).toContain('- [ ] 昨天没做完的章节');
+    expect(todo).not.toContain('更早做完的章节');
+    // 叶子：有次行取次行（不取「拉伸 2次」聚合行）；无次行取子项行；生活事项取事项行
+    expect(todo).toContain('- [x] 拉伸第1次');
+    expect(todo).toContain('- [ ] 拉伸第2次');
+    expect(todo).not.toContain('拉伸 2次');
+    expect(todo).toContain('- [ ] 💪 八段锦 1次');
+    expect(todo).toContain('- [ ] 做卫生');
+    expect(todo).toContain('- [ ] 睡前清理厨房');
+    // 复习聚合行不进代办
+    expect(todo).not.toContain('文献复习 5篇（实 7篇）');
+    // 旧备忘录投影迁走（不在代办节）
+    expect(todo).not.toContain('历史备忘录条目');
+
+    const activity = sectionOf(next, '# 日常行为记录', '# 日程规划');
+    expect(activity).toContain('- [ ] 1. 备忘录某条目-08:55');
+    expect(activity).toContain('- 2. 手动添加了几个新文档的复习。-16:29'); // 无号活动行补号
+    expect(activity).toContain('- [x] 3. 历史备忘录条目-08:55'); // 旧投影迁回并续号
+    expect(activity).not.toContain('文献复习'); // 计划残留删
+    expect(activity).not.toContain('拉伸 2次'); // 计划聚合残留删
   });
 
-  it('文本跟计划走：计划里（实 7篇）改（实 8篇）→ 再对账同步改', async () => {
+  it('备忘录勾选态跟 memo.json：当天完成的行回填为勾', async () => {
     vault.files.set(PLAN_PATH, PLAN_MD);
     vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
+    vault.files.set(
+      'CONFIG/STORAGE/memo.json',
+      JSON.stringify({
+        items: [
+          { title: '备忘录某条目', created: '2026-11-01 08:55:00', completed: `${DATE} 09:00:00` },
+          { title: '还没做的条目', created: '2026-11-02 08:56:00', completed: null },
+        ],
+      })
+    );
     await syncPlanMirror(DATE);
-    vault.files.set(PLAN_PATH, PLAN_MD.replace('（实 7篇）', '（实 8篇）'));
-    await expect(syncPlanMirror(DATE)).resolves.toBe('synced');
-    expect(readDiary(vault)).toContain('（实 8篇）');
-    // 镜像两节里不再有旧文案（活动节里被抢救的手抄行不算——那是用户数据，不删）
-    const next = readDiary(vault);
-    const mirrorPart = next.slice(next.indexOf('## 代办事项'), next.indexOf('## 备注'));
-    expect(mirrorPart).not.toContain('（实 7篇）');
-    expect(mirrorPart).toContain('（实 8篇）');
+    const activity = sectionOf(readDiary(vault), '# 日常行为记录', '# 日程规划');
+    expect(activity).toContain('- [x] 1. 备忘录某条目-08:55');
+    expect(activity).not.toContain('还没做的条目'); // 未投影的行不会被凭空加进来
   });
 
   it('幂等：再对一次 unchanged，零写入', async () => {
     vault.files.set(PLAN_PATH, PLAN_MD);
     vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
     await syncPlanMirror(DATE);
     const writes = vault.modifiedPaths.length;
     await expect(syncPlanMirror(DATE)).resolves.toBe('unchanged');
     expect(vault.modifiedPaths.length).toBe(writes);
   });
 
-  it('计划笔记缺失 → missing-plan，日记字节不动', async () => {
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
+  it('计划缺失 → missing-plan，日记字节不动', async () => {
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
     const before = readDiary(vault);
     await expect(syncPlanMirror(DATE)).resolves.toBe('missing-plan');
     expect(readDiary(vault)).toBe(before);
-    expect(vault.modifiedPaths).toHaveLength(0);
   });
 
-  it('日记不存在 → no-diary；日记无跟踪节 → no-section，均不代建', async () => {
+  it('日记不存在 → no-diary；无跟踪节 → no-section，均不代建', async () => {
     vault.files.set(PLAN_PATH, PLAN_MD);
     vault.files.set(ANNUAL_PATH, ANNUAL_MD);
     await expect(syncPlanMirror(DATE)).resolves.toBe('no-diary');
     expect(vault.files.has(DIARY_PATH)).toBe(false);
+
     vault.files.set(DIARY_PATH, '# 随笔\n\n- 内容\n');
     await expect(syncPlanMirror(DATE)).resolves.toBe('no-section');
     expect(readDiary(vault)).toBe('# 随笔\n\n- 内容\n');
   });
+
+  it('复习文档行：按当天首次复习时间升序、同篇合并、勾=已复习、只读', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
+    const at = (h: number): string => `${DATE}T${String(h).padStart(2, '0')}:00:00`;
+    vault.files.set(
+      REVIEW_PATH,
+      JSON.stringify([
+        { filePath: '学习/量价/盘口.md', reviewHistory: [{ timestamp: at(9) }, { timestamp: at(15) }] },
+        { filePath: '学习/趋势.md', reviewHistory: [{ timestamp: at(8) }] },
+        { filePath: '学习/未复习.md', reviewHistory: [{ timestamp: `${YESTERDAY}T10:00:00` }] },
+      ])
+    );
+    await syncPlanMirror(DATE);
+    const todo = sectionOf(readDiary(vault), '## 代办事项', '## 完成情况跟踪');
+    expect(todo).toContain('- [x] 趋势');
+    expect(todo).toContain('- [x] 盘口');
+    expect(todo).not.toContain('未复习');
+    // 顺序：趋势（08:00）在盘口（09:00）之前
+    expect(todo.indexOf('趋势')).toBeLessThan(todo.indexOf('盘口'));
+  });
+});
+
+describe('reviewDocRowsForDate（复习文档行，纯函数）', () => {
+  const D = '2026-11-12';
+  it('同篇多次合并、只认当天、按首次时间排序；重名补最短路径', () => {
+    const rows = reviewDocRowsForDate(
+      [
+        { filePath: 'A/同名.md', reviewHistory: [{ timestamp: `${D}T09:00:00` }] },
+        { filePath: 'B/同名.md', reviewHistory: [{ timestamp: `${D}T08:00:00` }] },
+        { filePath: 'A/独有.md', reviewHistory: [{ timestamp: `${D}T10:00:00` }, { timestamp: `${D}T11:00:00` }] },
+        { filePath: 'A/别的日子.md', reviewHistory: [{ timestamp: '2026-11-11T10:00:00' }] },
+      ],
+      D
+    );
+    expect(rows.map((r) => r.text)).toEqual(['B/同名', 'A/同名', '独有']);
+  });
+
+  it('坏数据/空数组 → 空', () => {
+    expect(reviewDocRowsForDate([], D)).toEqual([]);
+    expect(reviewDocRowsForDate([{} as any], D)).toEqual([]);
+    expect(reviewDocRowsForDate([{ filePath: 'X.md', reviewHistory: [{ timestamp: 'bad' }] }], D)).toEqual([]);
+  });
 });
 
 describe('applyMirrorSections（纯函数）', () => {
-  it('跟踪节缺失 → missing（不代建）；代办节缺失且子项非空 → 文末建节', () => {
+  it('跟踪节缺失 → missing（不代建）', () => {
     const noTrack = '# 日程规划\n\n## 代办事项\n- [ ] 旧行\n';
-    expect(applyMirrorSections(noTrack, [{ text: '运动', checked: false, plan: '运动' }], []).missing).toBe(true);
+    expect(applyMirrorSections(noTrack, { parents: [], leaves: [] }).missing).toBe(true);
+  });
 
+  it('代办节缺失且叶子非空 → 文末建节', () => {
     const noTodo = '# 日程规划\n\n## 完成情况跟踪\n\n## 备注\n';
-    const r = applyMirrorSections(
-      noTodo,
-      [{ text: '运动', checked: false, plan: '运动' }],
-      [{ text: '拉升 1次', checked: false }]
-    );
+    const r = applyMirrorSections(noTodo, {
+      parents: [{ text: '运动', checked: false, plan: '运动' }],
+      leaves: [{ text: '拉伸第1次', checked: false, plan: '运动' }],
+    });
     expect(r.missing).toBe(false);
     expect(r.changed).toBe(true);
-    // 引擎语义：无节时文末新建（触动点同款，节会排在备注之后——真实骨架恒有代办节，此为老文件兜底）
     expect(r.content).toContain('## 代办事项');
-    expect(r.content).toContain('- [ ] 拉升 1次');
-  });
-
-  it('历史日记抢救：代办节里的备忘录投影不跟着重绘消失，搬去日常行为记录', () => {
-    // 迁移只在今天跑；历史日记打开对账时代办节里住着旧投影——整节重绘前必须抢救出去
-    const historical = [
-      '# 日程规划',
-      '',
-      '## 代办事项',
-      '- [x] 1. 历史备忘录条目-08:55',
-      '- [ ] 手写的普通待办行',
-      '',
-      '## 完成情况跟踪',
-      '- 旧内容',
-      '',
-      '## 备注',
-    ].join('\n');
-    const r = applyMirrorSections(
-      historical,
-      [{ text: '📖 阅读', checked: true, plan: '阅读' }],
-      [{ text: '文献复习 5篇（实 9篇）', checked: true }]
-    );
-    expect(r.missing).toBe(false);
-    expect(r.changed).toBe(true);
-    // 投影行与手写行都活着，且都搬去了活动节（原勾选态不再保留——权威在 memo.json）
-    expect(r.evicted).toContain('1. 历史备忘录条目-08:55');
-    expect(r.evicted).toContain('手写的普通待办行');
-    expect(r.content).toContain('# 日常行为记录');
-    expect(r.content).toContain('- [ ] 1. 历史备忘录条目-08:55');
-    expect(r.content).toContain('- [ ] 手写的普通待办行');
-    // 代办节被镜像行接管
-    const todoPart = r.content.slice(r.content.indexOf('## 代办事项'), r.content.indexOf('## 完成情况跟踪'));
-    expect(todoPart).toContain('- [x] 文献复习 5篇（实 9篇）');
-    expect(todoPart).not.toContain('历史备忘录条目');
-  });
-
-  it('今天形态：代办节只住镜像行 → 零抢救（evicted 空）', () => {
-    const today = [
-      '# 日程规划',
-      '',
-      '## 代办事项',
-      '- [x] 文献复习 5篇（实 7篇）',
-      '',
-      '## 完成情况跟踪',
-      '',
-      '## 备注',
-    ].join('\n');
-    const r = applyMirrorSections(
-      today,
-      [{ text: '📖 阅读', checked: true, plan: '阅读' }],
-      [{ text: '文献复习 5篇（实 7篇）', checked: true }]
-    );
-    expect(r.evicted).toEqual([]);
-    expect(r.content).not.toContain('# 日常行为记录'); // 没有节被建出来
+    expect(r.content).toContain('- [ ] 拉伸第1次');
   });
 });
 
-describe('diffDiaryFlips / processDiaryModify（反向：日记→计划）', () => {
+describe('diffDiaryFlips / processDiaryModify（反向：日记 → 计划）', () => {
   let vault: MockVault;
 
   beforeEach(() => {
@@ -256,207 +335,96 @@ describe('diffDiaryFlips / processDiaryModify（反向：日记→计划）', ()
     setApp(mockAppWithVault(vault) as any);
   });
 
-  it('快照 → 日记翻转 → diff 出翻转项（含节归属，不认新行）', () => {
+  const seed = async (): Promise<void> => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    vault.files.set(DIARY_PATH, DIARY_DIRTY);
+    await syncPlanMirror(DATE);
+  };
+
+  it('快照 → 日记翻转 → diff 出翻转项（复习文档行只读跳过）', () => {
     const snap = new Map<string, boolean>([
-      [`track\x00📖 阅读`, false],
-      [`todo\x00拉升 1次`, false],
+      ['track\x00📖 阅读', false],
+      ['todo\x00拉伸第2次', false],
+      ['todo\x00某复习文档', true],
     ]);
     const content = [
       '# 日程规划',
+      '## 代办事项',
+      '- [x] 拉伸第2次',
+      '- [x] 某复习文档',
+      '- [ ] 新增的手写行',
       '## 完成情况跟踪',
       '- [x] 📖 阅读',
-      '## 代办事项',
-      '- [x] 拉升 1次',
-      '- [ ] 新增的手写行', // 快照里没有 → 不翻
     ].join('\n');
-    const flips = diffDiaryFlips(content, snap);
+    const flips = diffDiaryFlips(content, snap, new Set(['某复习文档']));
     expect(flips).toEqual([
       { text: '📖 阅读', checked: true },
-      { text: '拉升 1次', checked: true },
+      { text: '拉伸第2次', checked: true },
     ]);
   });
 
-  it('日记勾「八段锦 1次」→ 计划笔记对应行翻勾（只动括号）', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
-    await syncPlanMirror(DATE); // 建快照（同步成功才快照）
-    // 用户在日记里把「八段锦 1次」勾上（计划侧没勾）
-    vault.files.set(DIARY_PATH, readDiary(vault).replace('- [ ] 八段锦 1次', '- [x] 八段锦 1次'));
+  it('日记勾次行 → 计划笔记对应次行翻勾', async () => {
+    await seed();
+    vault.files.set(DIARY_PATH, readDiary(vault).replace('- [ ] 拉伸第2次', '- [x] 拉伸第2次'));
     await processDiaryModify(DATE);
-    expect(readPlan(vault)).toContain('- [x] 八段锦 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11');
-    // 其余行不受影响
-    expect(readPlan(vault)).toContain('- [ ] 平板撑 3组');
+    expect(readPlan(vault)).toContain(`\t- [x] 拉伸第2次 #计划/运动 🛫 ${DATE} 📅 ${DATE}`);
+    expect(readPlan(vault)).toContain('- [ ] 💪 八段锦 1次'); // 别的行不动
   });
 
-  it('首见当天只建快照不动作：无快照时 processDiaryModify 不回写', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
-    await syncPlanMirror(DATE); // 建快照
-    // 模拟「快照被清（如插件重启）+ 日记已有翻转」：clearDiarySnap 不可直接调，用卸载函数
+  it('日记勾叶子 → 计划翻勾；勾大项不连带子项（无级联）', async () => {
+    await seed();
+    vault.files.set(DIARY_PATH, readDiary(vault).replace('- [ ] 💪 八段锦 1次', '- [x] 💪 八段锦 1次'));
+    await processDiaryModify(DATE);
+    expect(readPlan(vault)).toContain('- [x] 💪 八段锦 1次');
+
+    vault.files.set(DIARY_PATH, readDiary(vault).replace('- [ ] 💪 运动', '- [x] 💪 运动'));
+    await processDiaryModify(DATE);
+    expect(readPlan(vault)).toContain('- [x] 💪 运动');
+    expect(readPlan(vault)).toContain('- [ ] 拉伸第2次');
+    expect(readPlan(vault)).toContain('- [ ] 做卫生');
+  });
+
+  it('日记勾任务池叶 → 任务池翻勾（逾期未勾也可翻）', async () => {
+    await seed();
+    vault.files.set(
+      DIARY_PATH,
+      readDiary(vault).replace('- [ ] 昨天没做完的章节', '- [x] 昨天没做完的章节')
+    );
+    await processDiaryModify(DATE);
+    expect(readPool(vault)).toContain(`- [x] 昨天没做完的章节 #计划/阅读 🛫 ${YESTERDAY} 📅 ${YESTERDAY}`);
+  });
+
+  it('复习文档行只读：取消勾选不回写、下一次对账复原为勾', async () => {
+    vault.files.set(
+      REVIEW_PATH,
+      JSON.stringify([{ filePath: '学习/趋势.md', reviewHistory: [{ timestamp: `${DATE}T08:00:00` }] }])
+    );
+    await seed();
+    expect(readDiary(vault)).toContain('- [x] 趋势');
+    vault.files.set(DIARY_PATH, readDiary(vault).replace('- [x] 趋势', '- [ ] 趋势'));
+    await processDiaryModify(DATE);
+    expect(readPlan(vault)).toBe(PLAN_MD); // 不回写计划
+    await syncPlanMirror(DATE);
+    expect(readDiary(vault)).toContain('- [x] 趋势'); // 事实镜像复原
+  });
+
+  it('首见当天只建快照不动作', async () => {
+    await seed();
     const { unloadDiaryPlanMirror } = await import('../../src/diary/plan-mirror');
     unloadDiaryPlanMirror();
     const before = readPlan(vault);
-    await processDiaryModify(DATE); // diarySnapDate !== today → 只重建快照，零动作
+    await processDiaryModify(DATE);
     expect(readPlan(vault)).toBe(before);
   });
 
-  it('回声抑制：镜像重绘把「八段锦」写成勾后（快照随写刷新），processDiaryModify 不回翻计划', async () => {
-    // 计划里八段锦是勾的 → 镜像写入日记也是勾 → 快照记勾 → 无 diff
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
-    await syncPlanMirror(DATE);
-    const before = readPlan(vault);
-    await processDiaryModify(DATE);
-    expect(readPlan(vault)).toBe(before); // 计划零写入
-  });
-
-  it('历史日期不回写（反向同步只认今天）', async () => {
+  it('历史日期不回写', async () => {
+    await seed();
     const old = '2026-11-01';
-    vault.files.set(`CONFIG/计划/计划2026/每日/${old}.md`, PLAN_MD.replace(/2026-11-11/g, old));
-    vault.files.set(`我的/日记/${old}.md`, DIARY_WITH_DRIFT);
-    await syncPlanMirror(old); // 建快照（快照按 old 日期记）
-    vault.files.set(
-      `我的/日记/${old}.md`,
-      readDiary(vault).replace('- [ ] 八段锦 1次', '- [x] 八段锦 1次')
-    );
-    const before = readPlan.call(null, vault).length ? readPlan(vault) : vault.files.get(`CONFIG/计划/计划2026/每日/${old}.md`)!;
-    await processDiaryModify(old); // 非今天 → 直接返回
-    expect(vault.files.get(`CONFIG/计划/计划2026/每日/${old}.md`)).toBe(before);
-  });
-});
-
-// ===== ADR-0297 补记：任务池章节任务进代办事项 =====
-
-const POOL_PATH = `CONFIG/计划/计划2026/任务.md`;
-const POOL_MD = [
-  `- [x] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
-  `- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
-  '- [x] 昨天的章节 #计划/阅读 🛫 2026-11-10 📅 2026-11-10', // 非今日到期：不进
-].join('\n');
-
-describe('syncPlanMirror + 任务池（ADR-0297 补记）', () => {
-  let vault: MockVault;
-
-  beforeEach(() => {
-    vault = new MockVault();
-    setApp(mockAppWithVault(vault) as any);
-  });
-
-  it('代办事项 = 打卡量化子项 + 任务池今日任务（章节进驻，非今日任务不进）', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
-    await expect(syncPlanMirror(DATE)).resolves.toBe('synced');
-    const todo = readDiary(vault).slice(
-      readDiary(vault).indexOf('## 代办事项'),
-      readDiary(vault).indexOf('## 完成情况跟踪')
-    );
-    expect(todo).toContain('- [x] 🗣️ 文献复习 5篇（实 7篇）'); // 打卡子项
-    expect(todo).toContain('- [x] 拉升 1次');
-    expect(todo).toContain('- [x] 量价典型股票盘口分析（4.13 上升节节放量）'); // 任务池今日
-    expect(todo).toContain('- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族））');
-    expect(todo).not.toContain('昨天的章节'); // 非今日到期不进
-  });
-
-  it('行为记录清重：此前被误抢救的章节残留行删除，备忘录票据保留', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD);
-    // 模拟误抢救残留：行为记录里有章节行 + 备忘录票据行
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT + '\n\n- [x] 4. 量价典型股票盘口分析（4.13 上升节节放量）-08:30\n- [x] 5. 第一卷 综合型创世卷（开天辟地歌（壮族））-08:31\n');
-    await syncPlanMirror(DATE);
-    const next = readDiary(vault);
-    const act = next.slice(next.indexOf('# 日常行为记录'), next.indexOf('# 日程规划'));
-    expect(act).not.toContain('4.13 上升节节放量'); // 章节残留清掉（回代办事项）
-    expect(act).not.toContain('开天辟地歌');
-    expect(act).toContain('备忘录某条目'); // 票据保留（Q2 拍板：杂事住行为记录）
-  });
-
-  it('日记勾章节行 → 回写任务.md（只翻括号，元数据原样）', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT);
-    await syncPlanMirror(DATE); // 建快照
-    vault.files.set(DIARY_PATH, readDiary(vault).replace(
-      '- [ ] 第一卷 综合型创世卷（开天辟地歌（壮族））',
-      '- [x] 第一卷 综合型创世卷（开天辟地歌（壮族））'
-    ));
-    await processDiaryModify(DATE);
-    const pool = vault.files.get(POOL_PATH) ?? '';
-    expect(pool).toContain(`- [x] 第一卷 综合型创世卷（开天辟地歌（壮族）） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`);
-    expect(pool).toContain('- [x] 昨天的章节'); // 非今日行不受影响
-  });
-});
-
-describe('行为记录清重：投影行包装形态（ADR-0297 补记修正）', () => {
-  let vault: MockVault;
-
-  beforeEach(() => {
-    vault = new MockVault();
-    setApp(mockAppWithVault(vault) as any);
-  });
-
-  it('带序号前缀与时间后缀的章节残留行（PlanFlow 投影形态）剥包装后命中清掉', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD);
-    // 三行插进活动节内（清重只扫该节）；16 号票据不在镜像集，保留
-    const wrapped = DIARY_WITH_DRIFT.replace(
-      '# 日常行为记录\n',
-      '# 日常行为记录\n' +
-        '- [x] 9. 量价典型股票盘口分析（4.13 上升节节放量）-08:30\n' +
-        '- [x] 10. 第一卷 综合型创世卷（开天辟地歌（壮族））-08:31\n' +
-        '- [x] 16. 备忘录已完成没有滚动条-08:55\n'
-    );
-    vault.files.set(DIARY_PATH, wrapped);
-    await syncPlanMirror(DATE);
-    const act = readDiary(vault).slice(
-      readDiary(vault).indexOf('# 日常行为记录'),
-      readDiary(vault).indexOf('# 日程规划')
-    );
-    expect(act).not.toContain('4.13 上升节节放量'); // 章节（剥包装后命中）清掉
-    expect(act).not.toContain('开天辟地歌');
-    expect(act).toContain('备忘录已完成没有滚动条'); // 票据保留
-  });
-
-  it('正文里夹时间戳但行尾不是时间后缀的行不误伤', async () => {
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD);
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT + '\n\n- [ ] 11-11 早上开了个会-备份\n');
-    await syncPlanMirror(DATE);
-    expect(readDiary(vault)).toContain('早上开了个会-备份'); // 不匹配镜像集 → 保留
-  });
-});
-
-describe('行为记录清重：任务池全量认领（ADR-0297 补记修订 2）', () => {
-  let vault: MockVault;
-
-  beforeEach(() => {
-    vault = new MockVault();
-    setApp(mockAppWithVault(vault) as any);
-  });
-
-  it('被 PlanFlow 顺延到别的日期的任务，历史日记的投影残留也清掉', async () => {
-    // 女娲创世原是 11-11 的任务，已顺延到 11-12（📅 2026-11-12）——按「今日到期」筛不到
-    vault.files.set(PLAN_PATH, PLAN_MD);
-    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
-    vault.files.set(POOL_PATH, POOL_MD + '\n- [x] 第一卷 综合型创世卷（女娲创世（汉族）） #计划/阅读 🛫 2026-11-12 📅 2026-11-12\n');
-    vault.files.set(DIARY_PATH, DIARY_WITH_DRIFT.replace(
-      '# 日常行为记录\n',
-      '# 日常行为记录\n- [x] 7. 第一卷 综合型创世卷（女娲创世（汉族））-08:12\n'
-    ));
-    await syncPlanMirror(DATE);
-    const act = readDiary(vault).slice(
-      readDiary(vault).indexOf('# 日常行为记录'),
-      readDiary(vault).indexOf('# 日程规划')
-    );
-    expect(act).not.toContain('女娲创世'); // 全量认领：顺延任务的历史残留清掉
-    expect(act).toContain('备忘录某条目'); // 票据保留
+    vault.files.set(`我的/日记/${old}.md`, readDiary(vault).replace(DATE, old));
+    const before = readPlan(vault);
+    await processDiaryModify(old);
+    expect(readPlan(vault)).toBe(before);
   });
 });
