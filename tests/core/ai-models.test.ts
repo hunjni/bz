@@ -164,16 +164,30 @@ describe('fetchProviderModels：HTTP 通道与错误', () => {
   });
 });
 
-describe('注册表覆盖面（issue 411/ADR-0179 收敛三条 + 票 4 回归四家）', () => {
-  it('七条通道注册表齐备（端点/模型/密钥键/标签）', () => {
+describe('注册表覆盖面（issue 411/ADR-0179 收敛三条 + 票 4 回归四家 + ADR-0299 方舟套餐）', () => {
+  it('八条通道注册表齐备（端点/模型/密钥键/标签）', () => {
     expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual([
-      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark', 'ollama',
+      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark',
+      'volcano-ark-plan', 'ollama',
     ]);
     for (const p of AI_PROVIDER_REGISTRY) {
       expect(p.endpoint, p.id).toBeTruthy();
       expect(p.label, p.id).toBeTruthy();
       expect((p as { apiKeyKey: string }).apiKeyKey, p.id).toBeTruthy();
     }
+  });
+
+  it('静态模型清单通道不发 /models 请求、缺密钥也返回（ADR-0299）', async () => {
+    state.aiProvider = 'volcano-ark-plan';
+    state.volcanoArkPlanApiKey = '';
+    const fetchFn = vi.fn();
+    const requestUrlFn = vi.fn();
+    const models = await fetchProviderModels(undefined, { fetchFn, requestUrlFn });
+    const desc = getProviderDescriptor('volcano-ark-plan');
+    expect(models.map((m) => m.id)).toEqual(desc.modelOptions);
+    expect(models.every((m) => m.detail === desc.label)).toBe(true);
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(requestUrlFn).not.toHaveBeenCalled();
   });
 
   it('未知名 provider 回退缺省通道描述（deepseek 端点 + deepseek 密钥）', async () => {

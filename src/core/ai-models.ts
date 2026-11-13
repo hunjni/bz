@@ -152,6 +152,12 @@ export async function fetchProviderModels(
   const id = providerId || String((tryGetSettings() as any).aiProvider || DEFAULT_AI_PROVIDER);
   const desc = providerDescriptorOf(id);
 
+  // 静态模型清单（ADR-0299）：套餐通道的 /models 返 404，清单一律取自注册表——
+  // 不发网络请求，也不要求先填密钥（选模型与填密钥互不阻塞）
+  if (desc.modelOptions?.length) {
+    return desc.modelOptions.map((m) => ({ id: m, detail: desc.label }));
+  }
+
   // 端点来源：Ollama 用本地根地址（注册表 /v1 兼容面去掉后缀），其余用注册表 endpoint
   const endpoint = desc.id === 'ollama' ? OLLAMA_BASE_URL : endpointFor(id);
 

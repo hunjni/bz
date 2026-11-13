@@ -27,7 +27,7 @@ describe('migrateRetiredAIKeys · issue 342 后续（上下文窗口键退役）
   });
 });
 
-describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归（七条通道）', () => {
+describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归 + ADR-0299 方舟套餐（八条通道）', () => {
   it('退役服务商密钥键 + custom 三件套一并删除；票 4 复活四键保留（存量密钥直接复用）', () => {
     const raw: Record<string, unknown> = {
       aiProvider: 'deepseek',
@@ -38,6 +38,7 @@ describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归（七
       zhipuApiKey: 'revived-2',
       siliconflowApiKey: 'revived-3',
       volcanoArkApiKey: 'revived-4',
+      volcanoArkPlanApiKey: 'revived-5',
       openaiApiKey: 'x',
       anthropicApiKey: 'x',
       googleApiKey: 'x',
@@ -61,7 +62,7 @@ describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归（七
     ]) {
       expect(key in raw, key).toBe(false);
     }
-    // 在册七条通道的键保留（票 4 复活四家：bz 血统库存量密钥不再被清、直接复用）
+    // 在册八条通道的键保留（票 4 复活四家 + ADR-0299 套餐通道：存量密钥不再被清、直接复用）
     expect(raw.deepseekApiKey).toBe('keep');
     expect(raw.zhipuPlanApiKey).toBe('keep2');
     expect('ollamaApiKey' in raw).toBe(true);
@@ -69,6 +70,7 @@ describe('migrateRetiredAIKeys · issue 411/ADR-0179 收敛 + 票 4 回归（七
     expect(raw.zhipuApiKey).toBe('revived-2');
     expect(raw.siliconflowApiKey).toBe('revived-3');
     expect(raw.volcanoArkApiKey).toBe('revived-4');
+    expect(raw.volcanoArkPlanApiKey).toBe('revived-5');
   });
 
   it('存量非法 aiProvider → 回落缺省通道（否则解析会落到缺省描述上，密钥键对不上）', () => {

@@ -242,9 +242,10 @@ describe('AIService', () => {
     expect(JSON.parse(reqOpts.body).model).toBe('deepseek-v4-flash');
   });
 
-  it('票 4 注册表七条通道：复活四家的端点/模型/思考表/会话头描述符契约', () => {
+  it('票 4 注册表七条 + ADR-0299 方舟套餐：端点/模型/思考表/会话头描述符契约', () => {
     expect(AI_PROVIDER_REGISTRY.map((p) => p.id)).toEqual([
-      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark', 'ollama',
+      'deepseek', 'opencode-go', 'zhipu', 'zhipu-plan', 'siliconflow', 'volcano-ark',
+      'volcano-ark-plan', 'ollama',
     ]);
     const ocg = AI_PROVIDER_REGISTRY.find((p) => p.id === 'opencode-go')!;
     expect(ocg.endpoint).toBe('https://opencode.ai/zen/go/v1');
@@ -259,11 +260,21 @@ describe('AIService', () => {
     const zp = AI_PROVIDER_REGISTRY.find((p) => p.id === 'zhipu')!;
     expect(zp.endpoint).toBe('https://open.bigmodel.cn/api/paas/v4');
     expect(zp.model).toBe('glm-4.7-flash');
+    // ADR-0299：Agent Plan 套餐通道与按量通道并存，端点/密钥键/模型清单各自独立
+    const arkPlan = AI_PROVIDER_REGISTRY.find((p) => p.id === 'volcano-ark-plan')!;
+    expect(arkPlan.endpoint).toBe('https://ark.cn-beijing.volces.com/api/plan/v3');
+    expect(arkPlan.model).toBe('deepseek-v4.1-flash');
+    expect(arkPlan.apiKeyKey).toBe('volcanoArkPlanApiKey');
+    expect(arkPlan.apiKeyKey).not.toBe(ark.apiKeyKey);
+    expect(arkPlan.endpoint).not.toBe(ark.endpoint);
+    expect(arkPlan.modelOptions).toContain('doubao-seed-2.1-pro');
+    expect(arkPlan.modelOptions).toContain('ark-code-latest');
     // 聚合/未核通道不设硬护栏（同 Ollama 口径：尊重面板值）
     expect(ocg.maxOutputCap).toBeUndefined();
     expect(sf.maxOutputCap).toBeUndefined();
     expect(zp.maxOutputCap).toBeUndefined();
     expect(ark.maxOutputCap).toBeUndefined();
+    expect(arkPlan.maxOutputCap).toBeUndefined();
     // 思考方言表逐字对齐 bz 票 175：智谱/方舟 thinking:{type} 二档；opencode-go/硅基流动 enable_thinking 二档
     expect(thinkingLevelsOf('opencode-go').map((l) => l.value)).toEqual(['auto', 'off', 'on']);
     expect(thinkingLevelsOf('zhipu').map((l) => l.value)).toEqual(['auto', 'off', 'on']);
@@ -271,6 +282,10 @@ describe('AIService', () => {
     expect(thinkingBodyFor('siliconflow', 'off')).toEqual({ enable_thinking: false });
     expect(thinkingBodyFor('zhipu', 'on')).toEqual({ thinking: { type: 'enabled' } });
     expect(thinkingBodyFor('volcano-ark', 'off')).toEqual({ thinking: { type: 'disabled' } });
+    // ADR-0299：套餐通道按默认模型（DeepSeek 系）方言给全四档
+    expect(thinkingLevelsOf('volcano-ark-plan').map((l) => l.value)).toEqual(['auto', 'off', 'low', 'high', 'max']);
+    expect(thinkingBodyFor('volcano-ark-plan', 'off')).toEqual({ thinking: { type: 'disabled' } });
+    expect(thinkingBodyFor('volcano-ark-plan', 'low')).toEqual({ thinking: { type: 'enabled' }, reasoning_effort: 'low' });
   });
 
   it('provider.model 覆盖默认模型（智谱 Plan 注册表默认 glm-5.3-flash）', async () => {

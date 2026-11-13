@@ -17,7 +17,8 @@ export default interface BzSettings {
   // ===== 🤖 AI 全局（Q3 语义，spec「AI 全局」）=====
   /** AI 服务商：注册表 id（ticket 170/171 策略模式）。issue 411/ADR-0179 收敛三条，2026-11-06
    *  票 4 设置融合经拍板回归 bz 在用四条 → **七条在册通道**：deepseek（缺省）/ opencode-go /
-   *  zhipu（标准版）/ zhipu-plan（Coding 套餐）/ siliconflow / volcano-ark / ollama（本地）——
+   *  zhipu（标准版）/ zhipu-plan（Coding 套餐）/ siliconflow / volcano-ark / ollama（本地）；
+   *  ADR-0299 再 +1 = 八条：volcano-ark-plan（火山方舟 Agent Plan 套餐）——
    *  其余服务商与其密钥键仍退役（用到了再按 AI_PROVIDER_REGISTRY 加一行）；存量非法 id 由
    *  migrateRetiredAIKeys 回落缺省 */
   aiProvider: string;
@@ -33,6 +34,8 @@ export default interface BzSettings {
   siliconflowApiKey: string;
   /** 🔑 火山方舟 API Key（2026-11-06 票 4 回归） */
   volcanoArkApiKey: string;
+  /** 🔑 火山方舟 Agent Plan 套餐专属 Key（ADR-0299：与平台按量 Key 不通用） */
+  volcanoArkPlanApiKey: string;
   /** 🔑 Ollama（本地）API Key（本地服务无鉴权，留空放行） */
   ollamaApiKey: string;
   /** 🧠 每提供商模型覆盖（ticket 172，键 = provider id）：未填用注册表默认模型 */
@@ -1018,7 +1021,8 @@ export function migrateAutoLinkSettings(raw: unknown): boolean {
 }
 
 export const DEFAULT_SETTINGS: BzSettings = {
-  // AI 全局（issue 411/ADR-0179 收敛三条；2026-11-06 票 4 回归 bz 在用四条 → 七条通道，缺省 = DeepSeek 官方）
+  // AI 全局（issue 411/ADR-0179 收敛三条；2026-11-06 票 4 回归 bz 在用四条 → 七条通道，
+  // ADR-0299 再 +1 = 八条；缺省 = DeepSeek 官方）
   aiProvider: DEFAULT_AI_PROVIDER,
   deepseekApiKey: '',
   zhipuPlanApiKey: '',
@@ -1026,6 +1030,7 @@ export const DEFAULT_SETTINGS: BzSettings = {
   opencodeGoApiKey: '',
   siliconflowApiKey: '',
   volcanoArkApiKey: '',
+  volcanoArkPlanApiKey: '',
   ollamaApiKey: '',
   aiModelOverrides: {},
   aiMaxTokensOverrides: {},

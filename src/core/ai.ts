@@ -40,6 +40,8 @@ export interface AISettingsLike {
   siliconflowApiKey?: string;
   /** 🔑 火山方舟密钥（2026-11-06 票 4 设置融合回归） */
   volcanoArkApiKey?: string;
+  /** 🔑 火山方舟 Agent Plan 套餐专属密钥（ADR-0299：与平台按量 Key 不通用） */
+  volcanoArkPlanApiKey?: string;
   /** 🔑 Ollama（本地服务通常无需密钥，留空放行） */
   ollamaApiKey?: string;
   /** 每提供商模型覆盖（键 = provider id；未填用注册表默认） */
@@ -109,6 +111,12 @@ export interface AIProviderDescriptor {
   endpoint: string;
   /** 默认模型（空 = 沿用调用方默认模型） */
   model: string;
+  /**
+   * 静态模型清单（ADR-0299）：通道的模型列表接口不可用时由注册表直接给出，「获取模型名」按钮
+   * 据此列选项、不发网络请求。目前只有火山方舟 Agent Plan 用（套餐端点 `/models` 返 404，
+   * 模型发现走管理面 AK/SK，面板无从拉取）；不填 = 照旧走端点 `/models`。
+   */
+  modelOptions?: string[];
   /** 注册表默认 max_tokens（兜底档：设置 per-provider 覆盖 > 模型查表 > 此默认）。
    *  上限只是封顶、不是目标消耗（ADR-0148）；填超模型真实上限会被服务端拒绝，
    *  故此处只放「该服务商在售主力模型的官方最大档」，其余留给 model-limits 按模型名解析 */
@@ -160,7 +168,8 @@ function opencodeSessionId(): string {
 
 /**
  * 在册提供商（issue 411/ADR-0179 收敛三条；2026-11-06 票 4 设置融合经拍板回归 bz 在用四条 → 七条：
- * deepseek 官方 / OpenCode Go / 智谱标准版 / 智谱 Coding 套餐 / 硅基流动 / 火山方舟 / 本地 Ollama。
+ * deepseek 官方 / OpenCode Go / 智谱标准版 / 智谱 Coding 套餐 / 硅基流动 / 火山方舟 / 本地 Ollama；
+ * ADR-0299 再 +1 = **八条**：火山方舟 Agent Plan 套餐通道与按量通道并存。
  * 回归条目的端点、缺省模型、思考方言表逐字对齐 bz core/ai.ts（其票 174/175 口径）；其余退役服务商
  * 仍随密钥键、设置行退役，用到了再按本表加一行）。
  * 思考档位表见 AIThinkingSpec 注释（逐家参数名与支持档不同）。
@@ -289,6 +298,48 @@ export const AI_PROVIDER_REGISTRY: AIProviderDescriptor[] = [
         THINK_AUTO,
         { ...THINK_OFF, body: { thinking: { type: 'disabled' } } },
         { ...THINK_ON, body: { thinking: { type: 'enabled' } } },
+      ],
+    },
+  },
+  {
+    // 火山方舟 Agent Plan 订阅套餐（ADR-0299）：套餐专属端点与专属 Key，与上方按量通道
+    // `volcano-ark`（/api/v3）**不可混用**——往按量地址发套餐 Key 不扣套餐额度、按量计费；
+    // 往套餐地址发平台 Key 则认证失败。套餐端点 `/models` 返 404，模型清单由注册表静态给出。
+    id: 'volcano-ark-plan',
+    label: '火山方舟 Agent Plan',
+    endpoint: 'https://ark.cn-beijing.volces.com/api/plan/v3',
+    // 套餐内最便宜的一档、model-limits 已收录官方档（393216）；要更强模型在「模型名称」行覆盖
+    model: 'deepseek-v4.1-flash',
+    // 套餐额度按 AFP 计量、非 token 上限可依 → 不设 maxOutputCap（同聚合通道口径）
+    defaultMaxTokens: 8192,
+    apiKeyKey: 'volcanoArkPlanApiKey',
+    apiKeyLabel: '方舟 Agent Plan 密钥',
+    apiKeyDesc: 'Agent Plan 套餐的专属密钥，与平台 Key 不通用',
+    modelOptions: [
+      'doubao-seed-2.0-mini',
+      'doubao-seed-2.1-lite',
+      'doubao-seed-2.1-pro',
+      'doubao-seed-evolving',
+      'deepseek-v4-flash',
+      'deepseek-v4.1-flash',
+      'deepseek-v4.1-flash-economy',
+      'deepseek-v4-pro',
+      'glm-5.3',
+      'glm-5.3-flash',
+      'kimi-k2.8-preview',
+      'kimi-k3',
+      'kimi-k3.1-pro',
+      'ark-code-latest',
+    ],
+    // 思考：先按**默认模型**（DeepSeek 系）方言给全四档；套餐里的 GLM 系强制思考、不认
+    // `thinking.type=disabled`，Kimi 方言未核——换模型后这些档位可能被服务端拒（ADR-0299 §后果）
+    thinking: {
+      levels: [
+        THINK_AUTO,
+        { ...THINK_OFF, body: { thinking: { type: 'disabled' } } },
+        { ...THINK_LOW, body: { thinking: { type: 'enabled' }, reasoning_effort: 'low' } },
+        { ...THINK_HIGH, body: { thinking: { type: 'enabled' }, reasoning_effort: 'high' } },
+        { ...THINK_MAX, body: { thinking: { type: 'enabled' }, reasoning_effort: 'max' } },
       ],
     },
   },

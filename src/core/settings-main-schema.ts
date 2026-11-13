@@ -289,7 +289,7 @@ function providerGroupRows(): SettingsRow[] {
       desc: '当前使用的 AI 服务商',
       help:
         '切换服务商不影响已填内容：密钥、模型名、最大输出 token、思考档位都是按服务商分别存储（per-provider 覆盖），切回哪家就是哪家上次的值。' +
-        '当前只有 deepseek、智谱 Plan、Ollama 三条通道。',
+        '下拉里的每条通道各自保存，互不覆盖。',
       binding: { key: 'aiProvider' },
       options: AI_PROVIDER_REGISTRY.map((p) => ({ value: p.id, label: p.label })),
     },
