@@ -595,6 +595,20 @@
 .bz-review-batch-name {
   flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* 阶段筛选 chips：十档多选，过滤只改可见集（口径/文案单源 batch-stage.ts） */
+.bz-review-batch-stages { display: flex; flex-wrap: wrap; gap: 4px; }
+.bz-review-batch-stage {
+  font-family: inherit; font-size: var(--bz-font-caption); line-height: 1;
+  padding: 4px 9px; border-radius: 10px; border: 1px solid var(--bz-border);
+  background: var(--bz-surface-3); color: var(--bz-text-2); cursor: pointer;
+}
+.bz-review-batch-stage.is-empty { opacity: .45; cursor: not-allowed; }
+.bz-review-batch-stage.is-on {
+  border-color: color-mix(in srgb, var(--bz-brand) 55%, transparent);
+  background: color-mix(in srgb, var(--bz-brand) 16%, transparent);
+  color: var(--bz-brand);
+}
+.bz-review-batch-row[hidden] { display: none; }
 
 /* ---- 今日已复习（bz-review-today-pop） ---- */
 .bz-review-today { display: grid; gap: 8px; }
