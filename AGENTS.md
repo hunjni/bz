@@ -45,6 +45,8 @@ Conventional Commits。**提交信息即更新日志正文**，只有 `feat` / `
 
 **推送即双推**（2026-11-01）：`origin` 挂了第二条 pushurl（`git@gitee.com:ntbl/bz.git`），`git push origin` 会同时推 GitHub 与码云，tag 同理。码云是**第二下载通道**（2026-11-02 起：GitHub Release 主 → 码云 Release 备，jsDelivr 整条退场，见 `src/core/remote-base.ts`）。只推单边时用 `git push github …` / `git push gitee …`（两个具名远端都在）。
 
+**本机（这台开发机）的推送口径（2026-11-15 接好）**：上面的双推/具名远端是**发版机**的配置，本机没有。本机 `origin` 是「fetch 指上游 `yeshimei/bz`（拉发版线与 tag）+ push 已接 fork `hunjni/bz.git`」——`git push origin <分支>` 就推 fork，**永远别把上游当推送目标**（hunjni 凭据对 yeshimei/bz 无写权限，推了就是 403）。fork 的 master 是另一条历史（diary-native-day 线），只推分支、别覆盖它；上游 / 本地 / fork 三线并存的整合要先问用户拍板方向。
+
 **发版时码云另有一条 Release**：GitHub 那边走完七步后跑 `node scripts/push-gitee.mjs`，它建/更新码云的 Release 页（正文取 `docs/note-v<版本>.md`）并挂 **15 个资产**（安装包 / 离线资源包 / SHA256SUMS / 三件套 / downloads 扁平化 9 个）。**downloads/ 那批也要发**（2026-11-02 反转：码云现在是备通道，少一个资产就等于备通道缺一块；与 GitHub 同一套扁平化命名，共 15 个）。令牌放 `~/.gitee-token`（一行），**绝不进仓库**（主仓公开）。**顺序闸**：它只镜像已转正的 Release（`gh release view` 不是 draft），否则 exit 3。
 
 **对外镜像只剩码云一条**（2026-11-02）：七步里的 assets 步是**纯本地对账**（清单声明的每个文件在不在），不跑脚本、不碰网络；真正的对外镜像只有 `release-gate.mjs finalize` 里的 `push-gitee`（转正 → 码云），动手前过 `enforceReleaseOrder`，Release 没转正就 exit 3。分发仓 `yeshimei/bz-assets` 同日起**退役**：原地冻结、不再上传（它的存在理由 jsDelivr 已整条退场），`push-assets.mjs` 保留作手动重建工具，不进程；唯一还在用的模式是 `--upload-only`（往源码仓 Release 补传 `downloads/` 那批资产，create-draft 调它），它不碰分发仓。
