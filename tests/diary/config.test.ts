@@ -13,7 +13,9 @@ import {
   getSubTagsOfPrimary,
   getTagEmoji,
   isSubTag,
+  isTagOwnedSection,
   resetTagsConfig,
+  sectionForTags,
   tagToEmojiMap,
 } from '../../src/diary/config';
 
@@ -71,6 +73,25 @@ describe('标签辅助函数', () => {
     expect(sorted).toContain('日记');
     // 二级标签按配置顺序
     expect(sorted.indexOf('四川')).toBeLessThan(sorted.indexOf('大理'));
+  });
+});
+
+describe('标签自带小节（ADR-0302）', () => {
+  it('股票 📈 默认映射 + 进写弹窗清单，位置在 代码 之后、做饭 之前', () => {
+    expect(tagToEmojiMap['股票']).toBe('📈');
+    expect(emojiToTagMap['📈']).toBe('股票');
+    const sorted = getSortedTagsForAddDialog();
+    expect(sorted).toContain('股票');
+    expect(sorted.indexOf('股票')).toBeGreaterThan(sorted.indexOf('代码'));
+    expect(sorted.indexOf('股票')).toBeLessThan(sorted.indexOf('做饭'));
+  });
+
+  it('sectionForTags / isTagOwnedSection', () => {
+    expect(sectionForTags(['股票'])).toBe('# 股票');
+    expect(sectionForTags(['股票', '随笔'])).toBe('# 股票');
+    expect(sectionForTags(['日记'])).toBeNull();
+    expect(isTagOwnedSection('# 股票')).toBe(true);
+    expect(isTagOwnedSection('# 随笔')).toBe(false);
   });
 });
 

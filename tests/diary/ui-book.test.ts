@@ -1486,6 +1486,27 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     expect(q('.bz-diary-toast').textContent).toContain('记下了');
   });
 
+  it('落笔：选「股票」贴纸 → 落进 # 股票 小节（插在 # 随笔 上面，ADR-0302）', async () => {
+    const c = await openBook();
+    const area = await openWritePage(c);
+    area.value = '尾盘加仓，记一笔';
+    const chip = qa('.bz-diary-wsp-chip').find((el) => (el.textContent || '').includes('股票'))!;
+    chip.click();
+    expect(chip.classList.contains('bz-diary-on')).toBe(true);
+
+    const before = new Set(Object.keys(fixtureFiles()));
+    q('[data-wact="save"]').click();
+    await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(true));
+
+    const created = [...vault.files.entries()].filter(([p]) => p.startsWith('我的/日记/') && !before.has(p));
+    expect(created.length).toBe(1);
+    expect(created[0][1]).toContain('# 股票');
+    expect(created[0][1].indexOf('# 股票')).toBeLessThan(created[0][1].indexOf('# 随笔')); // 插在随笔上面
+    expect(created[0][1]).toMatch(/\*\*📈 \d{2}:\d{2}\*\*/);
+    expect(created[0][1]).toContain('尾盘加仓，记一笔');
+    expect(created[0][1]).toContain('# 日程规划'); // 种子骨架仍在
+  });
+
   it('倒写旧日子落笔：落进那天的日文件，书停在原页（块不进册）', async () => {
     const c = await openBook();
     const area = await openWritePage(c);

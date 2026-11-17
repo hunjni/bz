@@ -37,7 +37,7 @@ import { getApp } from '../core/app';
 import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { escapeHtml, stripMdExt } from '../core/utils';
 import { openFlowDialog } from '../core/flow-dialog';
-import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog } from './config';
+import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog, sectionForTags } from './config';
 import {
   loadWallEntries,
   loadMoreWallEntries,
@@ -3123,6 +3123,7 @@ export class DiaryAppController {
    * 时间线/回顾计数都不认它，所以落笔后**书页不插新页**（想看刚写的，打开当天日记文件）。
    * 正文允许留空（bz 语义）：只落块首行，随后直接打开当天日记文件接着写。
    * 小节缺失（存量文件没有 `# 随笔`）→ 追加文末并用 notice 说明落点。
+   * 标签自带小节（ADR-0302）：preset 没指小节、贴纸里带了自带小节的标签（股票）→ 目标小节派生为它。
    *
    * 写盘在途时把纸面锁住（`readOnly` + 「揉掉」让路）：`await` 期间用户接着敲的字，
    * 会在成功那一刻被 `dropWrite()` 连纸一起清掉——块已经落盘，那段字却没人收，静默丢。
@@ -3134,8 +3135,8 @@ export class DiaryAppController {
     this.saving = true;
     this.wspAreaEl.readOnly = true;
     try {
-      const section = d.section ?? ESSAY_HEADING;
       const tags = d.tags.length ? d.tags : ['日记'];
+      const section = d.section ?? sectionForTags(tags) ?? ESSAY_HEADING;
       const res = await writeDiaryEntry(getApp(), d.date, section, tags, d.time, text, {
         seedWhenMissing: diaryTemplateSeed(d.date), // 缺日文件 → 按模板铺骨架再插块（2026-11-05 修订）
       });

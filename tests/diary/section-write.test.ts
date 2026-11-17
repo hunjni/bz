@@ -16,6 +16,7 @@ import {
   sanitizeCaptureText,
   sectionCreatesIfMissing,
   sectionTitle,
+  writeDiaryEntry,
   writeNoticeText,
   writeBlockToDiarySection,
   ESSAY_HEADING,
@@ -32,7 +33,7 @@ import {
   selectDueTasks,
   DAILY_TASKS,
 } from '../../src/diary/daily';
-import { getSortedTagsForAddDialog, getTagEmoji } from '../../src/diary/config';
+import { getSortedTagsForAddDialog, getTagEmoji, isTagOwnedSection, sectionForTags } from '../../src/diary/config';
 import { replaceRecapBlock, RECAP_MARKER } from '../../src/recap/summarize';
 
 describe('insertIntoSection（单行捕获）', () => {
@@ -152,6 +153,86 @@ describe('标签表（触动点贴纸已补）', () => {
   it('触动点 🪞 在表内且进写弹窗清单', () => {
     expect(getTagEmoji('触动点')).toBe('🪞');
     expect(getSortedTagsForAddDialog()).toContain('触动点');
+  });
+});
+
+describe('标签自带小节（ADR-0302：股票 📈 自带 # 股票，插在 # 随笔 上面）', () => {
+  const block = '**📈 20:30**\n\n尾盘加了一笔';
+
+  it('股票 📈 在表内；sectionForTags 取第一个自带小节的标签；isTagOwnedSection 认 # 股票', () => {
+    expect(getTagEmoji('股票')).toBe('📈');
+    expect(getSortedTagsForAddDialog()).toContain('股票');
+    expect(sectionForTags(['股票'])).toBe('# 股票');
+    expect(sectionForTags(['随笔', '股票'])).toBe('# 股票');
+    expect(sectionForTags(['日记', '随笔'])).toBeNull();
+    expect(sectionForTags([])).toBeNull();
+    expect(isTagOwnedSection('# 股票')).toBe(true);
+    expect(isTagOwnedSection('# 随笔')).toBe(false);
+    expect(isTagOwnedSection(REVIEW_HEADING)).toBe(false);
+  });
+
+  it('createAboveEssay：锚 # 随笔 上面建节，接缝各留恰一空行', () => {
+    const src = '# 睡眠相关\n- 起床时间：\n\n# 随笔\n\n旧文\n\n# 日程规划';
+    const { content, placed } = insertBlockIntoSection(src, '# 股票', block, {
+      createIfNotFound: true,
+      createAboveEssay: true,
+    });
+    expect(placed).toBe('created-above-essay');
+    expect(content).toBe(
+      '# 睡眠相关\n- 起床时间：\n\n# 股票\n\n**📈 20:30**\n\n尾盘加了一笔\n\n# 随笔\n\n旧文\n\n# 日程规划\n'
+    );
+  });
+
+  it('上一行非空先补空行；旧层级 ## 随笔 同样命中', () => {
+    const src = '# 睡眠相关\n- 起床时间：\n## 随笔';
+    const { content, placed } = insertBlockIntoSection(src, '# 股票', block, {
+      createIfNotFound: true,
+      createAboveEssay: true,
+    });
+    expect(placed).toBe('created-above-essay');
+    expect(content).toBe('# 睡眠相关\n- 起床时间：\n\n# 股票\n\n**📈 20:30**\n\n尾盘加了一笔\n\n## 随笔\n');
+  });
+
+  it('找不到 # 随笔 → 退文末建节（placed=created）', () => {
+    const src = '# 日程规划\n\n## 代办事项';
+    const { content, placed } = insertBlockIntoSection(src, '# 股票', block, {
+      createIfNotFound: true,
+      createAboveEssay: true,
+    });
+    expect(placed).toBe('created');
+    expect(content).toContain('\n\n# 股票\n\n**📈 20:30**');
+  });
+
+  it('小节已存在 → 只往里追加，不重复建节不挪位置', () => {
+    const src = '# 股票\n\n**📈 09:00**\n\n早盘\n\n# 随笔';
+    const { content, placed } = insertBlockIntoSection(src, '# 股票', '**📈 20:30**\n\n尾盘', {
+      createIfNotFound: true,
+      createAboveEssay: true,
+    });
+    expect(placed).toBe('section');
+    expect((content.match(/# 股票/g) || []).length).toBe(1);
+    expect(content).toBe('# 股票\n\n**📈 09:00**\n\n早盘\n\n**📈 20:30**\n\n尾盘\n\n# 随笔');
+  });
+
+  it('sectionCreatesIfMissing：标签自带小节允许现场建节', () => {
+    expect(sectionCreatesIfMissing('# 股票')).toBe(true);
+    expect(sectionCreatesIfMissing(ESSAY_HEADING)).toBe(false);
+  });
+
+  it('通知文案：上方建节分支', () => {
+    expect(
+      writeNoticeText({ path: 'p', created: false, placed: 'created-above-essay' }, '2026-11-17', '# 股票')
+    ).toContain('「随笔」上方新建「股票」小节');
+  });
+
+  it('writeDiaryEntry 全链路：选股票贴纸 → 缺日文件按种子铺骨架，# 股票 插在 # 随笔 上面', async () => {
+    const vault = new MockVault();
+    const res = await writeDiaryEntry({ vault } as never, '2026-11-17', '# 股票', ['股票'], '20:30', '尾盘加仓', {
+      seedWhenMissing: '# 随笔\n',
+    });
+    expect(res.placed).toBe('created-above-essay');
+    expect(res.section).toBe('# 股票');
+    expect(vault.files.get('我的/日记/2026-11-17.md')).toBe('# 股票\n\n**📈 20:30**\n\n尾盘加仓\n\n# 随笔\n');
   });
 });
 

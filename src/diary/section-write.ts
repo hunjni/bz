@@ -6,6 +6,7 @@
  * 落点小节（标题文字匹配、层级无关——`# 随笔` 与存量 `## 随笔` 都命中，不迁移旧文件）：
  *  - `# 随笔` 写日记；`# 当日触动点` 触动点记录；`# 日常行为记录` 行为捕获；
  *    `# 日程规划`（含三段）在 ./daily.ts。
+ *  - 标签自带小节（ADR-0302，现为 股票 📈 → `# 股票`）：选贴纸落笔即落该节，缺失插在 `# 随笔` 上面。
  *
  * 块形态（bz 用户裁定，一字不改）：
  *  - 写日记：`**✍️🌙 20:30**` 加粗行 + 空行 + 正文——**不是标题**，任何条目解析正则
@@ -18,7 +19,7 @@
  * 自己的 UI 口径提示（书内 toast / notice），`writeNoticeText` 提供落点三分支文案。
  */
 import { enqueueFileTask } from '../core/storage';
-import { DIARY_DIRECTORY, getTagEmoji } from './config';
+import { DIARY_DIRECTORY, getTagEmoji, isTagOwnedSection } from './config';
 
 /** 写日记落点小节（骨架自带；缺失不建——追加文末并说明，存量文件一字不改） */
 export const ESSAY_HEADING = '# 随笔';
@@ -124,21 +125,25 @@ export function insertIntoSection(
   return { content: lines.join('\n'), placed: 'section' };
 }
 
-/** 块插入落点：'section' 命中已有小节；'created' 文末现场新建小节；'append-end' 未命中且不许建节 */
-export type SectionBlockPlaced = 'section' | 'created' | 'append-end';
+/**
+ * 块插入落点：'section' 命中已有小节；'created' 文末现场新建小节；
+ * 'created-above-essay' 标签自带小节插在 `# 随笔` 上面（ADR-0302）；'append-end' 未命中且不许建节
+ */
+export type SectionBlockPlaced = 'section' | 'created' | 'created-above-essay' | 'append-end';
 
 /**
  * 把多行块插入指定小节末尾（写日记 / 触动点记录落盘用）：
  *  - 块前恒加空行与上一段分隔；块后仅当小节紧贴后继标题时才补空行（不叠双空行）；
  *  - 未命中：createIfNotFound 真 → 文末新建「空行 + 小节标题 + 空行 + 块」（触动点用）；
- *    假 → 整块追加文末（写日记用：存量文件不动）；
+ *    createAboveEssay 也真 → 改插在 `# 随笔` 上面（标签自带小节，ADR-0302；旧层级 `## 随笔`
+ *    同样命中；找不到随笔退文末）；假 → 整块追加文末（写日记用：存量文件不动）；
  *  - 空文件：直接「小节标题 + 空行 + 块」起头（不铺模板骨架）。
  */
 export function insertBlockIntoSection(
   content: string,
   heading: string,
   block: string,
-  opts: { createIfNotFound?: boolean } = {}
+  opts: { createIfNotFound?: boolean; createAboveEssay?: boolean } = {}
 ): { content: string; placed: SectionBlockPlaced } {
   const body = (block || '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
   if (!content.trim()) {
@@ -157,6 +162,15 @@ export function insertBlockIntoSection(
 
   const trimmed = trimTrailingBlanks(lines);
   if (opts.createIfNotFound) {
+    // 标签自带小节（ADR-0302）：锚 `# 随笔`（旧层级同命中）上面建节，接缝各留恰一空行
+    const anchor = opts.createAboveEssay ? findMarkerLine(trimmed, ESSAY_HEADING) : -1;
+    if (anchor !== -1) {
+      const ins: string[] = [];
+      if (anchor > 0 && trimmed[anchor - 1].trim() !== '') ins.push('');
+      ins.push(heading, '', ...body.split('\n'), '');
+      trimmed.splice(anchor, 0, ...ins);
+      return { content: trimmed.join('\n') + '\n', placed: 'created-above-essay' };
+    }
     trimmed.push('', heading, '', ...body.split('\n'));
     return { content: trimmed.join('\n') + '\n', placed: 'created' };
   }
@@ -194,9 +208,9 @@ export function sectionTitle(section: string): string {
   return section.replace(/^#{1,6}[ \t]*/, '');
 }
 
-/** 该小节写入是否允许现场建节：只有触动点允许（不在骨架里；随笔缺失 = 存量文件 → 追加文末） */
+/** 该小节写入是否允许现场建节：触动点（文末）与标签自带小节（`# 随笔` 上面，ADR-0302）允许；随笔缺失 = 存量文件 → 追加文末 */
 export function sectionCreatesIfMissing(section: string): boolean {
-  return section === REVIEW_HEADING;
+  return section === REVIEW_HEADING || isTagOwnedSection(section);
 }
 
 /** 块首行：写日记 = 加粗行（多类型 emoji 连写）；触动点 = h2 时间分隔标题 */
@@ -212,9 +226,10 @@ export function buildEntryBlock(section: string, tags: string[], time: string, c
   return body ? `${title}\n\n${body}` : title;
 }
 
-/** 通知文案（纯函数）：落点三分支各自说清楚（调用方决定用什么 UI 呈现） */
+/** 通知文案（纯函数）：落点各分支各自说清楚（调用方决定用什么 UI 呈现） */
 export function writeNoticeText(res: DiaryCaptureResult, dateStr: string, section: string): string {
   const name = sectionTitle(section);
+  if (res.placed === 'created-above-essay') return `已保存日记（已在 ${dateStr} 日记「随笔」上方新建「${name}」小节）`;
   if (res.placed === 'created') return `已保存日记（已在 ${dateStr} 日记末尾新建「${name}」小节）`;
   if (res.placed === 'append-end') return `已保存日记（${dateStr} 日记里没有「${name}」小节，已追加到文末）`;
   return res.created ? `已保存日记（${dateStr} 日记不存在，已新建）` : '已保存日记';
@@ -301,19 +316,19 @@ export async function captureToDiarySection(
   return writeDiarySection(app, dateStr, (existing) => insertIntoSection(existing, heading, line), opts);
 }
 
-/** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节） */
+/** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节，createAboveEssay 改锚 `# 随笔` 上面） */
 export async function writeBlockToDiarySection(
   app: any,
   dateStr: string,
   heading: string,
   block: string,
-  opts: { createIfNotFound?: boolean; seedWhenMissing?: SectionSeed } = {}
+  opts: { createIfNotFound?: boolean; createAboveEssay?: boolean; seedWhenMissing?: SectionSeed } = {}
 ): Promise<DiaryCaptureResult> {
-  const { createIfNotFound, seedWhenMissing } = opts;
+  const { createIfNotFound, createAboveEssay, seedWhenMissing } = opts;
   return writeDiarySection(
     app,
     dateStr,
-    (existing) => insertBlockIntoSection(existing, heading, block, { createIfNotFound }),
+    (existing) => insertBlockIntoSection(existing, heading, block, { createIfNotFound, createAboveEssay }),
     { seedWhenMissing }
   );
 }
@@ -328,7 +343,8 @@ export type SectionSeed = string | (() => Promise<string>);
 
 /**
  * 写入一条日记内容到指定小节（写日记 / 触动点记录共用，无通知——调用方按自己的 UI 提示）。
- * 落点是否建节由 sectionCreatesIfMissing(section) 决定；seedWhenMissing = 缺日文件时的
+ * 落点是否建节由 sectionCreatesIfMissing(section) 决定；标签自带小节（ADR-0302）缺失时
+ * 插在 `# 随笔` 上面（createAboveEssay），其余建节走文末；seedWhenMissing = 缺日文件时的
  * 建档初稿（写日记/触动点/行为记录统一传 diaryTemplateSeed 按模板铺骨架）。
  */
 export async function writeDiaryEntry(
@@ -343,6 +359,7 @@ export async function writeDiaryEntry(
   const block = buildEntryBlock(section, tags, time, content);
   const res = await writeBlockToDiarySection(app, dateStr, section, block, {
     createIfNotFound: sectionCreatesIfMissing(section),
+    createAboveEssay: isTagOwnedSection(section),
     seedWhenMissing: opts.seedWhenMissing,
   });
   return { ...res, section };

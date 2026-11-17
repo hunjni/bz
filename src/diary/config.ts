@@ -100,6 +100,8 @@ const DEFAULT_TAGS_CONFIG: Record<string, TagConfig> = {
   摄影: { emoji: '📸' },
   骑行: { emoji: '🚴' },
   代码: { emoji: '⚙️' },
+  // 标签自带小节（ADR-0302）：选股票贴纸 → 落笔进当天日文件的 `# 股票` 小节（缺失插在 `# 随笔` 上面）
+  股票: { emoji: '📈', section: '# 股票' },
   做饭: { emoji: '🥘' },
   游戏: { emoji: '🎮' },
   音乐: { emoji: '🎧' },
@@ -174,6 +176,23 @@ export function getTagEmoji(tag: string): string {
 export function getSubTagsOfPrimary(primaryTag: string): SubTagConfig[] | null {
   const config = PRIMARY_TAGS_CONFIG[primaryTag];
   return config && config.subTags ? config.subTags : null;
+}
+
+/** 标签自带小节（ADR-0302）：所选标签里第一个带 section 的决定落笔目标小节；都没有返回 null（落缺省随笔） */
+export function sectionForTags(tags: string[]): string | null {
+  for (const tag of tags) {
+    const cfg = PRIMARY_TAGS_CONFIG[tag];
+    if (cfg?.section) return cfg.section;
+  }
+  return null;
+}
+
+/** 该小节标题是否为某标签自带小节（writeDiaryEntry 判定缺失时是否建节、建在哪） */
+export function isTagOwnedSection(section: string): boolean {
+  for (const cfg of Object.values(PRIMARY_TAGS_CONFIG)) {
+    if (cfg.section === section) return true;
+  }
+  return false;
 }
 
 /** 判断一个标签是否是二级标签 */

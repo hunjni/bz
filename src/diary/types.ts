@@ -74,6 +74,8 @@ export interface SubTagConfig {
 export interface TagConfig {
   emoji: string;
   subTags?: SubTagConfig[];
+  /** 标签自带小节（ADR-0302）：落笔目标小节改为它，缺失时插在 `# 随笔` 上面（如 股票 → `# 股票`） */
+  section?: string;
 }
 
 /** 日期筛选条件 */
