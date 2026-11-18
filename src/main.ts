@@ -56,6 +56,7 @@ import {
   runTaskCheck,
   ensureDiaryEditorMenu,
   syncPlanMirrorToday,
+  openPlanMirrorRebuildDialog,
   ensureDiaryPlanMirror,
   unloadDiaryPlanMirror,
   prewarmDiary,
@@ -186,6 +187,7 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-diary-activity-capture', name: '日常行为记录', icon: 'footprints', callback: () => openDiaryActivityCapture(getApp()) },
   { id: 'bz-diary-task-check', name: '当天任务完成情况', icon: 'list-checks', callback: () => void runTaskCheck() },
   { id: 'bz-diary-plan-sync', name: '同步完成情况跟踪', icon: 'calendar-check', callback: () => void syncPlanMirrorToday() },
+  { id: 'bz-diary-plan-rebuild', name: '整理某天三节', icon: 'eraser', callback: () => openPlanMirrorRebuildDialog() },
   // 收藏本
   { id: 'bz-favorites-open', name: '收藏本', icon: DOMAIN_ICONS.favorites, callback: () => openFavoritesPanel(getApp()) },
   { id: 'bz-favorites-add', name: '加收藏', icon: 'bookmark', callback: () => addFavoriteItem(getApp()) },

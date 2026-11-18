@@ -39,11 +39,13 @@ export const PLAN_CHECKIN_HEADING_RE = /^#{2,6}\s+✅\s*今日打卡\s*$/;
 
 // ===== 行解析 =====
 
-/** 打卡行（元数据剥离后）：checked 勾选态；text 展示文本；plan 所属计划家族（无标签为 null） */
+/** 打卡行（元数据剥离后）：checked 勾选态；text 展示文本；plan 所属计划家族（无标签为 null）；indent 前导空白数 */
 export interface PlanCheckRow {
   checked: boolean;
   text: string;
   plan: string | null;
+  /** 前导空白字符数（ADR-0017 次行用制表符缩进；顶层行 = 0） */
+  indent: number;
 }
 
 /** 行尾元数据：`#标签`、`🛫/⏳/⛔/📅 日期`（Tasks 风格，PlanFlow 只写 🛫/📅；u 旗标让星平面 emoji 在字符类里整字匹配） */
@@ -65,13 +67,14 @@ export function parsePlanCheckinLines(dailyMd: string): PlanCheckRow[] {
   for (let i = start + 1; i < lines.length; i++) {
     const line = lines[i];
     if (/^#{1,6}\s/.test(line)) break; // 下一个标题 = 小节结束
-    const m = line.match(/^\s*[-*]\s+\[([ xX])\]\s*(.*)$/);
+    const m = line.match(/^(\s*)[-*]\s+\[([ xX])\]\s*(.*)$/);
     if (!m) continue;
-    const planTag = m[2].match(/#计划\/([^\s#]+)/);
+    const planTag = m[3].match(/#计划\/([^\s#]+)/);
     rows.push({
-      checked: m[1].toLowerCase() === 'x',
-      text: displayOf(m[2]),
+      checked: m[2].toLowerCase() === 'x',
+      text: displayOf(m[3]),
       plan: planTag ? planTag[1] : null,
+      indent: m[1].length,
     });
   }
   return rows;
@@ -90,50 +93,62 @@ function parseCheckboxLine(line: string): { checked: boolean; tail: string } | n
 
 // ===== 任务池（任务.md，ADR-0297 补记：代办事项的章节任务源） =====
 
-/** 任务池行（今日到期）：text 展示文本（元数据剥离）；checked 勾选态 */
+/** 任务池行：text 展示文本（元数据剥离）；checked 勾选态；plan 所属计划；start/due 计划日期 */
 export interface PoolTaskRow {
   text: string;
   checked: boolean;
+  plan: string | null;
+  start: string | null;
+  due: string | null;
 }
 
+/** 任务池行元数据：`#计划/x` 与 🛫/📅 日期 */
+const POOL_TAG_RE = /#计划\/([^\s#]+)/;
+const POOL_START_RE = /🛫\s*(\d{4}-\d{2}-\d{2})/;
+const POOL_DUE_RE = /📅\s*(\d{4}-\d{2}-\d{2})/;
+
 /**
- * 解析任务池（node 可测）：任务.md 逐行收**到期日 = date** 的任务（`📅 {date}` 元数据，
- * PlanFlow 按到期日派发今天要干的活）；展示文本剥 `#计划/x` 与 🛫/📅 元数据。
- * 任务池缺失/无今日任务返回空数组（调用方按无任务处理）。
+ * 解析任务池**全量**（node 可测）：任务.md 逐行收复选框行，剥 `#计划/x` 与 🛫/📅 元数据，
+ * 保留计划归属与日期——今日叶子集合（到期/顺延）由调用方按日期筛。
  */
-export function parsePoolTasks(tasksMd: string, date: string): PoolTaskRow[] {
-  const dueRe = new RegExp(`(?:^|\\s)📅\\s*${date}(?:\\s|$)`);
+export function parsePoolTasksAll(tasksMd: string): PoolTaskRow[] {
   const out: PoolTaskRow[] = [];
   for (const line of (tasksMd || '').split(/\r?\n/)) {
     const cb = parseCheckboxLine(line);
     if (!cb) continue;
-    if (!dueRe.test(cb.tail)) continue;
-    out.push({ text: displayOf(cb.tail), checked: cb.checked });
+    const tag = cb.tail.match(POOL_TAG_RE);
+    out.push({
+      text: displayOf(cb.tail),
+      checked: cb.checked,
+      plan: tag ? tag[1] : null,
+      start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
+      due: cb.tail.match(POOL_DUE_RE)?.[1] ?? null,
+    });
   }
   return out;
 }
 
-/**
- * 任务池**全量**展示文本集（node 可测）：任意到期日的任务文本都在内。
- * 行为记录清重用——被 PlanFlow 顺延到别的日期的任务（原昨日投影还留在历史日记里），
- * 按「今日到期」筛不到、清不掉；按全量认领才能把「计划拆的活」从行为记录里根除
- * （显示仍按当日到期口径，全量只服务清重判定）。
- */
+/** 任务池全量展示文本集（行为记录残留清理用：历史投影里的任务行同样认领） */
 export function parsePoolTaskTexts(tasksMd: string): Set<string> {
   const out = new Set<string>();
-  for (const line of (tasksMd || '').split(/\r?\n/)) {
-    const cb = parseCheckboxLine(line);
-    if (!cb) continue;
-    const text = displayOf(cb.tail);
-    if (text) out.add(text);
-  }
+  for (const t of parsePoolTasksAll(tasksMd)) if (t.text) out.add(t.text);
   return out;
 }
 
+/** 任务池行是否属于某日的「今日叶子」：今日到期（含已勾的记录）或顺延未勾（ADR-0301） */
+export function isPoolRowVisible(
+  t: Pick<PoolTaskRow, 'checked' | 'start' | 'due'>,
+  date: string
+): boolean {
+  if (t.checked) return t.due === date;
+  const effStart = t.start ?? t.due;
+  return !!effStart && effStart <= date;
+}
+
 /**
- * 任务池定点回写（纯函数，node 可测）：把**今日到期**且展示文本等于 text 的行翻成 checked
- * ——只动勾选括号，其余字节不动；不增删行。语义与 setPlanCheckState 一致，只是范围过滤
- * 多一道「📅 {date} 到期」判定（任务.md 是全量任务池，只准碰今天的）。
+ * 任务池定点回写（纯函数，node 可测）：把**今日叶子**（到期=date 或顺延未勾）且展示文本等于
+ * text 的行翻成 checked——只动勾选括号，其余字节不动；不增删行。语义与 setPlanCheckState 一致，
+ * 只是范围过滤多一道「今日叶子」判定（任务.md 是全量任务池，只准碰今天的活）。
  */
 export function setPoolCheckState(
   tasksMd: string,
@@ -143,11 +158,16 @@ export function setPoolCheckState(
 ): { content: string; flipped: boolean } {
   const eol = /\r\n/.test(tasksMd) ? '\r\n' : '\n';
   const lines = (tasksMd || '').split(/\r?\n/);
-  const dueRe = new RegExp(`(?:^|\\s)📅\\s*${date}(?:\\s|$)`);
   for (let i = 0; i < lines.length; i++) {
     const cb = parseCheckboxLine(lines[i]);
-    if (!cb || !dueRe.test(cb.tail)) continue;
+    if (!cb) continue;
     if (displayOf(cb.tail) !== text) continue;
+    const row = {
+      checked: cb.checked,
+      start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
+      due: cb.tail.match(POOL_DUE_RE)?.[1] ?? null,
+    };
+    if (!isPoolRowVisible(row, date)) continue;
     if (cb.checked === checked) return { content: tasksMd, flipped: false };
     lines[i] = lines[i].replace(/^(\s*[-*]\s+\[)([ xX])(\])/, `$1${checked ? 'x' : ' '}$3`);
     return { content: lines.join(eol), flipped: true };
@@ -205,6 +225,8 @@ export interface PlanGoalSpec {
   floor: number;
   /** 计量单位（如「次」「篇」「组」；可空） */
   unit: string;
+  /** 目标模式（reading/review/diary/exercise/writing/chore/…；缺省空串） */
+  mode: string;
 }
 
 /**
@@ -259,7 +281,7 @@ export function parsePlanGoalSpecs(annualMd: string): PlanGoalSpec[] {
     if (!inGoals || !curPlan) continue;
     const nameM = line.match(/^\s+-\s+name\s*:\s*(.+)$/);
     if (nameM) {
-      cur = { plan: curPlan, name: stripQuotes(nameM[1]), floor: 0, unit: '' };
+      cur = { plan: curPlan, name: stripQuotes(nameM[1]), floor: 0, unit: '', mode: '' };
       goals.push(cur);
       continue;
     }
@@ -272,6 +294,8 @@ export function parsePlanGoalSpecs(annualMd: string): PlanGoalSpec[] {
     }
     const unitM = line.match(/^\s+unit\s*:\s*(.+)$/);
     if (unitM && !/^\s+-\s/.test(line)) cur.unit = stripQuotes(unitM[1]);
+    const modeM = line.match(/^\s+mode\s*:\s*(.+)$/);
+    if (modeM && !/^\s+-\s/.test(line)) cur.mode = stripQuotes(modeM[1]);
   }
   return goals.filter((g) => g.name);
 }
@@ -283,7 +307,7 @@ function stripQuotes(v: string): string {
   return (m ? m[1] : t).trim();
 }
 
-// ===== 父/子判定与镜像块渲染（planflow ADR-0006 同构） =====
+// ===== 大项 / 叶子判定（日记三节投影，ADR-0301） =====
 
 /** 模式行匹配（planflow matchesModeLine 同款）：去前导 emoji 后，floor>0 时须含配额字样，否则须全等目标名 */
 export function matchesModeLine(text: string, goal: PlanGoalSpec): boolean {
@@ -305,55 +329,112 @@ function goalsByPlan(goals: PlanGoalSpec[]): Map<string, PlanGoalSpec[]> {
   return out;
 }
 
-/** 镜像行（大项或子项）：text 展示文本；checked 勾选态；plan 所属家族 */
+/** 镜像行（大项或叶子）：text 展示文本；checked 勾选态；plan 所属家族 */
 export interface PlanMirrorRow {
   text: string;
   checked: boolean;
   plan: string | null;
 }
 
+/** 三节投影模型：大项（第一层计划行）+ 最末可勾叶 + 计划顺序 + 复习计划名 */
+export interface PlanMirrorModel {
+  parents: PlanMirrorRow[];
+  leaves: PlanMirrorRow[];
+  /** 计划家族在每日笔记里的首次出现顺序 */
+  planOrder: string[];
+  /** 带 review 模式目标的计划名（复习文档行的落位家族） */
+  reviewPlans: string[];
+}
+
+/** 去前导 emoji/装饰符（父行判定用；与 matchesModeLine 剥法同款） */
+function stripLeadingSymbols(text: string): string {
+  return text.trim().replace(/^[^\w\u4e00-\u9fff]+/, '').trim();
+}
+
 /**
- * 大项/子项拆分渲染（纯函数，node 可测，ADR-0297）：PlanFlow 每日笔记 + 年度计划
- * → 日记两节的正文行——**完成情况跟踪 = 大项，代办事项 = 子项**。
- *
- * 认定口径：
- *  - **子项** = 行匹配某条 `floor > 0` 的量化目标（「拉升 1次」「文献复习 5篇（实 7篇）」）；
- *  - **大项** = 同家族第一个非子项行（「运动」「笔记复习」「阅读」）；目标名与计划名同字面
- *    且无 floor 的单行（「日记」）不是子项，算大项；
- *  - 计划里没有的行两边都不造：家族只有子项行（父行被删）→ 只进代办事项，跟踪不显示；
- *  - 年度计划缺失/解析不出 → 无子项判定，全部算大项（退化不炸）。
- * 勾选态**原样**（ADR-0297 Q3=A 严格 1:1，父行不再合成「子全勾」——双向同步下合成态
- * 会造成「日记显示已勾、计划里未勾」的假象；PlanFlow 面板的完成观感它自己会算）。
+ * 父行判定：计划名本身，或「计划名 + 空白 + 动作/时长」（buildCheckLine 的 duration/action）。
+ * 模式行（floor>0 目标）先一步认领，故同名目标行不会被误判成父行。
  */
-export function buildPlanMirrorSplit(
-  dailyMd: string,
-  annualMd: string = ''
-): { parents: PlanMirrorRow[]; children: PlanMirrorRow[] } {
+function isParentRowText(text: string, plan: string): boolean {
+  const s = stripLeadingSymbols(text);
+  return s === plan || s.startsWith(plan + ' ');
+}
+
+/**
+ * 三节模型（纯函数，node 可测，ADR-0301）：
+ *
+ *  - **大项（parents）**= 每个计划家族里第一条「计划名行」（不带量的父行）——阅读 / 运动 /
+ *    笔记复习 / 日记 / 日常生活 / 复盘；没有父行的家族（父行被删）不产大项。
+ *  - **叶子（leaves）**= 除大项外、**没有缩进子行**的最末可勾行：
+ *      有次行（分次勾选）取次行；否则取量化子项行；生活事项 / 章节任务取自身。
+ *    大项下面的聚合子项（拉伸 2次、文献复习 5篇（实 N篇））有次行时被次行替代，无次行时
+ *    它就是叶子。
+ *  - 无 `#计划/` 标签的临时任务不属于任何家族，整行忽略。
+ *  - 年度计划缺失 → 无模式判定，父行判定仍按「计划名行」工作（退化不炸）。
+ */
+export function buildPlanMirrorModel(dailyMd: string, annualMd: string = ''): PlanMirrorModel {
   const rows = parsePlanCheckinLines(dailyMd);
   const goalMap = goalsByPlan(parsePlanGoalSpecs(annualMd));
 
-  const childOf = new Map<number, string>();
-  const parentSeen = new Set<string>();
+  // 家族顺序 = 文件首次出现顺序
+  const planOrder: string[] = [];
+  const byPlan = new Map<string, number[]>();
   rows.forEach((row, i) => {
     if (!row.plan) return;
-    const specs = goalMap.get(row.plan) ?? [];
-    const isChild = specs.some((g) => g.floor > 0 && matchesModeLine(row.text, g));
-    if (isChild) {
-      childOf.set(i, row.plan);
-      return;
+    const arr = byPlan.get(row.plan);
+    if (arr) arr.push(i);
+    else {
+      byPlan.set(row.plan, [i]);
+      planOrder.push(row.plan);
     }
-    if (!parentSeen.has(row.plan)) parentSeen.add(row.plan);
   });
 
   const parents: PlanMirrorRow[] = [];
-  const children: PlanMirrorRow[] = [];
-  rows.forEach((row, i) => {
-    const plan = childOf.get(i);
-    if (plan !== undefined) {
-      children.push({ text: row.text, checked: row.checked, plan });
-      return;
+  const leaves: PlanMirrorRow[] = [];
+  const reviewPlans: string[] = [];
+
+  for (const plan of planOrder) {
+    const specs = goalMap.get(plan) ?? [];
+    if (specs.some((g) => g.mode === 'review')) reviewPlans.push(plan);
+    const idxs = byPlan.get(plan)!;
+    const isMode = (i: number): boolean =>
+      specs.some((g) => g.floor > 0 && matchesModeLine(rows[i].text, g));
+    // review 模式的量化行是「N 篇」聚合，真正的叶子是逐篇文档（plan-mirror 按当天复习事实补行）
+    const isReviewAggregate = (i: number): boolean =>
+      specs.some((g) => g.mode === 'review' && g.floor > 0 && matchesModeLine(rows[i].text, g));
+
+    // 缩进父子：indent 大于栈顶的行 = 栈顶的子行（ADR-0017 次行）；同/更浅缩进先出栈。
+    const parentOf = new Map<number, number>();
+    const stack: number[] = [];
+    for (const i of idxs) {
+      while (stack.length > 0 && rows[stack[stack.length - 1]].indent >= rows[i].indent) stack.pop();
+      if (stack.length > 0) parentOf.set(i, stack[stack.length - 1]);
+      stack.push(i);
     }
-    parents.push({ text: row.text, checked: row.checked, plan: row.plan });
-  });
-  return { parents, children };
+    const hasChild = new Set<number>(parentOf.values());
+
+    // 父行 = 家族里第一条「顶层、非模式行、计划名行」
+    let parentIdx = -1;
+    for (const i of idxs) {
+      if (parentOf.has(i) || isMode(i)) continue;
+      if (isParentRowText(rows[i].text, plan)) {
+        parentIdx = i;
+        break;
+      }
+    }
+
+    if (parentIdx >= 0) {
+      const r = rows[parentIdx];
+      parents.push({ text: r.text, checked: r.checked, plan });
+    }
+    for (const i of idxs) {
+      if (i === parentIdx) continue;
+      if (hasChild.has(i)) continue; // 聚合行：叶子在下一层
+      if (isReviewAggregate(i)) continue; // 复习聚合行：叶子 = 当天复习过的文档
+      const r = rows[i];
+      leaves.push({ text: r.text, checked: r.checked, plan });
+    }
+  }
+
+  return { parents, leaves, planOrder, reviewPlans };
 }

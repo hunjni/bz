@@ -13,6 +13,7 @@ import {
   editSectionLines,
   insertBlockIntoSection,
   insertIntoSection,
+  insertActivityIntoSection,
   sanitizeCaptureText,
   sectionCreatesIfMissing,
   sectionTitle,
@@ -135,9 +136,33 @@ describe('块构建（bz 冻结格式）', () => {
     expect(sectionCreatesIfMissing(ESSAY_HEADING)).toBe(false);
   });
 
-  it('行为记录行 = `- HH:mm-活动`；换行折叠为空格', () => {
-    expect(buildActivityLine('看书 30 分钟', '10:30')).toBe('- 10:30-看书 30 分钟');
+  it('行为记录行 = `- N. 活动-HH:mm`（ADR-0301 与备忘录共用序号）；换行折叠为空格', () => {
+    expect(buildActivityLine(3, '看书 30 分钟', '10:30')).toBe('- 3. 看书 30 分钟-10:30');
     expect(sanitizeCaptureText('a\n  b')).toBe('a b');
+  });
+
+  it('行为记录插行：序号接小节最大号（备忘录行也算），插在最后一条非空行后', () => {
+    const src = [
+      '# 日常行为记录',
+      '- [ ] 1. 备忘录一-08:00',
+      '- [x] 2. 备忘录二-09:00',
+      '- 2. 旧活动行-09:30',
+      '',
+      '# 日程规划',
+    ].join('\n');
+    const r = insertActivityIntoSection(src, ACTIVITY_HEADING, '散步', '10:30');
+    expect(r.placed).toBe('section');
+    expect(r.content).toBe(
+      [
+        '# 日常行为记录',
+        '- [ ] 1. 备忘录一-08:00',
+        '- [x] 2. 备忘录二-09:00',
+        '- 2. 旧活动行-09:30',
+        '- 3. 散步-10:30',
+        '',
+        '# 日程规划',
+      ].join('\n')
+    );
   });
 
   it('通知文案三分支', () => {
