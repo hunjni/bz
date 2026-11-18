@@ -1,20 +1,21 @@
 // @vitest-environment node
 /**
- * PlanFlow 每日笔记解析单点（core/plan-note，ADR-0296/0297）：
+ * PlanFlow 每日笔记解析单点（core/plan-note，ADR-0296/0297/0298）：
  *  - parsePlanCheckins：打卡小节计数（home 计划卡口径，ADR-0132 原语义）；
- *  - parsePlanCheckinLines：结构化行（元数据剥离 / 家族标签）；
+ *  - parsePlanCheckinLines：结构化行（元数据剥离 / 家族标签 / 缩进层级）；
  *  - parsePlanGoalSpecs：年度计划 frontmatter 窄解析（真实缩进 + readerAnchors 噪音）；
- *  - buildPlanMirrorSplit：大项/子项拆分（ADR-0297：跟踪=大项、代办=子项，勾选原样不合成）；
+ *  - buildPlanMirrorModel：三节模型（ADR-0301：跟踪=第一层计划行、代办=最末可勾叶）；
  *  - setPlanCheckState：定点回写（只翻勾选括号，其余字节不动，不增删行）。
  */
 import { describe, expect, it } from 'vitest';
 import {
-  buildPlanMirrorSplit,
+  buildPlanMirrorModel,
+  isPoolRowVisible,
   matchesModeLine,
   parsePlanCheckins,
   parsePlanCheckinLines,
   parsePlanGoalSpecs,
-  parsePoolTasks,
+  parsePoolTasksAll,
   planAnnualNotePath,
   planDailyNotePath,
   planTaskPoolPath,
@@ -79,8 +80,8 @@ describe('parsePlanCheckinLines（结构化行）', () => {
       '- [ ] 📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]] #计划/复盘 🛫 2026-11-11 📅 2026-11-11',
     ].join('\n');
     expect(parsePlanCheckinLines(md)).toEqual([
-      { checked: true, text: '🗣️ 文献复习 5篇（实 7篇）', plan: '笔记复习' },
-      { checked: false, text: '📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]', plan: '复盘' },
+      { checked: true, text: '🗣️ 文献复习 5篇（实 7篇）', plan: '笔记复习', indent: 0 },
+      { checked: false, text: '📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]', plan: '复盘', indent: 0 },
     ]);
   });
 
@@ -91,7 +92,7 @@ describe('parsePlanCheckinLines（结构化行）', () => {
 
   it('无家族标签行 plan = null', () => {
     const rows = parsePlanCheckinLines('## ✅ 今日打卡\n- [x] 手写一行');
-    expect(rows).toEqual([{ checked: true, text: '手写一行', plan: null }]);
+    expect(rows).toEqual([{ checked: true, text: '手写一行', plan: null, indent: 0 }]);
   });
 
   it('无小节 → 空数组', () => {
@@ -173,12 +174,12 @@ const ANNUAL_FIXTURE = [
 describe('parsePlanGoalSpecs（年度计划窄解析）', () => {
   it('真实缩进形态：抽齐各计划的 name/floor/unit，附所属计划名', () => {
     expect(parsePlanGoalSpecs(ANNUAL_FIXTURE)).toEqual([
-      { plan: '阅读', name: '量价典型股票盘口分析', floor: 0, unit: '小节' },
-      { plan: '笔记复习', name: '文献复习', floor: 5, unit: '篇' },
-      { plan: '日记', name: '日记', floor: 0, unit: '个' },
-      { plan: '运动', name: '拉升', floor: 1, unit: '次' },
-      { plan: '运动', name: '八段锦', floor: 1, unit: '次' },
-      { plan: '运动', name: '平板撑', floor: 3, unit: '组' },
+      { plan: '阅读', name: '量价典型股票盘口分析', floor: 0, unit: '小节', mode: 'reading' },
+      { plan: '笔记复习', name: '文献复习', floor: 5, unit: '篇', mode: 'review' },
+      { plan: '日记', name: '日记', floor: 0, unit: '个', mode: 'diary' },
+      { plan: '运动', name: '拉升', floor: 1, unit: '次', mode: 'exercise' },
+      { plan: '运动', name: '八段锦', floor: 1, unit: '次', mode: 'exercise' },
+      { plan: '运动', name: '平板撑', floor: 3, unit: '组', mode: 'exercise' },
     ]);
   });
 
@@ -203,15 +204,15 @@ describe('parsePlanGoalSpecs（年度计划窄解析）', () => {
       '---',
     ].join('\n');
     expect(parsePlanGoalSpecs(md)).toEqual([
-      { plan: '写作', name: '日更', floor: 0, unit: '' },
-      { plan: '写作', name: '周更', floor: 0, unit: '' },
-      { plan: '写作', name: '自由写', floor: 0, unit: '' },
+      { plan: '写作', name: '日更', floor: 0, unit: '', mode: '' },
+      { plan: '写作', name: '周更', floor: 0, unit: '', mode: '' },
+      { plan: '写作', name: '自由写', floor: 0, unit: '', mode: '' },
     ]);
   });
 });
 
 describe('matchesModeLine（planflow ADR-0006 同款判定）', () => {
-  const litFloor = { plan: '笔记复习', name: '文献复习', floor: 5, unit: '篇' };
+  const litFloor = { plan: '笔记复习', name: '文献复习', floor: 5, unit: '篇', mode: 'review' };
   it('floor>0：以目标名开头且含「配额+单位」才算子项（实读后缀不影响）', () => {
     expect(matchesModeLine('🗣️ 文献复习 5篇（实 7篇）', litFloor)).toBe(true);
     expect(matchesModeLine('文献复习 5篇', litFloor)).toBe(true);
@@ -220,7 +221,7 @@ describe('matchesModeLine（planflow ADR-0006 同款判定）', () => {
   });
 
   it('floor=0：去 emoji 后须与目标名全等（同名无 floor = 大项，不算子项）', () => {
-    const g = { plan: '日记', name: '日记', floor: 0, unit: '个' };
+    const g = { plan: '日记', name: '日记', floor: 0, unit: '个', mode: 'diary' };
     expect(matchesModeLine('📝 日记', g)).toBe(true);
     expect(matchesModeLine('日记（实 1个）', g)).toBe(false);
   });
@@ -247,9 +248,9 @@ const DAILY_FIXTURE = [
   '## 📝 今日总结',
 ].join('\n');
 
-describe('buildPlanMirrorSplit（大项/子项拆分，ADR-0297）', () => {
-  it('真实数据：大项进跟踪、子项进代办，勾选原样（不合成「子全勾」）', () => {
-    const r = buildPlanMirrorSplit(DAILY_FIXTURE, ANNUAL_FIXTURE);
+describe('buildPlanMirrorModel（三节模型，ADR-0301）', () => {
+  it('真实数据：跟踪=第一层计划行，代办=最末可勾叶；勾选原样（不合成「子全勾」）', () => {
+    const r = buildPlanMirrorModel(DAILY_FIXTURE, ANNUAL_FIXTURE);
     expect(r.parents.map((p) => `${p.checked ? 'x' : ' '} ${p.text}`)).toEqual([
       '  📈 复盘 复盘+次日计划 → [[2026-11-11 复盘]]',
       'x 📖 阅读',
@@ -257,42 +258,63 @@ describe('buildPlanMirrorSplit（大项/子项拆分，ADR-0297）', () => {
       'x 📝 日记',
       '  运动',
     ]);
-    expect(r.children.map((c) => `${c.checked ? 'x' : ' '} ${c.text}`)).toEqual([
-      'x 🗣️ 文献复习 5篇（实 7篇）',
+    expect(r.leaves.map((c) => `${c.checked ? 'x' : ' '} ${c.text}`)).toEqual([
       'x 拉升 1次',
       '  八段锦 1次',
       '  平板撑 3组',
     ]);
+    // 复习聚合行（文献复习 5篇）不是叶子：叶子由 plan-mirror 按当天已复习文档补行
+    expect(r.leaves.some((c) => c.text.includes('文献复习'))).toBe(false);
+    expect(r.reviewPlans).toEqual(['笔记复习']);
     // 「笔记复习」自己没勾，不因子项勾了而显示勾（严格 1:1）
     expect(r.parents.find((p) => p.text === '🗣️ 笔记复习')?.checked).toBe(false);
   });
 
-  it('年度计划缺失 → 无子项判定，全部算大项（退化不炸）', () => {
-    const r = buildPlanMirrorSplit(DAILY_FIXTURE, '');
-    expect(r.children).toHaveLength(0);
-    expect(r.parents).toHaveLength(9);
+  it('分次勾选：子项行有次行时，叶子取次行、不取聚合子项行', () => {
+    const md = [
+      '## ✅ 今日打卡',
+      '- [ ] 💪 拉伸 2次 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
+      '\t- [x] 拉伸第1次 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
+      '\t- [ ] 拉伸第2次 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
+      '- [ ] 💪 八段锦 1次 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
+      '- [ ] 💪 运动 #计划/运动 🛫 2026-11-12 📅 2026-11-12',
+    ].join('\n');
+    const r = buildPlanMirrorModel(md, ANNUAL_FIXTURE);
+    expect(r.parents.map((p) => p.text)).toEqual(['💪 运动']);
+    expect(r.leaves.map((l) => l.text)).toEqual(['拉伸第1次', '拉伸第2次', '💪 八段锦 1次']);
   });
 
-  it('目标名与计划名同字面且无 floor（日记）→ 大项不冤枉成子项', () => {
+  it('年度计划缺失 → 模式判定退化，父行按计划名行照常识别', () => {
+    const r = buildPlanMirrorModel(DAILY_FIXTURE, '');
+    expect(r.parents).toHaveLength(5);
+    expect(r.leaves.map((l) => l.text)).toEqual([
+      '🗣️ 文献复习 5篇（实 7篇）',
+      '拉升 1次',
+      '八段锦 1次',
+      '平板撑 3组',
+    ]);
+  });
+
+  it('目标名与计划名同字面且无 floor（日记）→ 父行不冤枉成叶子', () => {
     const md = '## ✅ 今日打卡\n- [x] 📝 日记 #计划/日记 🛫 2026-11-11 📅 2026-11-11';
-    const r = buildPlanMirrorSplit(md, ANNUAL_FIXTURE);
+    const r = buildPlanMirrorModel(md, ANNUAL_FIXTURE);
     expect(r.parents).toHaveLength(1);
-    expect(r.children).toHaveLength(0);
+    expect(r.leaves).toHaveLength(0);
   });
 
-  it('家族只有子项行（大项被删）→ 只进代办，跟踪不显示该家族', () => {
+  it('家族只有子项行（父行被删）→ 子项全进代办，跟踪不显示该家族', () => {
     const md = '## ✅ 今日打卡\n- [x] 拉升 1次 #计划/运动 🛫 2026-11-11 📅 2026-11-11';
-    const annual = '---\nplans:\n  运动:\n    goals:\n      - name: 拉升\n        unit: 次\n        floor: 1\n---';
-    const r = buildPlanMirrorSplit(md, annual);
+    const annual = '---\nplans:\n  运动:\n    goals:\n      - name: 拉升\n        unit: 次\n        mode: exercise\n        floor: 1\n---';
+    const r = buildPlanMirrorModel(md, annual);
     expect(r.parents).toHaveLength(0);
-    expect(r.children.map((c) => c.text)).toEqual(['拉升 1次']);
+    expect(r.leaves.map((c) => c.text)).toEqual(['拉升 1次']);
   });
 
-  it('无家族标签行算大项（顶格保留）', () => {
+  it('无家族标签的临时任务不属于任何家族：两节都不进', () => {
     const md = '## ✅ 今日打卡\n- [ ] 临时插的手写项\n- [x] 📖 阅读 #计划/阅读 🛫 2026-11-11 📅 2026-11-11';
-    const r = buildPlanMirrorSplit(md, ANNUAL_FIXTURE);
-    expect(r.parents.map((p) => p.text)).toEqual(['临时插的手写项', '📖 阅读']);
-    expect(r.children).toHaveLength(0);
+    const r = buildPlanMirrorModel(md, ANNUAL_FIXTURE);
+    expect(r.parents.map((p) => p.text)).toEqual(['📖 阅读']);
+    expect(r.leaves).toHaveLength(0);
   });
 });
 
@@ -355,20 +377,38 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
     '- [ ] 明天的任务 #计划/阅读 🛫 2026-11-12 📅 2026-11-12',
   ].join('\n');
 
-  it('parsePoolTasks：只收到期日=指定日期的任务，元数据剥离', () => {
-    expect(parsePoolTasks(POOL, '2026-11-11')).toEqual([
-      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true },
-      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true },
-      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false },
-    ]);
-    expect(parsePoolTasks(POOL, '2026-11-12')).toEqual([
-      { text: '明天的任务', checked: false },
+  it('parsePoolTasksAll：抽齐文本/勾选/计划/起止日期，元数据剥离', () => {
+    expect(parsePoolTasksAll(POOL)).toEqual([
+      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
+      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
+      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
+      { text: '昨天的任务', checked: true, plan: '阅读', start: '2026-11-10', due: '2026-11-10' },
+      { text: '明天的任务', checked: false, plan: '阅读', start: '2026-11-12', due: '2026-11-12' },
     ]);
   });
 
+  it('isPoolRowVisible：今日到期全收（含已勾）；顺延未勾收；已勾旧任务与未来任务不收', () => {
+    const rows = parsePoolTasksAll(POOL);
+    expect(rows.filter((r) => isPoolRowVisible(r, '2026-11-11')).map((r) => r.text)).toEqual([
+      '量价典型股票盘口分析（4.12 间断性的大抛单）',
+      '量价典型股票盘口分析（4.13 上升节节放量）',
+      '量价典型股票盘口分析（4.14 水平放量）',
+    ]);
+    // 明天的任务：今天（11-11）未开始 → 不在今天；到 11-12 到期 → 在；4.14 未勾顺延 → 也在
+    expect(rows.filter((r) => isPoolRowVisible(r, '2026-11-12')).map((r) => r.text)).toEqual([
+      '量价典型股票盘口分析（4.14 水平放量）',
+      '明天的任务',
+    ]);
+  });
+
+  it('isPoolRowVisible：逾期未勾 = 顺延到今天，照收', () => {
+    const overdue = parsePoolTasksAll('- [ ] 昨天没做完 #计划/阅读 🛫 2026-11-10 📅 2026-11-10')[0];
+    expect(isPoolRowVisible(overdue, '2026-11-11')).toBe(true);
+  });
+
   it('任务池缺失/空 → 空数组', () => {
-    expect(parsePoolTasks('', '2026-11-11')).toEqual([]);
-    expect(parsePoolTasks('# 没有任务', '2026-11-11')).toEqual([]);
+    expect(parsePoolTasksAll('')).toEqual([]);
+    expect(parsePoolTasksAll('# 没有任务')).toEqual([]);
   });
 
   it('setPoolCheckState：按展示文本翻今日任务勾，元数据原样', () => {
@@ -377,11 +417,11 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
     expect(r.content).toContain('- [x] 量价典型股票盘口分析（4.14 水平放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11');
   });
 
-  it('setPoolCheckState：只碰今日到期任务——同文本但到期日不同的行不动', () => {
-    const md = '- [ ] 重读 #计划/阅读 🛫 2026-11-10 📅 2026-11-10';
-    const r = setPoolCheckState(md, '2026-11-11', '重读', true);
-    expect(r.flipped).toBe(false);
-    expect(r.content).toBe(md);
+  it('setPoolCheckState：逾期未勾的任务可翻（顺延口径）；已勾的旧任务不碰', () => {
+    const overdue = '- [ ] 重读 #计划/阅读 🛫 2026-11-10 📅 2026-11-10';
+    expect(setPoolCheckState(overdue, '2026-11-11', '重读', true).flipped).toBe(true);
+    const doneOld = '- [x] 重读 #计划/阅读 🛫 2026-11-10 📅 2026-11-10';
+    expect(setPoolCheckState(doneOld, '2026-11-11', '重读', false).flipped).toBe(false);
   });
 
   it('setPoolCheckState：文本不在今日任务里 → 原样', () => {

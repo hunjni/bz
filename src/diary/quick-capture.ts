@@ -1,9 +1,10 @@
 /**
- * 日常行为记录（自 bz fork v2.0.0 的 daily-capture.ts 捕获入口移植，2026-11-04）：
+ * 日常行为记录（自 bz fork v2.0.0 的 daily-capture.ts 捕获入口移植，2026-11-04；
+ * ADR-0301 起带小节序号）：
  * 单行快录弹窗 → Enter / 「记一条」→ 往**今天**的 `{日记目录}/{YYYY-MM-DD}.md`
- * `# 日常行为记录` 小节末尾插一行 `- HH:mm-活动`（QuickAdd format 逐字形态，存量文件
- * 与宏共写互不干扰）。节缺失 → 追加文末并通知；文件缺失 → 「标记 + 首行」起头建文件。
- * 纯函数（sanitizeCaptureText / buildActivityLine）在 ./section-write，node 可测。
+ * `# 日常行为记录` 小节末尾插一行 `- N. 活动-HH:mm`（与备忘录投影共用序号；
+ * 迁移前的 `- HH:mm-活动` 旧形态在该节对账时自动补号）。
+ * 节缺失 → 追加文末并通知；文件缺失 → 按日记模板铺骨架再插。
  * 弹窗穿本域皮（className bz-diary-capture-popup，规则在 ./styles.css）。
  */
 import { moment } from 'obsidian';
@@ -12,14 +13,14 @@ import { getApp } from '../core/app';
 import { uiModal } from '../core/ui/modal';
 import { uiInput } from '../core/ui/field';
 import { uiDialogActions } from '../core/ui/button';
-import { ACTIVITY_HEADING, buildActivityLine, captureToDiarySection, sanitizeCaptureText } from './section-write';
+import { ACTIVITY_HEADING, captureActivityToDiarySection, sanitizeCaptureText } from './section-write';
 import { diaryTemplateSeed } from './daily';
 
 /** 落盘 + 通知（成功文案区分小节命中 / 文末追加；缺日文件按模板建档） */
-async function submitCapture(line: string): Promise<void> {
+async function submitCapture(text: string, time: string): Promise<void> {
   const today = moment().format('YYYY-MM-DD');
   try {
-    const res = await captureToDiarySection(getApp(), today, ACTIVITY_HEADING, line, {
+    const res = await captureActivityToDiarySection(getApp(), today, text, time, {
       seedWhenMissing: diaryTemplateSeed(today),
     });
     notice(
@@ -56,7 +57,7 @@ export function openActivityCapture(): void {
       return;
     }
     close();
-    void submitCapture(buildActivityLine(text, moment().format('HH:mm')));
+    void submitCapture(text, moment().format('HH:mm'));
   };
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {

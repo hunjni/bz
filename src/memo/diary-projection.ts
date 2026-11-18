@@ -14,6 +14,7 @@
  * section-write.ts 单点，本层只消费「小节行数组」。
  */
 import type { MemoItem } from './types';
+import { sectionMaxSeq } from '../diary/activity-lines';
 
 /** 投影行解析结果 */
 export interface ProjectionLine {
@@ -85,21 +86,12 @@ export function maxSeq(lines: string[]): number {
 
 /**
  * 当天小节里「已写下的编号」最大值——续号专用（新行接 N+1）。
- * 与 maxSeq 的差别：只要是小节里 `- [x] N.` 形态的编号行就计数，
- * 不要求点号后有空格、也不要求时间后缀——用户手打的编号行
- * （如 `1.折腾-08:20`、`9.还没写完的`）同样占号，避免插件续号从 1
- * 重来与手打编号撞车。
+ * 与 maxSeq 的差别：只要是小节里 `- [x] N.` / `- N.` 形态的编号行就计数（ADR-0301
+ * 起活动行也占号）——不要求点号后有空格、也不要求时间后缀，用户手打编号行与活动行
+ * 都不会被撞号。
  */
 export function maxWrittenSeq(lines: string[]): number {
-  let max = 0;
-  for (const l of lines) {
-    const m = l.match(/^- \[[xX ]\]\s*(\d+)\./);
-    if (m) {
-      const n = Number(m[1]);
-      if (n > max) max = n;
-    }
-  }
-  return max;
+  return sectionMaxSeq(lines);
 }
 
 /** 在小节行末尾插一行（收掉尾部空行结构不动：插在最后一个非空行之后） */

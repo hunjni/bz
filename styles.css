@@ -2813,6 +2813,22 @@ textarea.bz-input { height: auto; min-height: 80px; padding: 8px 10px; line-heig
   display: none;
 }
 
+/* ═══ ADR-0122 补记（ADR-0295，2026-11-11）：显式恢复滚动条的唯一单点例外 ═══
+   备忘录双栏面板（未完成/已完成两块，ADR-0295）用户拍板要看得见、拖得动的滚动条。
+   只许挂 .bz-scroll-show 启用，域内仍不得自造滚动条规则；thumb 禁令不变——本段只
+   恢复 UA 原生形态（webkit 档只重开显示与占宽，不画 thumb），其余界面维持隐藏。
+   ⚠️ 本段必须紧跟上方隐藏规则之后：同特异性下「靠后的写者赢」。 */
+.bz-scroll-show, .bz-scroll-show * {
+  scrollbar-width: auto;
+  -ms-overflow-style: auto;
+}
+.bz-scroll-show::-webkit-scrollbar, .bz-scroll-show *::-webkit-scrollbar,
+.bz-scroll-show::-webkit-scrollbar-corner, .bz-scroll-show *::-webkit-scrollbar-corner {
+  display: block;
+  width: 10px;
+  height: 10px;
+}
+
 .bz-panel-frame {
   position: relative;
   background: var(--bz-surface-2);
@@ -2847,6 +2863,25 @@ textarea.bz-input { height: auto; min-height: 80px; padding: 8px 10px; line-heig
 }
 @media (pointer: coarse) {
   .bz-vsplit { display: none; }
+}
+
+/* ═══════════ A3. 横向分割条 .bz-hsplit（ADR-0295）═══════════
+   上下两块面板间可拖分条（uiHSplitter）：A2 竖向分割线的行方向兄弟——
+   平时零视觉（贴合面板底色），hover/拖拽点亮 brand-soft；触屏隐藏
+  （移动端无块高拖拽），口径与 .bz-vsplit 全同。 */
+.bz-hsplit {
+  flex: 0 0 7px;
+  height: 7px;
+  cursor: row-resize;
+  background: transparent;
+  transition: background var(--bz-dur-fast) var(--bz-ease-out);
+}@media (hover: hover) {
+
+.bz-hsplit:hover,
+.bz-hsplit.is-drag { background: var(--bz-brand-soft); }
+}
+@media (pointer: coarse) {
+  .bz-hsplit { display: none; }
 }
 
 /* ═══════════ B. 窗口头行 .bz-panel-head ═══════════
@@ -8566,15 +8601,51 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 }
 @keyframes bz-memo-ring-count { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 53.4; } }
 
-/* ---- 折叠区高度过渡：容器常驻、收起时 0 行高，展开把下面的内容整体推开 ---- */
-.bz-memo-donearea { display: grid; grid-template-rows: 1fr; overflow: hidden; }
+/* ---- 折叠区高度过渡：容器常驻、收起时 0 行高，展开把下面的内容整体推开 ----
+   ⚠️ flex-shrink: 0 必须挂着（2026-11-11 用户报「已完成拉不到底」）：本容器是滚动容器
+   .bz-memo-content 的直接 flex 子项，而动画裁切用的 overflow: hidden 会把 flex 的自动
+   最小高度清零——列表一超长，收缩量全被折叠区吃掉、条目被自己剪掉，内容区恰好「装得下」
+   永不溢出，滚动整个失效（展开后只见零星几条、滚轮/拖动纹丝不动）。摘了必复发。 */
+.bz-memo-donearea { display: grid; grid-template-rows: 1fr; overflow: hidden; flex-shrink: 0; }
 .bz-memo-donearea > div { overflow: hidden; min-height: 0; }
-/* 点开的这一次：从 0 行高长出来（收起态根本不渲染这个容器，所以只演展开这一段） */
+/* 点开的这一次：从 0 行高长出来（收起态根本不渲染这个容器，所以只演展开这一段；
+   240ms 与 ui.ts 的 DONE_AREA_OPEN_MS 同源——视口跟随等它播完才滚） */
 .bz-memo-donearea.bz-memo-areain { animation: bz-memo-area-open 240ms var(--bz-ease-out); }
 @keyframes bz-memo-area-open {
   from { grid-template-rows: 0fr; }
   to { grid-template-rows: 1fr; }
 }
+
+/* ---- 桌面双栏（ADR-0295）：未完成上块 / 已完成下块，中间 .bz-hsplit（core 组件）可拖 ----
+   content 由「整列滚动」变为「不滚的宿主」（.bz-memo-split 改写 156 行的 overflow），
+   两块各自滚并挂 core 单点类 .bz-scroll-show 显式恢复滚动条（ADR-0122 补记，唯一例外；
+   移动端不走此分支——ui.ts 挂类才生效，折叠条/整列滚动原样保留）。
+   ⚠️ 两块滚动容器必须 position: relative：卡片 offsetTop 要落在自身坐标系里，
+   视口跟随的「视口下方第一张卡」判据靠 offsetTop - scrollTop 同系相减。 */
+.bz-memo-content.bz-memo-split { overflow: hidden; }
+.bz-memo-panetop,
+.bz-memo-done-scroll { position: relative; }
+.bz-memo-panetop { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.bz-memo-panedone {
+  flex: 0 0 auto; height: 35%; min-height: 88px; /* 无记忆的默认块高；记忆值由 uiHSplitter restore 写行内 */
+  display: flex; flex-direction: column;
+}
+/* 下块头行：折叠条同族样式的纯计数牌（不可点——下块常驻即恒展开），计数复用 .bz-memo-donebar-cnt */
+.bz-memo-done-head {
+  display: flex; align-items: center; gap: var(--bz-space-sm);
+  margin: var(--bz-space-sm) var(--bz-space-xs) 2px; padding: 7px var(--bz-space-sm);
+  border: 1px dashed var(--bz-border-strong); border-radius: var(--bz-radius-sm);
+  background: var(--bz-surface-1);
+  font-size: var(--bz-font-meta); color: var(--bz-text-2);
+  flex-shrink: 0;
+}
+.bz-memo-done-head .bz-ic { width: 13px; height: 13px; }
+.bz-memo-done-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+/* 搜索/筛选只命中已完成：上块与分割条整体隐藏，下块吃满（ui.ts 挂 bz-memo-doneonly） */
+.bz-memo-content.bz-memo-doneonly .bz-memo-panetop { display: none; }
+.bz-memo-content.bz-memo-doneonly .bz-memo-panedone { flex: 1 1 auto; height: auto; }
+/* 分割条左右让位上块的滚动条槽：贴边距出 10px（.bz-scroll-show 的占宽），拖条不满穿 */
+.bz-memo-content.bz-memo-split .bz-hsplit { margin: 0 10px; }
 
 /* ---- 删除起势：卡片被抽走的那一下（紧接着的 refresh 由幽灵接住） ---- */
 .bz-memo-card.bz-memo-vanishing {
