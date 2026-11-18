@@ -2,6 +2,7 @@ import esbuild from "esbuild";
 import process from "process";
 import fs from "fs";
 import path from "path";
+import { execSync } from "node:child_process";
 import { buildStyles, watchStyles } from "./scripts/build-css.mjs";
 import { buildDockWatch } from "./scripts/build-dock-watch.mjs";
 
@@ -17,6 +18,38 @@ const prod = mode === "production";
 // 用户真库在笔记汇总库且插件目录名为 BZG——发布七步依赖这个缺省值直出主库 + 仓库根）。
 const VAULT_PLUGIN_DIR =
   process.env.BZ_VAULT_DIR || "N:/仓库/仓库-新/-0.笔记汇总库/.obsidian/plugins/BZG";
+
+// ── 部署守卫（2026-11-18 事故防线）─────────────────────────────────────────
+// 事故：ADR-0301 定稿只活在 worktree 里没合并，真库跑的一直是 master 旧镜像模型——
+// 「构建即直出真库」让任何 checkout 上的一次顺手构建都能把旧逻辑送回现场。
+// 规矩：真库部署只认 master（生成物 main.js/styles.css/tools/dock-watch 脏不算脏）；
+// 指向测试库（显式设 BZ_VAULT_DIR）不受限；确要越过设 BZ_DEPLOY_ANYWAY=1。
+const GEN_PATH = /^(main\.js|styles\.css|tools\/dock-watch\/)/;
+function assertDeploySafe() {
+  if (process.env.BZ_VAULT_DIR) return; // 测试库，不设防
+  if (process.env.BZ_DEPLOY_ANYWAY === "1") return;
+  let branch = null;
+  let dirty = [];
+  try {
+    branch = execSync("git rev-parse --abbrev-ref HEAD", { cwd: process.cwd(), encoding: "utf8" }).trim();
+    dirty = execSync("git status --porcelain", { cwd: process.cwd(), encoding: "utf8" })
+      .split("\n")
+      .filter(Boolean)
+      .map((l) => l.slice(3).trim())
+      .filter((p) => !GEN_PATH.test(p));
+  } catch {
+    branch = null;
+  }
+  if (branch !== "master" || dirty.length > 0) {
+    console.error(
+      `✗ 拒绝直出真库：分支=${branch ?? "git 不可用"}${dirty.length ? `，非生成物改动：\n  ${dirty.join("\n  ")}` : ""}\n` +
+        `  真库部署只认 master 干净树；测试构建请设 BZ_VAULT_DIR 指向测试库，\n` +
+        `  确要越过设 BZ_DEPLOY_ANYWAY=1。`
+    );
+    process.exit(1);
+  }
+}
+assertDeploySafe();
 // 发布版 main.js 同步到仓库根目录（git 跟踪，README「手动安装」/ GitHub Release 以此为准）
 const RELEASE_MAIN = path.join(process.cwd(), "main.js");
 
