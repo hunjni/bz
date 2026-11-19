@@ -32,6 +32,8 @@ import { attachItemActions, openItemSheet, type ItemAction } from '../core/item-
 import {
   PasswordVaultDataManager,
   DEFAULT_PW_CHARSET,
+  clearPendingAddEntry,
+  consumePendingAddEntry,
   consumePendingQuickPassword,
   normalizeCustomFields,
   type PasswordVaultEntry,
@@ -173,6 +175,7 @@ export class PasswordVaultUIManager {
     lock: HTMLElement;
     modal: HTMLElement;
     platEdit: HTMLElement;
+    addNew: HTMLElement;
   };
   // DOM 引用（移动）
   private mob!: {
@@ -217,6 +220,7 @@ export class PasswordVaultUIManager {
       lock: desk.querySelector('.bz-password-vault-lock')!,
       modal: desk.querySelector('.bz-password-vault-modal')!,
       platEdit: desk.querySelector('.bz-password-vault-platedit')!,
+      addNew: desk.querySelector('[data-act="add-new"]')!,
     };
     // 移动实例
     const mob = document.createElement('div');
@@ -286,6 +290,9 @@ export class PasswordVaultUIManager {
       this.clearSearch();
       this.desk.search.focus();
     });
+    // 常驻新增入口（2026-11-19）：桌面此前只有「选中平台 → 在该平台新增账号」的局部路径，
+    // 全局新增只能右键借道平台卡改平台名；对齐移动端 FAB 的随时可加口径（同款打开方式）
+    this.desk.addNew.addEventListener('click', () => this.openEntryDialog(null));
     // 点击卡片外遮罩 → 关闭窗口
     // 点遮罩关闭：手势配对判据（core/mask-dismiss）——跨元素松手不算点击
     bindMaskDismiss(root, () => {
@@ -724,7 +731,7 @@ export class PasswordVaultUIManager {
       rows.innerHTML =
         this.view === 'fav'
           ? emptyHtml('bz-password-vault-empty', '还没有收藏', '点条目里的 ★ 收藏常用账号', { style: 'flex:1' })
-          : emptyHtml('bz-password-vault-empty', '密码本还是空的', '点击右上角「添加密码」开始收录', { style: 'flex:1', ctaLabel: '添加第一条密码', ctaAct: 'add-first' });
+          : emptyHtml('bz-password-vault-empty', '密码本还是空的', '点击搜索框旁「+ 新增条目」开始收录', { style: 'flex:1', ctaLabel: '添加第一条密码', ctaAct: 'add-first' });
       rows.querySelector('[data-act="add-first"]')?.addEventListener('click', () => this.openEntryDialog(null));
       return;
     }
@@ -1476,8 +1483,15 @@ export class PasswordVaultUIManager {
    */
   private maybeOpenPendingAdd(): void {
     const pw = consumePendingQuickPassword();
-    if (!pw) return;
-    this.openEntryDialog(null, { password: pw });
+    if (pw) {
+      // 两待决同在：带预填密码的这次弹窗已一并满足「新增」意图，清掉待决标记防下回重弹
+      clearPendingAddEntry();
+      this.openEntryDialog(null, { password: pw });
+      return;
+    }
+    // 「新增条目」直达命令（bz-password-vault-add，2026-11-19）：解锁已由命令侧完成，
+    // 这里在数据就绪后弹空平台添加窗。消费即清，一次性语义。
+    if (consumePendingAddEntry()) this.openEntryDialog(null);
   }
 
   // ---------- 平台编辑弹窗 ----------

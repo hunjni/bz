@@ -152,6 +152,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-encrypt-change-password',
   // 密码本（password-vault 域，ADR-0109 拆回独立域）
   'bz-password-vault-open',
+  // 新增条目（2026-11-19 首页右键菜单：解锁 → 进面板自动弹添加窗，补桌面全局新增入口）
+  'bz-password-vault-add',
   // 快速取密（ADR-0158 统一流：fuzzy 列现有密码 + 顶部「生成新」；id 承接旧「快速生成密码」）
   'bz-password-vault-gen',
   // 快速生成密码（2026-09-24 首页右键菜单：跳过选择器直接生成复制 + 记待存状态，

@@ -151,7 +151,10 @@ export function deskHTML(): string {
       <div class="bz-password-vault-list">
         <div class="bz-password-vault-listhead">
           <h1>全部条目</h1>
-          <div class="bz-password-vault-search">${ICONS.search}<input placeholder="搜索平台、账号、备注…"><button type="button" class="bz-pwv-search-clear" data-pwv-search-clear title="清除搜索" aria-label="清除搜索" hidden>${ICONS.x}</button></div>
+          <div class="bz-password-vault-listtools">
+            <div class="bz-password-vault-search">${ICONS.search}<input placeholder="搜索平台、账号、备注…"><button type="button" class="bz-pwv-search-clear" data-pwv-search-clear title="清除搜索" aria-label="清除搜索" hidden>${ICONS.x}</button></div>
+            <button type="button" class="bz-password-vault-btn gold" data-act="add-new">+ 新增条目</button>
+          </div>
         </div>
         <div class="bz-password-vault-count"></div>
         <div class="bz-password-vault-rows"></div>

@@ -102,7 +102,7 @@ import { openAttachMove, ensureAttachFileMenu, ATTACH_COMMAND_ID } from './attac
 // 统一保险库（encrypt 域，ADR-0085：密码/加密笔记/加密日记三资产单一面板）
 import { openEncrypt, encryptCurrentNote, lockEncrypt, changeSafePassword, unloadEncrypt, mountEncryptStatusBar, unmountEncryptStatusBar } from './encrypt';
 // 密码本（password-vault 域，ADR-0109 自统一保险库拆回独立域；ADR-0078 成型版，共享保险箱锁与数据）
-import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook } from './password-vault';
+import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook, addPasswordVaultEntry } from './password-vault';
 // 内容首页（home 域，ticket 177；旧入口页 launcher 已退役删除，ADR-0093）
 import { openHome, unloadHome, runAccounting, prewarmHome } from './home';
 // recap 域面板已退役（ADR-0157）：总结链路一度迁 home 时间线卡动作行，
@@ -321,6 +321,9 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-encrypt-change-password', name: '修改保险库密码', icon: 'key-round', callback: () => void changeSafePassword(getApp()) },
   // 密码本（password-vault 域，ADR-0109 拆回独立域：ADR-0078 成型版 UI，与保险库共享锁与数据）
   { id: 'bz-password-vault-open', name: '密码本', icon: DOMAIN_ICONS['password-vault'], callback: () => openPasswordVault(getApp()) },
+  // 新增条目（2026-11-19 首页右键菜单）：解锁 → 进面板自动弹「添加密码条目」窗——补桌面
+  // 全局新增入口（此前录完第一条后只剩「选中平台 → 在该平台新增账号」的局部路径）
+  { id: 'bz-password-vault-add', name: '新增条目', icon: 'plus', callback: () => void addPasswordVaultEntry(getApp()) },
   // 快速取密（ADR-0158 统一流：fuzzy 列现有密码 + 顶部「生成新」，搜到即复制、无命中生成；
   // 60s 后清空剪贴板、不弹明文、不开面板。原 bz-encrypt-copy-password 退役，同语义由本条承接）
   { id: 'bz-password-vault-gen', name: '快速取密', icon: 'key-round', callback: () => void copyGeneratedPassword(getApp()) },

@@ -401,3 +401,28 @@ export function consumePendingQuickPassword(): string | null {
 export function clearPendingQuickPassword(): void {
   pendingQuickPassword = null;
 }
+
+/**
+ * 「新增条目」直达命令（bz-password-vault-add，2026-11-19 首页右键/桌面列表头）落下的一次性
+ * 待决标记：命令侧解锁成功后置位，面板装载完成（loadAndRender）由 UI 层消费——自动弹出
+ * 「添加密码条目」窗，平台留空。与待存密码同款放数据层是依赖方向使然：index.ts（命令入口）
+ * 与 ui.ts（消费点）都要碰它，而 ui 不能回引 index（ADR-0002）；不含明文，无 TTL，
+ * 消费即清的一次性意图标记。
+ */
+let pendingAddEntry = false;
+
+export function setPendingAddEntry(): void {
+  pendingAddEntry = true;
+}
+
+/** 消费待决标记：一次性语义，读后即清不留残值 */
+export function consumePendingAddEntry(): boolean {
+  const v = pendingAddEntry;
+  pendingAddEntry = false;
+  return v;
+}
+
+/** 显式清除（插件卸载等内存态失效时机） */
+export function clearPendingAddEntry(): void {
+  pendingAddEntry = false;
+}

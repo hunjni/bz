@@ -411,6 +411,9 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
     { label: '锁定保险库', commandId: 'bz-encrypt-lock-vault', icon: 'lock', keepHome: true },
   ],
   vault: [
+    // 新增条目（2026-11-19 用户点名）：直达「添加密码条目」弹窗——桌面工作台此前没有全局
+    // 新增入口，全新平台只能右键借道平台卡改平台名；命令侧解锁，进面板即弹（bz-password-vault-add）
+    { label: '新增条目', commandId: 'bz-password-vault-add', icon: 'plus' },
     // ADR-0158 统一快速取密：fuzzy 列现有密码 + 顶部「生成新」，同 id 承接旧「快速生成密码」
     { label: '快速取密', commandId: 'bz-password-vault-gen', icon: 'key' },
     // 快速生成密码（2026-09-24 用户点名）：跳过选择器直接生成并复制剪贴板，同时记一笔

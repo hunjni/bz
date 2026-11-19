@@ -11,7 +11,7 @@ import { copySensitiveWithFallback } from '../core/utils';
 import { lockSafe, ensureSafeUnlocked } from '../encrypt';
 import { PasswordVaultAppController } from './ui';
 import { runQuickAddImport } from './import';
-import { DEFAULT_PW_CHARSET, clearPendingQuickPassword, setPendingQuickPassword } from './data';
+import { DEFAULT_PW_CHARSET, clearPendingAddEntry, clearPendingQuickPassword, setPendingAddEntry, setPendingQuickPassword } from './data';
 import { openPasswordQuickPicker, closePasswordQuickPicker } from './quick-pick';
 
 let initialized = false;
@@ -41,6 +41,25 @@ export function openPasswordVault(app: App): void {
   void ensurePasswordVault(app)
     .then(() => getController().openManager())
     .catch(() => notice('密码本初始化失败，请重试', 'error')); // void 链 catch 收口（对齐 encrypt openEncrypt）
+}
+
+/**
+ * 新增条目（命令 bz-password-vault-add，2026-11-19 首页密码本磁贴右键/长按菜单点名）：
+ * 桌面工作台此前没有全局新增入口——录完第一条后只剩「选中平台 → 在该平台新增账号」的
+ * 局部路径，全新平台只能右键借道平台卡改平台名（移动端有 FAB，无此问题）。本命令补直达链：
+ * 解锁（ensureSafeUnlocked，同库同锁，口径同快速取密）→ 置待决标记 → 打开面板；ui 层
+ * 装载完成（loadAndRender → maybeOpenPendingAdd）消费标记自动弹「添加密码条目」窗，平台留空。
+ */
+export async function addPasswordVaultEntry(app: App): Promise<void> {
+  try {
+    await ensurePasswordVault(app);
+  } catch {
+    notice('密码本初始化失败，请重试', 'error');
+    return;
+  }
+  if (!(await ensureSafeUnlocked('password-vault'))) return;
+  setPendingAddEntry();
+  openPasswordVault(app);
 }
 
 /**
@@ -154,6 +173,7 @@ export async function lockPasswordVault(app: App): Promise<void> {
 export function unloadPasswordVault(): void {
   closePasswordQuickPicker(); // 快速取密选择器若开着：插件卸载即撤（遮罩/ESC 层不残留）
   clearPendingQuickPassword(); // 快速生成密码的待存状态是内存便签：卸载即弃（不留跨重载的明文）
+  clearPendingAddEntry(); // 新增条目的待决标记同为内存意图：卸载即弃
   if (controller) controller.cleanup();
   controller = null;
   initialized = false;
