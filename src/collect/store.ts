@@ -12,7 +12,8 @@
  */
 import type { CollectCategory, CollectEntry } from './data';
 import {
-  appendCollect, categoryFilePath, getCategories, getCollectFolder, initialFileContent, parseEntries,
+  appendCollect, appendCollectUnder, categoryFilePath, categoryHeadings,
+  getCategories, getCollectFolder, initialFileContent, parseEntries,
 } from './data';
 import { enqueueFileTask } from '../core/storage';
 
@@ -64,13 +65,16 @@ export async function readFileText(app: any, path: string): Promise<string | nul
 
 /**
  * 捕获写入：把内容按分类追加到目标文件（文件/目录缺失自动创建）。
+ * heading 给定（人性收集三面）→ 条目落该标题段末、标题缺失自愈补建；
+ * 缺省 → 域默认「## 非文件收集」（兼容冻结：缺失不建标题）。
  * 内容为空返回 null（调用方不写盘、不提示成功）。
  */
 export async function captureToCategory(
   app: any,
   category: CollectCategory,
   content: string,
-  now: Date | number = Date.now()
+  now: Date | number = Date.now(),
+  heading = ''
 ): Promise<CaptureResult | null> {
   const lines = (content || '').replace(/\r\n?/g, '\n').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return null;
@@ -82,7 +86,10 @@ export async function captureToCategory(
   return enqueueFileTask(path, async () => {
     const existing = await readFileText(app, path);
     const created = existing === null;
-    const next = appendCollect(created ? initialFileContent(now) : existing, content, now);
+    const base = created ? initialFileContent(now, categoryHeadings(category.name)) : existing;
+    const next = heading
+      ? appendCollectUnder(base, content, heading, now)
+      : appendCollect(base, content, now);
     const f = fileAt(app, path);
     if (f) await app.vault.modify(f, next);
     else await app.vault.create(path, next);

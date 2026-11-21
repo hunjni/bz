@@ -3,7 +3,8 @@
  *
  * 三件套（用户决策 2/8/9 + 主窗口规范）：
  *  - 捕获弹窗（统一入口 / 每分类直达 / 选区收集共用）：选分类（指定分类时只读显示）→ 多行输入
- *    → 确认写入。不放关闭按钮，靠遮罩 + ESC（主窗口规范）。
+ *    → 确认写入。人性收集多一步三面胶囊单选（阳光面/中性面/阴暗面，必选不设默认，
+ *    其余分类整行不显示）。不放关闭按钮，靠遮罩 + ESC（主窗口规范）。
  *  - 主面板（分类启动器）：`.bz-win-head` 头行（功能 → ⚙️ → 关闭秩序）+ 分类网格，
  *    点分类直接进入该分类捕获输入；移动端全屏走 `collectMobileDefaultFullscreen`。
  *  - ⚙️ 域设置弹窗：目标文件夹（core 统一路径选择器）+ 分类映射增删改。
@@ -15,11 +16,11 @@ import { escManager } from '../core/esc-manager';
 import { notice } from '../core/notice';
 import { openSettingsModal } from '../core/settings-modal';
 import { getSettings, saveSettings, tryGetSettings } from '../core/settings-provider';
-import { uiBtn, uiIconBtn, uiModal, uiDialogActions, uiSelect } from '../core/ui';
+import { uiBtn, uiChoice, uiIconBtn, uiModal, uiDialogActions, uiSelect } from '../core/ui';
 import type { GroupDecl, SettingsSchema } from '../core/settings-schema';
 import type { CollectCategory } from './data';
 import {
-  DEFAULT_COLLECT_CATEGORIES, normalizeCategories,
+  DEFAULT_COLLECT_CATEGORIES, HUMANITY_CATEGORY, HUMANITY_FACES, normalizeCategories,
   getCategories, upsertCategory, removeCategory, renameCategory,
 } from './data';
 import { captureToCategory } from './store';
@@ -99,6 +100,7 @@ export function openCollectCapture(app: any, preset?: string, initialText = ''):
       options: cats.map((c) => ({ value: c.name, label: c.name })),
       onChange: (v) => {
         current = v;
+        syncFaceRow();
       },
       className: 'bz-collect-cap-select',
     });
@@ -106,6 +108,29 @@ export function openCollectCapture(app: any, preset?: string, initialText = ''):
     void sel;
   }
   body.appendChild(row);
+
+  // 人性收集三面单选（固定骨架：必选、不设默认——判断这条属于哪一面本身就是
+  // 人性收集的动作；其余分类整行不显示）。落盘归属标题 = `## <面名>`。
+  let face = '';
+  const faceRow = document.createElement('div');
+  faceRow.className = 'bz-collect-cap-row bz-collect-cap-faces';
+  const faceLabel = document.createElement('span');
+  faceLabel.className = 'bz-collect-cap-label';
+  faceLabel.textContent = '属于哪一面';
+  const faceChoice = uiChoice<string>({
+    options: HUMANITY_FACES.map((f) => ({ value: f, label: f })),
+    value: '',
+    label: '属于哪一面',
+    onChange: (v) => {
+      face = v;
+    },
+  });
+  faceRow.append(faceLabel, faceChoice.el);
+  body.appendChild(faceRow);
+  function syncFaceRow(): void {
+    faceRow.style.display = current === HUMANITY_CATEGORY ? '' : 'none';
+  }
+  syncFaceRow();
 
   const area = document.createElement('textarea');
   area.className = 'bz-input bz-collect-input';
@@ -128,15 +153,20 @@ export function openCollectCapture(app: any, preset?: string, initialText = ''):
       notice('分类不存在，请重新选择', 'warning');
       return;
     }
+    if (cat.name === HUMANITY_CATEGORY && !face) {
+      // 必选不设默认（访谈拍板）：没选面不写盘，给出三面明示
+      notice('先选一面：阳光面 / 中性面 / 阴暗面', 'warning');
+      return;
+    }
     void (async () => {
       try {
-        const res = await captureToCategory(app, cat, text);
+        const res = await captureToCategory(app, cat, text, Date.now(), face ? `## ${face}` : '');
         if (!res) {
           notice('请输入要收集的内容', 'warning');
           return;
         }
         close();
-        notice(`已收集 ${res.count} 条到「${cat.name}」`, 'success');
+        notice(`已收集 ${res.count} 条到「${cat.name}${face ? ' · ' + face : ''}」`, 'success');
       } catch (e) {
         notice('收集失败：' + (e instanceof Error ? e.message : String(e)), 'error');
       }
@@ -276,7 +306,7 @@ function renderGrid(): void {
 
 /**
  * 当前分类清单（内存态副本取自设置）。
- * 设置里未配置/为空时回落内置 16 分类——与 getCategories() 同一口径（空 = 未配置），
+ * 设置里未配置/为空时回落内置分类清单（含人性收集）——与 getCategories() 同一口径（空 = 未配置），
  * 否则 ⚙️ 弹窗会显示 0 行、用户无从下手。首次编辑时由 commitCats 把整份清单落盘。
  */
 function readCats(): CollectCategory[] {

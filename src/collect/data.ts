@@ -4,6 +4,9 @@
  * 收编 QuickAdd「日常收集」Multi 宏的捕获能力：选分类 → 输内容 → 按
  * `- YY/MM/DD-HH:MM:SS 内容` 追加到目标文件「## 非文件收集」标题下末尾。
  *
+ * 人性收集（2026-11-21）是唯一的「文件内分面」分类：一篇 md 三个固定标题
+ * （阳光面/中性面/阴暗面），条目按录入时所选面落到对应标题段末（appendCollectUnder）。
+ *
  * 纯层契约（AGENTS 测试规范：数据层测试跑 node 环境）：
  *  - 捕获管线核心为纯函数：`appendCollect(文件原文, 收集内容, 当前时间) → 新文件原文`；
  *  - 条目解析器纯函数：`parseEntries(文件原文) → 条目数组`（只认标准时间戳格式行，其余行忽略）；
@@ -22,6 +25,26 @@ export const COLLECT_HEADING = '## 非文件收集';
 
 /** 默认目标文件夹（vault 根相对；与 QuickAdd 宏现存目录一致） */
 export const DEFAULT_COLLECT_FOLDER = '我的/日常收集';
+
+/* ---------- 人性收集（唯一的文件内分面分类） ---------- */
+
+/**
+ * 人性收集分类名（内置分类清单里的一份）：一篇 md 三个固定标题，条目按录入时
+ * 所选面落到对应标题段末（appendCollectUnder）——与「一分类一文件、文件内单标题」
+ * 的既有模型并存（ADR-0303）。三面骨架固定不进设置：可增删改名就散了（访谈拍板）。
+ */
+export const HUMANITY_CATEGORY = '人性收集';
+
+/** 三面名（捕获弹窗胶囊单选文案；必选、不设默认——判断属于哪一面本身就是这个动作） */
+export const HUMANITY_FACES: readonly string[] = ['阳光面', '中性面', '阴暗面'];
+
+/** 三面标题（新文件初始内容 + 落盘归属；标题被删则落盘时自愈补建，不丢条目） */
+export const HUMANITY_FACE_HEADINGS: readonly string[] = HUMANITY_FACES.map((f) => `## ${f}`);
+
+/** 分类文档的标题组（新文件初始内容用）：人性收集 = 三面标题，其余 = 单一归属标题 */
+export function categoryHeadings(catName: string): readonly string[] {
+  return catName === HUMANITY_CATEGORY ? HUMANITY_FACE_HEADINGS : [COLLECT_HEADING];
+}
 
 /** 分类配置条目（设置键 collectCategories 的元素） */
 export interface CollectCategory {
@@ -51,6 +74,7 @@ const ENTRY_RE = /^-[\t ]+(\d{2})\/(\d{2})\/(\d{2})-(\d{2}):(\d{2}):(\d{2})[\t ]
  * name 取目标文件名（宏内「日常金优秀句子收集」为历史笔误，按其指向的
  * `日常优秀描写句子收集.md` 正名；「日常人物需求收集 」去尾空格）。
  * 未纳入宏的文件（冲突类型/冲突：矛盾对抗/情感/想法/疑问）不预置，用户可在 ⚙️ 自行添加。
+ * 「人性收集」为新增非宏分类（三面骨架见上方常量块），尾插不扰动既有序。
  */
 export const DEFAULT_COLLECT_CATEGORIES: ReadonlyArray<CollectCategory> = [
   { name: '故事情节收集', file: '故事情节收集.md' },
@@ -69,6 +93,7 @@ export const DEFAULT_COLLECT_CATEGORIES: ReadonlyArray<CollectCategory> = [
   { name: '日常信息收集', file: '日常信息收集.md' },
   { name: '日常社会事件收集', file: '日常社会事件收集.md' },
   { name: '日常社会敏感议题收集', file: '日常社会敏感议题收集.md' },
+  { name: HUMANITY_CATEGORY, file: '人性收集.md' },
 ];
 
 /* ---------- 时间戳 ---------- */
@@ -127,21 +152,22 @@ function sectionEndRow(rows: string[], fromRow: number): number {
   return rows.length;
 }
 
-/**
- * 把条目行追加到「## 非文件收集」标题段末尾（找不到标题则追加文件末尾）。
- * 段尾空行贴回：新条目紧接最后一条内容，不与段尾留白之间插空档。
- */
-export function appendEntryLines(text: string, lines: string[]): string {
+/** 按标题定位段末追加（appendEntryLines / appendEntryLinesUnder 共用体） */
+function appendLinesAtHeading(text: string, lines: string[], heading: string, autoCreate: boolean): string {
   if (!lines.length) return text;
   const src = typeof text === 'string' ? text : '';
-  if (!src.trim()) return lines.join('\n') + '\n';
+  if (!src.trim()) return (autoCreate ? `${heading}\n` : '') + lines.join('\n') + '\n';
   const rows = src.split('\n');
-  const idx = rows.findIndex((l) => l.trim() === COLLECT_HEADING || l.trim().startsWith(COLLECT_HEADING + ' '));
+  const idx = rows.findIndex((l) => l.trim() === heading || l.trim().startsWith(heading + ' '));
   let at: number;
   if (idx < 0) {
-    // 标题缺失（兼容冻结：不新建标题，直接追加文件末尾——贴住末条内容，不留空档）
     at = rows.length;
     while (at > 0 && rows[at - 1].trim() === '') at--;
+    if (autoCreate) {
+      // 标题缺失自愈：先补建标题再落条（人性收集三面骨架，被手滑删了原位重建）
+      return [...rows.slice(0, at), heading, ...lines, ...rows.slice(at)].join('\n');
+    }
+    // 标题缺失（兼容冻结：不新建标题，直接追加文件末尾——贴住末条内容，不留空档）
   } else {
     at = sectionEndRow(rows, idx + 1);
     while (at > idx + 1 && rows[at - 1].trim() === '') at--;
@@ -149,16 +175,38 @@ export function appendEntryLines(text: string, lines: string[]): string {
   return [...rows.slice(0, at), ...lines, ...rows.slice(at)].join('\n');
 }
 
+/**
+ * 把条目行追加到「## 非文件收集」标题段末尾（找不到标题则追加文件末尾）。
+ * 段尾空行贴回：新条目紧接最后一条内容，不与段尾留白之间插空档。
+ */
+export function appendEntryLines(text: string, lines: string[]): string {
+  return appendLinesAtHeading(text, lines, COLLECT_HEADING, false);
+}
+
+/**
+ * 把条目行追加到指定标题段末尾；标题缺失则先补建标题再落条（自愈，不丢条目）。
+ * 人性收集三面落盘用：三面标题是文件骨架，与 QuickAdd 共写的「## 非文件收集」
+ * 兼容冻结（缺失不建）语义不同，故单列一档不走默认。
+ */
+export function appendEntryLinesUnder(text: string, lines: string[], heading: string): string {
+  return appendLinesAtHeading(text, lines, heading, true);
+}
+
 /** 捕获管线核心：`(文件原文, 收集内容, 当前时间) → 新文件原文` */
 export function appendCollect(text: string, content: string, now: Date | number = Date.now()): string {
   return appendEntryLines(text, buildEntryLines(content, formatStamp(now)));
 }
 
-/** 目标文件不存在时的初始内容（frontmatter + 标题，形态照现存收集文件） */
-export function initialFileContent(now: Date | number = Date.now()): string {
+/** 指定归属标题的捕获管线（人性收集三面）：标题缺失自愈补建 */
+export function appendCollectUnder(text: string, content: string, heading: string, now: Date | number = Date.now()): string {
+  return appendEntryLinesUnder(text, buildEntryLines(content, formatStamp(now)), heading);
+}
+
+/** 目标文件不存在时的初始内容（frontmatter + 标题组，形态照现存收集文件；人性收集 = 三面标题） */
+export function initialFileContent(now: Date | number = Date.now(), headings: readonly string[] = [COLLECT_HEADING]): string {
   const d = now instanceof Date ? now : new Date(now);
   const created = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-  return `---\naliases: ""\ntags: \ncreated: ${created}\n---\n${COLLECT_HEADING}\n`;
+  return `---\naliases: ""\ntags: \ncreated: ${created}\n---\n${headings.join('\n')}\n`;
 }
 
 /* ---------- 条目解析（纯函数） ---------- */

@@ -23,10 +23,10 @@ describe('categoryCommandId / categoryMenuActions（collect 域纯映射）', ()
     expect(categoryCommandId('日常吐槽收集')).toBe('bz-collect-日常吐槽收集');
   });
 
-  it('设置未注入 collectCategories → 回落内置 16 分类，序/图标/命令 id 一一对应', () => {
+  it('设置未注入 collectCategories → 回落内置 17 分类，序/图标/命令 id 一一对应', () => {
     const items = categoryMenuActions();
     expect(items.map((a) => a.label)).toEqual(DEFAULT_COLLECT_CATEGORIES.map((c) => c.name));
-    expect(items).toHaveLength(16);
+    expect(items).toHaveLength(17);
     for (const a of items) {
       expect(a.icon).toBe('inbox'); // 与磁贴/ribbon 同源（用户拍板统一图标，不逐条配）
       expect(a.commandId).toBe(categoryCommandId(a.label));
