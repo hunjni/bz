@@ -24,7 +24,7 @@ import { applySkinManifest, loadLocalSkinPack } from './core/skin-pack';
 import { refreshManifest } from './core/download-manifest';
 import { autoUpdateAssets } from './core/auto-assets';
 import { setAISettingsProvider, resetAIProviderCache } from './core/ai';
-import { setSettingsProvider, setSettingsSaver, setSettingsPanelOpener } from './core/settings-provider';
+import { setSettingsProvider, setSettingsSaver, setSettingsPanelOpener, tryGetSettings } from './core/settings-provider';
 import { bindMobileViewport, unbindMobileViewport } from './core/viewport';
 import { DOMAIN_ICONS } from './core/domain-icons';
 import { clearDomainEvents } from './core/domain-bus';
@@ -612,6 +612,11 @@ export default class BzPlugin extends Plugin {
       // 校验吃 manifest 版本号。顺序：拉清单 → 皮肤下架清理与就绪注入 → 自动更新
       //（日志 → 工具包 → 手册与索引 → 皮肤，见 core/auto-assets）；失败静默等下次启动。
       scheduleSelfUpdateCheck(getApp, () => this.unloaded, async () => {
+        // autoUpdate 关闭 = 在线资源整段不碰（2026-11-21 用户拍板，ADR-0281 补记）：不拉清单、
+        // 不注入皮肤、不补资源——downloads/ 一个字节都不落，插件目录不出现 downloads/ 文件夹。
+        // 自更新巡检本体在上面已照跑（那是「查」不是「装」，与本开关无关）；真要某个资源，
+        // 设置面板「在线资源」组手动点（同样与开关无关）。
+        if (tryGetSettings()?.autoUpdate !== true) return;
         let manifest: Parameters<typeof applySkinManifest>[1] | null = null;
         try {
           const fetched = await refreshManifest(getApp());

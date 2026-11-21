@@ -8,6 +8,8 @@
  * 这里只钉顺序与静默两条不变式，不测自更新本身。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { requestUrl } from 'obsidian';
 import { resetObsidianMocks } from '../mock-obsidian-entry';
 import { MockVault } from '../mock-vault';
@@ -103,5 +105,14 @@ describe('scheduleSelfUpdateCheck 的 after 编排', () => {
 
     await vi.advanceTimersByTimeAsync(DELAY_MS + 1);
     expect(order).toEqual([]);
+  });
+});
+
+describe('after 维护链的 autoUpdate 门（ADR-0281 补记，2026-11-21 拍板）', () => {
+  it('main.ts：autoUpdate 关闭 → 清单/皮肤/补齐全跳过（downloads/ 零落盘）', () => {
+    const main = readFileSync(resolve(process.cwd(), 'src/main.ts'), 'utf8');
+    expect(main).toContain('if (tryGetSettings()?.autoUpdate !== true) return;');
+    // 门必须在清单拉取之前（先挡后拉，不是拉完再丢）
+    expect(main).toMatch(/autoUpdate !== true[\s\S]{0,200}await refreshManifest\(getApp\(\)\)/);
   });
 });
