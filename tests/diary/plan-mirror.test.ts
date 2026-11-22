@@ -190,9 +190,9 @@ describe('syncPlanMirror（正向：计划 → 日记三节）', () => {
     expect(track).toContain('| 计划完成 | 实际完成 |'); // 模板表格原样保留
 
     const todo = sectionOf(next, '## 代办事项', '## 完成情况跟踪');
-    // 任务池：今天到期（含已勾）都算；逾期未勾顺延算；更早已勾不算
-    expect(todo).toContain('- [x] 量价典型股票盘口分析（4.12 间断性的大抛单）');
-    expect(todo).toContain('- [ ] 量价典型股票盘口分析（4.13 上升节节放量）');
+    // 任务池：今天到期（含已勾）都算；逾期未勾顺延算；更早已勾不算——整行镜像（含计划标签/日期）
+    expect(todo).toContain('- [x] 量价典型股票盘口分析（4.12 间断性的大抛单） #计划/阅读 🛫 ${DATE} 📅 ${DATE}'.replace(/\$\{DATE\}/g, DATE));
+    expect(todo).toContain('- [ ] 量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 ${DATE} 📅 ${DATE}'.replace(/\$\{DATE\}/g, DATE));
     expect(todo).toContain('- [ ] 昨天没做完的章节');
     expect(todo).not.toContain('更早做完的章节');
     // 叶子：有次行取次行（不取「拉伸 2次」聚合行）；无次行取子项行；生活事项取事项行

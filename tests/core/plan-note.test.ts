@@ -377,13 +377,13 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
     '- [ ] 明天的任务 #计划/阅读 🛫 2026-11-12 📅 2026-11-12',
   ].join('\n');
 
-  it('parsePoolTasksAll：抽齐文本/勾选/计划/起止日期，元数据剥离', () => {
+  it('parsePoolTasksAll：抽齐文本/勾选/计划/起止日期，元数据剥离（raw 保留行尾原文）', () => {
     expect(parsePoolTasksAll(POOL)).toEqual([
-      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
-      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
-      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
-      { text: '昨天的任务', checked: true, plan: '阅读', start: '2026-11-10', due: '2026-11-10', completedAt: null },
-      { text: '明天的任务', checked: false, plan: '阅读', start: '2026-11-12', due: '2026-11-12', completedAt: null },
+      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', raw: '量价典型股票盘口分析（4.12 间断性的大抛单） #计划/阅读 🛫 2026-11-11 📅 2026-11-11', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '量价典型股票盘口分析（4.13 上升节节放量）', raw: '量价典型股票盘口分析（4.13 上升节节放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '量价典型股票盘口分析（4.14 水平放量）', raw: '量价典型股票盘口分析（4.14 水平放量） #计划/阅读 🛫 2026-11-11 📅 2026-11-11', checked: false, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '昨天的任务', raw: '昨天的任务 #计划/阅读 🛫 2026-11-10 📅 2026-11-10', checked: true, plan: '阅读', start: '2026-11-10', due: '2026-11-10', completedAt: null },
+      { text: '明天的任务', raw: '明天的任务 #计划/阅读 🛫 2026-11-12 📅 2026-11-12', checked: false, plan: '阅读', start: '2026-11-12', due: '2026-11-12', completedAt: null },
     ]);
   });
 

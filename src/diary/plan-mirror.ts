@@ -373,7 +373,8 @@ export function buildLeafRows(
   let reviewDone = false;
   for (const plan of model.planOrder) {
     for (const r of model.leaves) if (r.plan === plan) push(r.text, r.checked, plan);
-    for (const t of pool) if (t.plan === plan && isPoolRowVisible(t, date)) push(t.text, t.checked, plan);
+    // 代办事项的章节行整行镜像（含计划标签/日期/完成时刻）——与 PlanFlow 任务池行一致
+    for (const t of pool) if (t.plan === plan && isPoolRowVisible(t, date)) push(t.raw || t.text, t.checked, plan);
     if (!reviewDone && reviewSet.has(plan)) {
       for (const d of reviewDocs) push(d, true, plan);
       reviewDone = true;

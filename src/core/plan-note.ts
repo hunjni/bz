@@ -93,9 +93,10 @@ function parseCheckboxLine(line: string): { checked: boolean; tail: string } | n
 
 // ===== 任务池（任务.md，ADR-0297 补记：代办事项的章节任务源） =====
 
-/** 任务池行：text 展示文本（元数据剥离）；checked 勾选态；plan 所属计划；start/due 计划日期；completedAt 完成时刻日（⏰，ADR-0022 口径） */
+/** 任务池行：text 展示文本（元数据剥离）；raw 行尾原文（含计划标签/日期/完成时刻，代办事项整行镜像用）；checked 勾选态；plan 所属计划；start/due 计划日期；completedAt 完成时刻日（⏰，ADR-0022 口径） */
 export interface PoolTaskRow {
   text: string;
+  raw: string;
   checked: boolean;
   plan: string | null;
   start: string | null;
@@ -121,6 +122,7 @@ export function parsePoolTasksAll(tasksMd: string): PoolTaskRow[] {
     const tag = cb.tail.match(POOL_TAG_RE);
     out.push({
       text: displayOf(cb.tail),
+      raw: cb.tail.trim(),
       checked: cb.checked,
       plan: tag ? tag[1] : null,
       start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
@@ -167,7 +169,8 @@ export function setPoolCheckState(
   for (let i = 0; i < lines.length; i++) {
     const cb = parseCheckboxLine(lines[i]);
     if (!cb) continue;
-    if (displayOf(cb.tail) !== text) continue;
+    // 双形态匹配：代办事项整行镜像后回写的原文（含计划标签/日期/完成时刻）与旧版剥离形态都认
+    if (displayOf(cb.tail) !== text && cb.tail.trim() !== String(text).trim()) continue;
     const row = {
       checked: cb.checked,
       start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
