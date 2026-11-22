@@ -93,19 +93,21 @@ function parseCheckboxLine(line: string): { checked: boolean; tail: string } | n
 
 // ===== 任务池（任务.md，ADR-0297 补记：代办事项的章节任务源） =====
 
-/** 任务池行：text 展示文本（元数据剥离）；checked 勾选态；plan 所属计划；start/due 计划日期 */
+/** 任务池行：text 展示文本（元数据剥离）；checked 勾选态；plan 所属计划；start/due 计划日期；completedAt 完成时刻日（⏰，ADR-0022 口径） */
 export interface PoolTaskRow {
   text: string;
   checked: boolean;
   plan: string | null;
   start: string | null;
   due: string | null;
+  completedAt: string | null;
 }
 
-/** 任务池行元数据：`#计划/x` 与 🛫/📅 日期 */
+/** 任务池行元数据：`#计划/x` 与 🛫/📅/⏰ 日期 */
 const POOL_TAG_RE = /#计划\/([^\s#]+)/;
 const POOL_START_RE = /🛫\s*(\d{4}-\d{2}-\d{2})/;
 const POOL_DUE_RE = /📅\s*(\d{4}-\d{2}-\d{2})/;
+const POOL_DONE_RE = /⏰\s*(\d{4}-\d{2}-\d{2})/;
 
 /**
  * 解析任务池**全量**（node 可测）：任务.md 逐行收复选框行，剥 `#计划/x` 与 🛫/📅 元数据，
@@ -123,6 +125,7 @@ export function parsePoolTasksAll(tasksMd: string): PoolTaskRow[] {
       plan: tag ? tag[1] : null,
       start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
       due: cb.tail.match(POOL_DUE_RE)?.[1] ?? null,
+      completedAt: cb.tail.match(POOL_DONE_RE)?.[1] ?? null,
     });
   }
   return out;
@@ -135,12 +138,15 @@ export function parsePoolTaskTexts(tasksMd: string): Set<string> {
   return out;
 }
 
-/** 任务池行是否属于某日的「今日叶子」：今日到期（含已勾的记录）或顺延未勾（ADR-0301） */
+/**
+ * 任务池行是否属于某日的「今日叶子」：今日到期（含已勾的记录）、顺延未勾，
+ * 或**当天勾掉**的叶（⏰ 完成时刻日 = 当天——完成留痕，不即勾即消失，ADR-0301 补记）
+ */
 export function isPoolRowVisible(
-  t: Pick<PoolTaskRow, 'checked' | 'start' | 'due'>,
+  t: Pick<PoolTaskRow, 'checked' | 'start' | 'due' | 'completedAt'>,
   date: string
 ): boolean {
-  if (t.checked) return t.due === date;
+  if (t.checked) return t.due === date || t.completedAt === date;
   const effStart = t.start ?? t.due;
   return !!effStart && effStart <= date;
 }

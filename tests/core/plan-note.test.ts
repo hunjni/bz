@@ -379,11 +379,11 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
 
   it('parsePoolTasksAll：抽齐文本/勾选/计划/起止日期，元数据剥离', () => {
     expect(parsePoolTasksAll(POOL)).toEqual([
-      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
-      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
-      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false, plan: '阅读', start: '2026-11-11', due: '2026-11-11' },
-      { text: '昨天的任务', checked: true, plan: '阅读', start: '2026-11-10', due: '2026-11-10' },
-      { text: '明天的任务', checked: false, plan: '阅读', start: '2026-11-12', due: '2026-11-12' },
+      { text: '量价典型股票盘口分析（4.12 间断性的大抛单）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '量价典型股票盘口分析（4.13 上升节节放量）', checked: true, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '量价典型股票盘口分析（4.14 水平放量）', checked: false, plan: '阅读', start: '2026-11-11', due: '2026-11-11', completedAt: null },
+      { text: '昨天的任务', checked: true, plan: '阅读', start: '2026-11-10', due: '2026-11-10', completedAt: null },
+      { text: '明天的任务', checked: false, plan: '阅读', start: '2026-11-12', due: '2026-11-12', completedAt: null },
     ]);
   });
 
@@ -404,6 +404,18 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
   it('isPoolRowVisible：逾期未勾 = 顺延到今天，照收', () => {
     const overdue = parsePoolTasksAll('- [ ] 昨天没做完 #计划/阅读 🛫 2026-11-10 📅 2026-11-10')[0];
     expect(isPoolRowVisible(overdue, '2026-11-11')).toBe(true);
+  });
+
+  it('isPoolRowVisible：当天勾掉的叶（⏰=当天）留痕照收；昨日勾掉的不收（ADR-0301 补记）', () => {
+    const done = parsePoolTasksAll([
+      '- [x] 今天勾的逾期叶 #计划/阅读 🛫 2026-11-20 📅 2026-11-20 ⏰ 2026-11-21 15:56',
+      '- [x] 昨天勾的逾期叶 #计划/阅读 🛫 2026-11-19 📅 2026-11-19 ⏰ 2026-11-20 09:00',
+      '- [x] 今天到期的叶 #计划/阅读 🛫 2026-11-21 📅 2026-11-21 ⏰ 2026-11-21 10:00',
+    ].join('\n'));
+    expect(done[0].completedAt).toBe('2026-11-21');
+    expect(isPoolRowVisible(done[0], '2026-11-21')).toBe(true);
+    expect(isPoolRowVisible(done[1], '2026-11-21')).toBe(false);
+    expect(isPoolRowVisible(done[2], '2026-11-21')).toBe(true);
   });
 
   it('任务池缺失/空 → 空数组', () => {
