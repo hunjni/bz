@@ -85,40 +85,54 @@ export function stockAccountOf(accounts: AccountMap, stocks: Record<string, Stoc
 /* ---------- 股票明细统计（转入/转出、盈利/亏损；2026-11-28 用户要求分段展示） ---------- */
 
 export interface StockDetailStats {
-  /** 转入合计（一切进股票账户的变动，含卖出回款） */
+  /** 真实转入合计（transfer/股票买卖回款等，不含 quick_adjust 市值调整） */
   transferIn: number;
-  /** 转出合计（一切出股票账户的变动，含买入出手） */
+  /** 真实转出合计（不含 quick_adjust） */
   transferOut: number;
-  /** 盈利合计（收入类流水正额：增值/盈利卖出） */
-  profit: number;
-  /** 亏损合计（收入类流水负额绝对值：亏损调整/亏损卖出） */
-  loss: number;
+  /** 余额调整·调增（quick_adjust：历史用「快速设置资金」对市值，不是真钱进出） */
+  adjustIn: number;
+  /** 余额调整·调减 */
+  adjustOut: number;
+  /** 交易盈亏·盈利（收入类流水正额，排除调整关联流水：如卖出实现盈利） */
+  tradeProfit: number;
+  /** 交易盈亏·亏损（收入类流水负额绝对值，排除调整关联） */
+  tradeLoss: number;
 }
 
-/** 股票账户的两套统计：资金流看 transferRecords 的进出腿；盈亏看收入类流水（买入是
- *  「投资支出」不进盈亏；卖出/增值是收入，负额即亏损）。全程对全量数据算，不受明细
- *  列表截断（60 条）影响。 */
+/** 股票账户的三段统计（2026-11-28 用户纠错后定口径）：quick_adjust（「快速设置资金」
+ *  对市值）既不是真钱进出也不是真实盈亏——单列「余额调整」，同时从资金流与盈亏两卡
+ *  排除（排除依据 = 调整变动的 recordId 关联的收入流水）。盈亏看收入类流水（买入是
+ *  「投资支出」不进盈亏）。全程对全量数据算，不受明细列表截断（60 条）影响。 */
 export function stockDetailStats(
   records: AccountingRecord[],
-  transfers: { fromAccount?: string; toAccount?: string; amount?: number }[]
+  transfers: { fromAccount?: string; toAccount?: string; amount?: number; type?: string; recordId?: string }[]
 ): StockDetailStats {
   let transferIn = 0;
   let transferOut = 0;
+  let adjustIn = 0;
+  let adjustOut = 0;
+  const adjustedRecordIds = new Set<string>();
   for (const t of transfers ?? []) {
     const amount = Number(t?.amount) || 0;
-    if (t?.toAccount === '股票' && t?.fromAccount !== '股票') transferIn += amount;
-    else if (t?.fromAccount === '股票' && t?.toAccount !== '股票') transferOut += amount;
+    if (t?.toAccount === '股票' && t?.fromAccount !== '股票') {
+      if (t.type === 'quick_adjust') { adjustIn += amount; if (t.recordId) adjustedRecordIds.add(t.recordId); }
+      else transferIn += amount;
+    } else if (t?.fromAccount === '股票' && t?.toAccount !== '股票') {
+      if (t.type === 'quick_adjust') { adjustOut += amount; if (t.recordId) adjustedRecordIds.add(t.recordId); }
+      else transferOut += amount;
+    }
   }
-  let profit = 0;
-  let loss = 0;
+  let tradeProfit = 0;
+  let tradeLoss = 0;
   for (const r of records ?? []) {
     if (!isCountable(r) || r.category !== '收入') continue;
     if (r.place !== '股票' && r.paymentChannel !== '股票') continue;
+    if (adjustedRecordIds.has(r.id)) continue; // 调整关联的收入流水（「股票增值/亏损」）→ 已单列，不进盈亏
     const amount = recordAmount(r);
-    if (amount >= 0) profit += amount;
-    else loss += Math.abs(amount);
+    if (amount >= 0) tradeProfit += amount;
+    else tradeLoss += Math.abs(amount);
   }
-  return { transferIn, transferOut, profit, loss };
+  return { transferIn, transferOut, adjustIn, adjustOut, tradeProfit, tradeLoss };
 }
 
 export interface AccountRow {

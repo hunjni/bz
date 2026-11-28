@@ -1210,7 +1210,8 @@ export async function openAccountDetail(app: App, account: string): Promise<void
 
     const st = stockDetailStats(data.records, data.transferRecords);
     const flowNet = st.transferIn - st.transferOut;
-    const pnlNet = st.profit - st.loss;
+    const adjustNet = st.adjustIn - st.adjustOut;
+    const pnlNet = st.tradeProfit - st.tradeLoss;
     const stats = document.createElement('div');
     stats.className = 'bz-acc-statgrid';
     const mkCard = (title: string, rows: [string, string][], netLabel: string, netValue: number, positive: boolean): HTMLElement => {
@@ -1240,9 +1241,12 @@ export async function openAccountDetail(app: App, account: string): Promise<void
       card.appendChild(net);
       return card;
     };
+    // 三卡口径（2026-11-28 用户纠错）：调整单列——「快速设置资金」对市值既不是真钱
+    // 进出也不是真实盈亏，混进任何一卡都会双重计数
     stats.append(
       mkCard('资金流', [['转入', money(st.transferIn)], ['转出', money(st.transferOut)]], flowNet > 0 ? '净转入' : flowNet < 0 ? '净转出' : '净额', flowNet, flowNet >= 0),
-      mkCard('盈亏（收入类流水）', [['盈利', money(st.profit)], ['亏损', money(st.loss)]], pnlNet > 0 ? '盈利' : pnlNet < 0 ? '亏损' : '持平', pnlNet, pnlNet >= 0)
+      mkCard('余额调整（历史对市值）', [['调增', money(st.adjustIn)], ['调减', money(st.adjustOut)]], adjustNet >= 0 ? '净调增' : '净调减', adjustNet, adjustNet >= 0),
+      mkCard('交易盈亏（卖出实现）', [['盈利', money(st.tradeProfit)], ['亏损', money(st.tradeLoss)]], pnlNet > 0 ? '盈利' : pnlNet < 0 ? '亏损' : '持平', pnlNet, pnlNet >= 0)
     );
     box.appendChild(stats);
   } else {

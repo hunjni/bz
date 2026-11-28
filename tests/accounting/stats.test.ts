@@ -138,30 +138,27 @@ describe('动作面（动作日口径）', () => {
 });
 
 describe('股票明细统计（stockDetailStats）', () => {
-  it('资金流看变动进出腿；盈亏看收入类流水（正=盈利，负=亏损；买入是支出不进盈亏）', () => {
+  it('三段口径：quick_adjust 单列「余额调整」，资金流/盈亏都排除它', () => {
     const records = [
-      rec({ category: '收入', place: '股票', paymentChannel: '股票', amount: 500 }),
-      rec({ category: '收入', place: '股票', amount: -300 }),
-      rec({ category: '支出', paymentChannel: '股票', amount: 3690, subCategory: '投资' }),
-      rec({ category: '收入', place: '余额宝', amount: 88 }),
-      rec({ category: '收入', place: '股票', amount: 99, cancelled: true }),
+      rec({ category: '收入', place: '股票', paymentChannel: '股票', amount: 500 }),      // 卖出盈利 → 交易盈亏
+      rec({ category: '收入', place: '股票', amount: -300 }),                             // 亏损卖出 → 交易亏损
+      rec({ category: '收入', place: '股票', amount: 231676.91, id: 'qa-rec' }),          // 调整关联（股票增值）→ 不进盈亏
+      rec({ category: '支出', paymentChannel: '股票', amount: 3690, subCategory: '投资' }), // 买入 → 资金流转出，不进盈亏
+      rec({ category: '收入', place: '余额宝', amount: 88 }),                             // 别的账户 → 不算
     ];
     const transfers = [
-      { toAccount: '股票', fromAccount: '余额宝', amount: 5000 },
-      { toAccount: '股票', fromAccount: '外部', amount: 1200 },
-      { fromAccount: '股票', toAccount: '外部', amount: 3690 },
-      { fromAccount: '股票', toAccount: '余额宝', amount: 700 },
-      { fromAccount: '股票', toAccount: '股票', amount: 9999 },
+      { toAccount: '股票', fromAccount: '余额宝', amount: 5000, type: 'transfer' },        // 真实转入
+      { toAccount: '股票', fromAccount: '外部', amount: 3938, type: 'stock_sell' },        // 卖出回款 → 真实转入
+      { fromAccount: '股票', toAccount: '外部', amount: 3690, type: 'stock_buy' },         // 买入出手 → 真实转出
+      { toAccount: '股票', fromAccount: '外部', amount: 231676.91, type: 'quick_adjust', recordId: 'qa-rec' }, // 调增 → 单列
+      { fromAccount: '股票', toAccount: '外部', amount: 42298.86, type: 'quick_adjust', recordId: 'qa-rec2' }, // 调减 → 单列
     ];
     const st = stockDetailStats(records, transfers);
-    expect(st.transferIn).toBeCloseTo(6200);
-    expect(st.transferOut).toBeCloseTo(4390);
-    expect(st.profit).toBeCloseTo(500);
-    expect(st.loss).toBeCloseTo(300);
-  });
-
-  it('净额 = in − out（谁大多，名字由 UI 按「净转入/净转出」定）', () => {
-    const st = stockDetailStats([], [{ toAccount: '股票', amount: 10 }, { fromAccount: '股票', amount: 3 }]);
-    expect(st.transferIn - st.transferOut).toBeCloseTo(7);
+    expect(st.transferIn).toBeCloseTo(8938);
+    expect(st.transferOut).toBeCloseTo(3690);
+    expect(st.adjustIn).toBeCloseTo(231676.91);
+    expect(st.adjustOut).toBeCloseTo(42298.86);
+    expect(st.tradeProfit).toBeCloseTo(500);
+    expect(st.tradeLoss).toBeCloseTo(300);
   });
 });
