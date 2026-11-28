@@ -257,12 +257,18 @@ export interface CategorySpend {
 }
 
 export interface SpendBreakdown {
-  /** 期间总支出 */
+  /** 期间总支出（含投资净亏损） */
   total: number;
-  /** 期间总收入（对照行用） */
+  /** 期间总收入（含投资净盈余） */
   income: number;
-  /** 主分类明细（金额降序） */
+  /** 消费主分类明细（金额降序；不含投资） */
   categories: CategorySpend[];
+  /** 收入主分类明细（金额降序；不含投资盈亏） */
+  incomeCategories: CategorySpend[];
+  /** 投资支出 = 股票期间净亏损（盈余期为 0）——「亏损记支出」 */
+  investExpense: number;
+  /** 投资收入 = 股票期间净盈余（亏损期为 0）——「盈余记收入」 */
+  investIncome: number;
 }
 
 /** 主分类提取（无子分类杠的直接是分类名；空归「未分类」） */
@@ -293,24 +299,27 @@ export function isInvestmentRecord(r: AccountingRecord): boolean {
 
 /** 期间消费汇总：总额 + 主分类明细（支出；cancelled 不计）+ 收入对照。
  *  month 缺省 = 全年；month = '01'..'12'。投资类流水不计入（见 isInvestmentRecord）。
- *  invested = 期间投资类支出合计（报告单列「投资支出（不计入消费）」行用）。 */
-export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown & { invested: number } {
+ */
+export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown {
   let total = 0;
   let income = 0;
-  let invested = 0;
+  let stockPnl = 0;
   const byCat = new Map<string, CategorySpend>();
+  const byIncomeCat = new Map<string, CategorySpend>();
   for (const r of records ?? []) {
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
     if (isInvestmentRecord(r)) {
-      if (r.category === '支出') invested += recordAmount(r);
+      // 投资盈亏只认股票账户的收入类流水（增值/亏损调整、卖出盈亏；买股出手不算）。
+      // 按期间净额落一边：净盈余记投资收入、净亏损记投资支出——不逐笔/逐日抖动（2026-11-28 用户拍板）
+      if (r.category === '收入' && (r.place === '股票' || r.paymentChannel === '股票')) stockPnl += recordAmount(r);
       continue;
     }
+    const amount = recordAmount(r);
+    const cat = mainCategoryOf(r);
     if (r.category === '支出') {
-      const amount = recordAmount(r);
       total += amount;
-      const cat = mainCategoryOf(r);
       const cur = byCat.get(cat);
       if (cur) {
         cur.count += 1;
@@ -319,11 +328,23 @@ export function spendBreakdown(records: AccountingRecord[], year: string, month?
         byCat.set(cat, { category: cat, count: 1, amount });
       }
     } else if (r.category === '收入') {
-      income += recordAmount(r);
+      income += amount;
+      const cur = byIncomeCat.get(cat);
+      if (cur) {
+        cur.count += 1;
+        cur.amount += amount;
+      } else {
+        byIncomeCat.set(cat, { category: cat, count: 1, amount });
+      }
     }
   }
   const categories = [...byCat.values()].sort((a, b) => b.amount - a.amount);
-  return { total, income, categories, invested };
+  const incomeCategories = [...byIncomeCat.values()].sort((a, b) => b.amount - a.amount);
+  const investExpense = stockPnl < 0 ? Math.abs(stockPnl) : 0;
+  const investIncome = stockPnl > 0 ? stockPnl : 0;
+  total += investExpense;
+  income += investIncome;
+  return { total, income, categories, incomeCategories, investExpense, investIncome };
 }
 
 /** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
@@ -347,6 +368,33 @@ export function spendYears(records: AccountingRecord[]): string[] {
     if (day) years.add(day.slice(0, 4));
   }
   return [...years].sort((a, b) => b.localeCompare(a));
+}
+
+/** 某期间某主分类下的收入流水明细（日期降序；收入明细弹窗用） */
+export function spendIncomeCategoryRecords(
+  records: AccountingRecord[],
+  year: string,
+  month: string | undefined,
+  category: string
+): AccountingRecord[] {
+  return (records ?? [])
+    .filter((r) => {
+      if (!isCountable(r) || r.category !== '收入' || isInvestmentRecord(r)) return false;
+      if (!inPeriod(spendDayOf(r), year, month)) return false;
+      return mainCategoryOf(r) === category;
+    })
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
+}
+
+/** 某期间的股票盈亏流水（收入类 + 股票账户 + 投资类，含增值/亏损调整与卖出盈亏；日期降序） */
+export function stockPnlRecords(records: AccountingRecord[], year: string, month?: string): AccountingRecord[] {
+  return (records ?? [])
+    .filter((r) => {
+      if (!isCountable(r) || r.category !== '收入' || !isInvestmentRecord(r)) return false;
+      if (r.place !== '股票' && r.paymentChannel !== '股票') return false;
+      return inPeriod(spendDayOf(r), year, month);
+    })
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
 }
 
 /** 某期间某主分类下的流水明细（日期降序；点消费汇总的分类行展开用） */
