@@ -20,6 +20,7 @@ import { uiSelect } from '../core/ui/select';
 import { uiChoice } from '../core/ui/choice';
 import { uiSuggest } from '../core/ui/suggest';
 import { uiEmpty } from '../core/ui/empty';
+import { attachItemActions } from '../core/item-actions';
 import { fileIfExists } from '../recap/aggregate';
 import { initAccountingStore, loadAccounting } from './data';
 import { runLegacyImport, LEGACY_LEDGER_PATH } from './import';
@@ -41,6 +42,7 @@ import {
   monthSpendByChannel,
   recentRecords,
   recordAmount,
+  stockAccountOf,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type { AccountingData, AccountingRecord, LastUsedDefaults } from './types';
@@ -285,8 +287,22 @@ function wireContent(app: App, data: AccountingData): void {
     return;
   }
 
-  host.querySelectorAll('[data-acc-account]').forEach((el) => {
-    el.addEventListener('click', () => void openAccountDetail(app, (el as HTMLElement).dataset.accAccount ?? ''));
+  host.querySelectorAll<HTMLElement>('[data-acc-account]').forEach((el) => {
+    const name = (el as HTMLElement).dataset.accAccount ?? '';
+    el.addEventListener('click', () => void openAccountDetail(app, name));
+    // 右键菜单 / 移动长按抽屉（core item-actions 统一组件）：调余额就近入口（2026-11-28 用户要求），
+    // 不用再进明细弹窗兜一圈；桌面右键跟手菜单，移动长按出抽屉（盒头 = 账户名 + 余额）
+    const row = data.accounts[name] ?? 0;
+    const stock = name === '股票' ? stockAccountOf(data.accounts, data.stocks) : null;
+    attachItemActions(el, [
+      { icon: 'scale', label: '调余额', onClick: () => void openAdjustDialog(app, name) },
+      { icon: 'arrow-left-right', label: '从这里转出', onClick: () => void openTransferDialog(app, { from: name }) },
+      { icon: 'list', label: '资金变动明细', onClick: () => void openAccountDetail(app, name) },
+    ], {
+      sheetTitle: name,
+      sheetSub: stock ? `余额 ${money(stock.value)}（现金 ${money(stock.cash)} + 持仓 ${money(stock.cost)}）` : money(row),
+      menuHeadHtml: `<div class="bz-acc-menu-head"><b>${escapeHtml(name)}</b><span>${escapeHtml(stock ? money(stock.value) : money(row))}</span></div>`,
+    });
   });
   host.querySelector('[data-acc-pending-open]')?.addEventListener('click', () => void openPendingManager(app));
   host.querySelectorAll('[data-acc-record-id]').forEach((el) => {
@@ -624,8 +640,8 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
 
 /* ---------- 转账 / 调余额 ---------- */
 
-/** 账户间转账（命令 bz-accounting-transfer / 面板「转账」钮） */
-export async function openTransferDialog(app: App): Promise<void> {
+/** 账户间转账（命令 bz-accounting-transfer / 面板「转账」钮 / 账户行右键「从这里转出」） */
+export async function openTransferDialog(app: App, presets?: { from?: string; to?: string }): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data);
@@ -636,8 +652,8 @@ export async function openTransferDialog(app: App): Promise<void> {
 
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
-  let from = names[0];
-  let to = names[1] ?? names[0];
+  let from = presets?.from && names.includes(presets.from) ? presets.from : names[0];
+  let to = presets?.to && names.includes(presets.to) && presets.to !== from ? presets.to : names.find((n) => n !== from) ?? from;
 
   const fromSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: from, placeholder: '转出账户', onChange: (v) => { from = v; } });
   box.appendChild(uiField({ label: '转出账户', control: fromSel.el }));
