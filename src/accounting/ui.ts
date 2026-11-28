@@ -45,7 +45,7 @@ import {
   stockAccountOf,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
-import type { AccountingData, AccountingRecord, LastUsedDefaults } from './types';
+import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
 
 /* ---------- 小工具 ---------- */
 
@@ -834,17 +834,34 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
   foot.appendChild(accSel.el);
   const dateInp = uiInput({ type: 'date', value: todayKey() });
   foot.appendChild(dateInp);
-  const deductBtn = document.createElement('button');
-  deductBtn.className = 'bz-btn bz-btn--primary';
-  foot.appendChild(deductBtn);
   box.appendChild(foot);
+
+  const foot2 = document.createElement('div');
+  foot2.className = 'bz-acc-pending-foot';
+  // 合并扣款 = 「以月为单位记总账、整体扣除」（2026-11-28 用户拍板）：一笔汇总变动
+  const mergedBtn = document.createElement('button');
+  mergedBtn.className = 'bz-btn bz-btn--primary';
+  const deductBtn = document.createElement('button');
+  deductBtn.className = 'bz-btn';
+  foot2.append(mergedBtn, deductBtn);
+  box.appendChild(foot2);
 
   const { close } = uiModal({ content: box, maxWidth: 480, className: 'bz-acc-pending-popup', head: true, title: presetMethod ? `延迟扣款 · ${presetMethod}` : '延迟扣款管理' });
 
+  function selectedRows(): PendingRow[] {
+    return rows.filter((r) => r.selected);
+  }
+
   function syncBtnLabel(): void {
-    const n = rows.filter((r) => r.selected).length;
-    deductBtn.textContent = n > 0 ? `扣款选中 ${n} 笔` : '勾选要扣的账';
-    deductBtn.disabled = n === 0;
+    const sel = selectedRows();
+    const total = sel.reduce((s, r) => {
+      const p = data.pendingDeductions.find((x) => x.id === r.id);
+      return s + (Number(p?.amount) || 0);
+    }, 0);
+    mergedBtn.textContent = sel.length ? `合并为一笔扣款 ${money(total)}` : '合并为一笔扣款';
+    mergedBtn.disabled = sel.length === 0;
+    deductBtn.textContent = sel.length ? `逐笔扣款 ${sel.length} 笔` : '逐笔扣款';
+    deductBtn.disabled = sel.length === 0;
   }
 
   function render(): void {
@@ -862,56 +879,86 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
       const empty = uiEmpty({ icon: 'credit-card', title: '没有待扣的账', desc: '用花呗 / 先用后付 / 分期 / 白条记账时，账会先进这里等扣款。' });
       listEl.appendChild(empty);
       foot.style.display = 'none';
+      foot2.style.display = 'none';
       return;
     }
     foot.style.display = '';
-    for (const row of rows) {
-      const p = data.pendingDeductions.find((x) => x.id === row.id);
-      if (!p) continue;
-      const el = document.createElement('div');
-      el.className = 'bz-acc-pending-row';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = row.selected;
-      cb.addEventListener('change', () => {
-        row.selected = cb.checked;
-        syncBtnLabel();
+    foot2.style.display = '';
+    // 按月分组（月头 = 合计 + 一键选本月）——「以月为单位记总账」的挑选面
+    const byMonth = new Map<string, PendingDeduction[]>();
+    for (const p of pendings) {
+      const m = (p.date ?? '').slice(0, 7) || '未知月份';
+      const list = byMonth.get(m);
+      if (list) list.push(p);
+      else byMonth.set(m, [p]);
+    }
+    for (const [month, items] of byMonth) {
+      const sum = items.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      const head = document.createElement('div');
+      head.className = 'bz-acc-pending-month';
+      const label = document.createElement('span');
+      label.textContent = `${month} · ${items.length} 笔 · ${money(sum)}`;
+      const pickBtn = document.createElement('button');
+      pickBtn.className = 'bz-acc-pending-pick';
+      const allPicked = items.every((p) => rows.find((r) => r.id === p.id)?.selected);
+      pickBtn.textContent = allPicked ? '取消本月' : '选本月';
+      pickBtn.addEventListener('click', () => {
+        const target = !allPicked;
+        for (const p of items) {
+          const r = rows.find((x) => x.id === p.id);
+          if (r) r.selected = target;
+        }
+        render();
       });
-      const label = document.createElement('div');
-      label.className = 'bz-acc-pending-main';
-      const itemName = document.createElement('span');
-      itemName.className = 'bz-acc-pending-item';
-      itemName.textContent = p.itemName;
-      const meta = document.createElement('span');
-      meta.className = 'bz-acc-pending-meta';
-      meta.textContent = `${p.date} · ${p.paymentMethod}`;
-      const amt = document.createElement('span');
-      amt.className = 'bz-acc-pending-amt';
-      amt.textContent = money(p.amount);
-      label.append(itemName, meta, amt);
-      const cancelB = document.createElement('button');
-      cancelB.className = 'bz-icon-btn bz-touch-target';
-      cancelB.title = '不再扣这笔';
-      cancelB.textContent = '✕';
-      cancelB.addEventListener('click', () => {
-        void (async () => {
-          const ok = await openFlowDialog({
-            title: '不再扣这笔？',
-            message: `${p.itemName} ${money(p.amount)}（${p.paymentMethod}）\n只取消待扣，原流水保留；余额不动。`,
-            actions: [
-              { label: '保留', value: 'keep' },
-              { label: '不再扣', value: 'cancel', danger: true },
-            ],
-            className: 'bz-acc-flow-dialog',
-          });
-          if (ok !== 'cancel') return;
-          await cancelPending(p.id, '手动取消');
-          notice(`已取消待扣：${p.itemName}`, 'info');
-          await reloadAndRender();
-        })();
-      });
-      el.append(cb, label, cancelB);
-      listEl.appendChild(el);
+      head.append(label, pickBtn);
+      listEl.appendChild(head);
+      for (const p of items) {
+        const row = rows.find((r) => r.id === p.id)!;
+        const el = document.createElement('div');
+        el.className = 'bz-acc-pending-row';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = row.selected;
+        cb.addEventListener('change', () => {
+          row.selected = cb.checked;
+          syncBtnLabel();
+        });
+        const label2 = document.createElement('div');
+        label2.className = 'bz-acc-pending-main';
+        const itemName = document.createElement('span');
+        itemName.className = 'bz-acc-pending-item';
+        itemName.textContent = p.itemName;
+        const meta = document.createElement('span');
+        meta.className = 'bz-acc-pending-meta';
+        meta.textContent = `${p.date.slice(5)} · ${p.paymentMethod}`;
+        const amt = document.createElement('span');
+        amt.className = 'bz-acc-pending-amt';
+        amt.textContent = money(p.amount);
+        label2.append(itemName, meta, amt);
+        const cancelB = document.createElement('button');
+        cancelB.className = 'bz-icon-btn bz-touch-target';
+        cancelB.title = '不再扣这笔';
+        cancelB.textContent = '✕';
+        cancelB.addEventListener('click', () => {
+          void (async () => {
+            const ok = await openFlowDialog({
+              title: '不再扣这笔？',
+              message: `${p.itemName} ${money(p.amount)}（${p.paymentMethod}）\n只取消待扣，原流水保留；余额不动。`,
+              actions: [
+                { label: '保留', value: 'keep' },
+                { label: '不再扣', value: 'cancel', danger: true },
+              ],
+              className: 'bz-acc-flow-dialog',
+            });
+            if (ok !== 'cancel') return;
+            await cancelPending(p.id, '手动取消');
+            notice(`已取消待扣：${p.itemName}`, 'info');
+            await reloadAndRender();
+          })();
+        });
+        el.append(cb, label2, cancelB);
+        listEl.appendChild(el);
+      }
     }
     syncBtnLabel();
   }
@@ -925,15 +972,20 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
     await refreshPanel();
   }
 
-  deductBtn.addEventListener('click', () => {
-    const ids = rows.filter((r) => r.selected).map((r) => r.id);
+  function doDeduct(merged: boolean): void {
+    const ids = selectedRows().map((r) => r.id);
     if (!ids.length) return;
     void (async () => {
       try {
-        const { done, total, snapshot } = await deductPendings(ids, deductAccount, dateInp.value || undefined);
+        const { done, total, snapshot } = await deductPendings(ids, deductAccount, dateInp.value || undefined, {
+          merged,
+          note: merged ? `延迟扣款汇总: ${presetMethod ?? '多方式'} ${ids.length} 笔（${dateInp.value || todayKey()}）` : undefined,
+        });
         close();
         notifyUndo(
-          `已扣款 ${done} 笔 共 ${money(total)}（${deductAccount}）`,
+          merged
+            ? `已整体扣除 ${done} 笔 共 ${money(total)}（${deductAccount}，一笔汇总）`
+            : `已扣款 ${done} 笔 共 ${money(total)}（${deductAccount}）`,
           () => {
             void (async () => {
               await restoreDeleteSnapshot(snapshot);
@@ -948,7 +1000,10 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
         notice(e instanceof Error ? e.message : String(e), 'warning');
       }
     })();
-  });
+  }
+
+  mergedBtn.addEventListener('click', () => doDeduct(true));
+  deductBtn.addEventListener('click', () => doDeduct(false));
 
   render();
 }

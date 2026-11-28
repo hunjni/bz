@@ -336,8 +336,21 @@ export interface DeductResult {
   snapshot: DeleteSnapshot;
 }
 
-/** 扣款：把选中的待扣款从 account 扣掉（单笔与批量同走这里；type 按笔数区分，与宏一致） */
-export async function deductPendings(ids: string[], account: string, deductDate?: string): Promise<DeductResult> {
+export interface DeductOpts {
+  /** 合并扣款（「以月为单位记总账、整体扣除」）：一笔变动扣总额，不逐笔写变动 */
+  merged?: boolean;
+  /** 合并那笔变动的备注（缺省自动生成「延迟扣款汇总: 花呗 N 笔」） */
+  note?: string;
+}
+
+/** 扣款：把选中的待扣款从 account 扣掉（单笔与批量同走这里；type 按笔数区分，与宏一致）。
+ *  merged = 整体扣除：余额只动一次、只写一条汇总变动，逐笔仍回填 deducted 状态。 */
+export async function deductPendings(
+  ids: string[],
+  account: string,
+  deductDate?: string,
+  opts?: DeductOpts
+): Promise<DeductResult> {
   if (!ids.length) throw new Error('没有选中要扣的账');
   if (!account) throw new Error('缺少扣款账户');
   const ts = new Date().toISOString();
@@ -375,6 +388,26 @@ export async function deductPendings(ids: string[], account: string, deductDate?
         origin.deductedDate = date;
         origin.deductedAccount = account;
       }
+      if (!opts?.merged) {
+        data.transferRecords.push(
+          transferOf(data, {
+            id: genId(),
+            timestamp: ts,
+            date,
+            fromAccount: account,
+            toAccount: '外部',
+            amount,
+            notes: `延迟扣款: ${p.itemName} (${p.paymentMethod})`,
+            type: batch ? 'batch_delayed_deduction' : 'delayed_deduction',
+            recordId: p.recordId,
+          })
+        );
+      }
+      done++;
+    }
+    if (opts?.merged) {
+      // 一笔汇总变动（「记总账」的可见形态：账户明细里一条「延迟扣款汇总」）
+      const methods = [...new Set(list.map((p) => p.paymentMethod))];
       data.transferRecords.push(
         transferOf(data, {
           id: genId(),
@@ -382,13 +415,11 @@ export async function deductPendings(ids: string[], account: string, deductDate?
           date,
           fromAccount: account,
           toAccount: '外部',
-          amount,
-          notes: `延迟扣款: ${p.itemName} (${p.paymentMethod})`,
+          amount: need,
+          notes: opts.note || `延迟扣款汇总: ${methods.join('/')} ${list.length} 笔`,
           type: batch ? 'batch_delayed_deduction' : 'delayed_deduction',
-          recordId: p.recordId,
         })
       );
-        done++;
     }
     return { done, total, snapshot };
   });

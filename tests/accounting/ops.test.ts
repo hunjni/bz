@@ -156,6 +156,31 @@ describe('deductPendings / cancelPending', () => {
     expect(undone.pendingDeductions[0].status).toBe('pending');
   });
 
+  it('合并扣款（以月记总账）：余额只动一次、只写一条汇总变动，逐笔仍回填 deducted', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'a', amount: 10, paymentMethod: '花呗' });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'b', amount: 20.5, paymentMethod: '花呗' });
+    const ids = (await loadAccounting()).pendingDeductions.map((p) => p.id);
+    const { done, total, snapshot } = await deductPendings(ids, '余额宝', '2026-12-01', { merged: true });
+    expect(done).toBe(2);
+    expect(total).toBeCloseTo(30.5);
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBeCloseTo(69.5); // 只动一次
+    // 变动只有一条汇总（延迟扣款汇总），不是逐笔两条
+    const merged = d.transferRecords.filter((tr) => tr.type === 'batch_delayed_deduction');
+    expect(merged).toHaveLength(1);
+    expect(merged[0].amount).toBeCloseTo(30.5);
+    expect(merged[0].notes).toContain('花呗');
+    expect(d.pendingDeductions.every((p) => p.status === 'deducted')).toBe(true);
+    await restoreDeleteSnapshot(snapshot);
+    const undone = await loadAccounting();
+    expect(undone.accounts['余额宝']).toBe(100);
+    expect(undone.pendingDeductions.every((p) => p.status === 'pending')).toBe(true);
+    expect(undone.transferRecords.filter((tr) => tr.type === 'batch_delayed_deduction')).toHaveLength(0);
+  });
+
   it('批量扣款余额不足整单拒绝；取消待扣不动余额', async () => {
     const vault = new MockVault();
     await makeApp(vault);

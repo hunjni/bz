@@ -8381,6 +8381,10 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 }
 
 /* 待扣款行 */
+.bz-acc-prow { cursor: pointer; }
+@media (hover: hover) {
+.bz-acc-prow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); border-radius: 8px; }
+}
 .bz-acc-prow, .bz-acc-mrow {
   display: grid; grid-template-columns: 1fr auto auto; gap: 8px;
   align-items: baseline; padding: 5px 4px; font-size: 13px;
