@@ -303,14 +303,21 @@ export function isInvestmentRecord(r: AccountingRecord): boolean {
 export function spendBreakdown(data: AccountingData, year: string, month?: string): SpendBreakdown {
   let total = 0;
   let income = 0;
+  // 非股票账户的利息/增值流水（按期间净额，2026-11-28 用户确认：利息收入计入收入、
+  // 亏损计入支出；与股票差额各自落边后相加）
+  let interestNet = 0;
   const byCat = new Map<string, CategorySpend>();
   const byIncomeCat = new Map<string, CategorySpend>();
   for (const r of data.records ?? []) {
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
-    if (isInvestmentRecord(r)) continue; // 投资本金类（买股）不算消费
-    if (r.category === '收入' && isInvestPnlRecord(r)) continue; // 各账户利息/增值调整 → 投资盈亏单列
+    if (isInvestmentRecord(r)) continue; // 投资本金类（买股）与股票盈亏流水不算消费——股票走差额法
+    if (r.category === '收入' && isInvestPnlRecord(r)) {
+      // 非股票账户的利息/增值（银行利息分类等）：期间净额，落投资收入/支出一侧
+      interestNet += recordAmount(r);
+      continue;
+    }
     const amount = recordAmount(r);
     const cat = mainCategoryOf(r);
     if (r.category === '支出') {
@@ -335,10 +342,10 @@ export function spendBreakdown(data: AccountingData, year: string, month?: strin
   }
   const categories = [...byCat.values()].sort((a, b) => b.amount - a.amount);
   const incomeCategories = [...byIncomeCat.values()].sort((a, b) => b.amount - a.amount);
-  // 投资两行 = 差额法总盈亏（全量口径，不随年/月筛选变；2026-11-28 用户纠错后统一）
-  const pnl = stockTotalPnl(data).pnl;
-  const investExpense = pnl < 0 ? Math.abs(pnl) : 0;
-  const investIncome = pnl > 0 ? pnl : 0;
+  // 投资两行 = 股票差额法总盈亏（全量，不随年/月筛选变）+ 其他账户利息期间净额，各自落一边
+  const stockPnl = stockTotalPnl(data).pnl;
+  const investExpense = (stockPnl < 0 ? Math.abs(stockPnl) : 0) + (interestNet < 0 ? Math.abs(interestNet) : 0);
+  const investIncome = (stockPnl > 0 ? stockPnl : 0) + (interestNet > 0 ? interestNet : 0);
   total += investExpense;
   income += investIncome;
   return { total, income, categories, incomeCategories, investExpense, investIncome };

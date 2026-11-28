@@ -179,6 +179,7 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     rec({ category: '支出', date: '2026-11-03', amount: 9.9, cancelled: true }),          // 撤销不计
     rec({ category: '收入', date: '2026-11-01', amount: 5000, subCategory: '工资' }),
     rec({ category: '收入', date: '2026-07-22', amount: 500, place: '股票', subCategory: '投资' }),      // 股票盈余
+    rec({ category: '收入', date: '2026-07-23', amount: 81.59, place: '建行活期存款', subCategory: '银行利息' }), // 其他账户利息 → 投资收入（期间净额）
     rec({ category: '收入', date: '2026-08-08', amount: -300, place: '股票', subCategory: '投资' }),    // 股票亏损
     rec({ category: '支出', date: '2025-12-31', amount: 888, subCategory: '餐饮 - 聚餐' }), // 去年
     rec({ category: '支出', date: '2026-01-08', amount: 3690, subCategory: '投资', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 3690, totalAmount: 3690 } }), // 投资买入 → 不算消费
@@ -189,9 +190,9 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     expect(bd.total).toBeCloseTo(235.61); // 投资买入不算消费
     expect(bd.incomeCategories.map((c) => c.category)).toEqual(['工资']); // 增值调整不算收入
     // 股票净盈余按期间落一边：-300 亏损 + 500 盈利 = +200 → 投资收入 200 / 投资支出 0
-    expect(bd.investIncome).toBeCloseTo(1200); // 500 - 300 + 1000 净盈余
+    expect(bd.investIncome).toBeCloseTo(1281.59); // 股票净盈余 1200 + 建行利息 81.59（各自落边）
     expect(bd.investExpense).toBe(0);
-    expect(bd.income).toBeCloseTo(6200); // 5000 + 投资盈余 1200
+    expect(bd.income).toBeCloseTo(6281.59); // 5000 + 投资盈余 1200 + 利息 81.59
     expect(bd.categories[0]).toEqual({ category: '数码产品', count: 1, amount: 100 });
     expect(bd.categories.map((c) => c.category)).toEqual(['数码产品', '餐饮', '未分类', '日常用品']);
   });
