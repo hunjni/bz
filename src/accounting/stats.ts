@@ -265,10 +265,14 @@ export interface SpendBreakdown {
   categories: CategorySpend[];
   /** 收入主分类明细（金额降序；不含投资盈亏） */
   incomeCategories: CategorySpend[];
-  /** 投资支出 = 股票期间净亏损（盈余期为 0）——「亏损记支出」 */
+  /** 投资支出 = 股票差额亏损 + 其他账户利息净亏损（各自落边后相加） */
   investExpense: number;
-  /** 投资收入 = 股票期间净盈余（亏损期为 0）——「盈余记收入」 */
+  /** 投资收入 = 股票差额盈余 + 其他账户利息净盈余（各自落边后相加） */
   investIncome: number;
+  /** 股票差额盈亏（全量：汇总 − 累计净转入；正盈余负亏损） */
+  stockPnl: number;
+  /** 其他账户利息/增值期间净额（正盈余负亏损） */
+  interestNet: number;
 }
 
 /** 主分类提取（无子分类杠的直接是分类名；空归「未分类」） */
@@ -348,7 +352,7 @@ export function spendBreakdown(data: AccountingData, year: string, month?: strin
   const investIncome = (stockPnl > 0 ? stockPnl : 0) + (interestNet > 0 ? interestNet : 0);
   total += investExpense;
   income += investIncome;
-  return { total, income, categories, incomeCategories, investExpense, investIncome };
+  return { total, income, categories, incomeCategories, investExpense, investIncome, stockPnl, interestNet };
 }
 
 /** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */

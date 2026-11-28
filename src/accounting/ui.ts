@@ -65,7 +65,9 @@ import {
   stockTotalPnl,
   investPnlStats,
   investPnlRecordsOf,
+  investPnlAccountOf,
   stockPnlRecords,
+  type SpendBreakdown,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
@@ -1526,24 +1528,47 @@ export async function openSpendReport(app: App): Promise<void> {
   /** 投资净额行（「亏损记支出、盈余记收入」）。
    *  数字 = 差额法总盈亏（汇总 − 累计净转入，全量口径不随年/月筛选变——流水口径
    *  被历史对市值的调整污染，用户 2026-11-28 纠错）；下钻 = 账户汇总。 */
-  function investRow(bd: { investExpense: number; investIncome: number }, kind: '支出' | '收入', yearMonth: string | undefined): HTMLElement | null {
-    const tot = stockTotalPnl(data);
-    const loss = tot.pnl < 0;
-    if (kind === '支出' && !loss) return null;
-    if (kind === '收入' && loss) return null;
-    if (tot.pnl === 0) return null;
-    const row = document.createElement('button');
-    row.className = 'bz-acc-report-row';
-    row.title = '查看各账户盈亏汇总';
-    const name = document.createElement('span');
-    name.className = 'bz-acc-report-name';
-    name.textContent = loss ? '投资盈亏（累计亏损）' : '投资盈亏（累计盈余）';
-    const amt = document.createElement('span');
-    amt.className = 'bz-acc-report-amt' + (loss ? '' : ' is-income');
-    amt.textContent = money(Math.abs(tot.pnl));
-    row.append(name, amt);
-    row.addEventListener('click', () => void openInvestPnlDetail(app, year, yearMonth));
-    return row;
+  /** 投资两源各自落一行（2026-11-28 用户要求拆开）：股票=差额法累计、利息=期间净额。
+   *  亏损行只在支出 tab、盈余行只在收入 tab。 */
+  function investRow(bd: SpendBreakdown, kind: '支出' | '收入', yearMonth: string | undefined): HTMLElement[] {
+    const out: HTMLElement[] = [];
+    // 股票差额行
+    if (bd.stockPnl !== 0) {
+      const loss = bd.stockPnl < 0;
+      if ((kind === '支出') === loss) {
+        const row = document.createElement('button');
+        row.className = 'bz-acc-report-row';
+        row.title = '打开股票明细（收益 tab）';
+        const name = document.createElement('span');
+        name.className = 'bz-acc-report-name';
+        name.textContent = loss ? '投资 · 股票（累计亏损）' : '投资 · 股票（累计盈余）';
+        const amt = document.createElement('span');
+        amt.className = 'bz-acc-report-amt' + (loss ? '' : ' is-income');
+        amt.textContent = money(Math.abs(bd.stockPnl));
+        row.append(name, amt);
+        row.addEventListener('click', () => void openStockDetail(app));
+        out.push(row);
+      }
+    }
+    // 利息行（非股票账户利息/增值期间净额）
+    if (bd.interestNet !== 0) {
+      const loss = bd.interestNet < 0;
+      if ((kind === '支出') === loss) {
+        const row = document.createElement('button');
+        row.className = 'bz-acc-report-row';
+        row.title = '查看各账户盈亏汇总';
+        const name = document.createElement('span');
+        name.className = 'bz-acc-report-name';
+        name.textContent = loss ? '投资 · 利息（净亏损）' : '投资 · 利息（净盈余）';
+        const amt = document.createElement('span');
+        amt.className = 'bz-acc-report-amt' + (loss ? '' : ' is-income');
+        amt.textContent = money(Math.abs(bd.interestNet));
+        row.append(name, amt);
+        row.addEventListener('click', () => void openInvestPnlDetail(app, year, yearMonth, '利息'));
+        out.push(row);
+      }
+    }
+    return out;
   }
 
   function render(): void {
@@ -1611,15 +1636,15 @@ export async function openSpendReport(app: App): Promise<void> {
     title.textContent = `${tab} · ${yearMonth ? year + ' 年 ' + month + ' 月' : year + ' 年'} · ${money(total)}`;
     body.appendChild(title);
     const cats = isExp ? bd.categories : bd.incomeCategories;
-    const inv = investRow(bd, tab, yearMonth);
-    if (!cats.length && !inv) {
+    const invs = investRow(bd, tab, yearMonth);
+    if (!cats.length && !invs.length) {
       const none = document.createElement('div');
       none.className = 'bz-acc-none';
       none.textContent = isExp ? '这个期间没有支出' : '这个期间没有收入';
       body.appendChild(none);
     } else {
       for (const c of cats) body.appendChild(catRow(tab, c, total, yearMonth));
-      if (inv) body.appendChild(inv);
+      for (const inv of invs) body.appendChild(inv);
     }
   }
 
@@ -1764,10 +1789,13 @@ export async function openSpendCategoryDetail(
 /* ---------- 消费汇总·股票盈亏明细 ---------- */
 
 /** 股票盈亏流水（投资行的下钻：增值/亏损调整与卖出盈亏逐笔；只读） */
-export async function openInvestPnlDetail(app: App, year: string, month: string | undefined): Promise<void> {
+export async function openInvestPnlDetail(app: App, year: string, month: string | undefined, kind?: '利息'): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
-  const st = investPnlStats(data.records, year, month);
+  const full = investPnlStats(data.records, year, month);
+  const st = kind === '利息'
+    ? { net: full.byAccount.filter((a) => a.account !== '股票').reduce((s, a) => s + a.amount, 0), byAccount: full.byAccount.filter((a) => a.account !== '股票'), records: full.records.filter((r) => investPnlAccountOf(r) !== '股票') }
+    : full;
 
   const box = document.createElement('div');
   box.className = 'bz-acc-detail';
@@ -1854,6 +1882,43 @@ export async function openInvestAccountDetail(
       a.className = 'bz-acc-detail-amt';
       a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
       row.append(d, w, a);
+      // 行右键/长按：改金额 / 删除明细（不动余额）——清理误记利息的入口（2026-11-28）
+      attachItemActions(row, [
+        { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, r, async () => { await refreshPanel(); await openInvestPnlDetail(app, year, month, '利息'); }) },
+        {
+          icon: 'trash-2', label: '删除明细（不动余额）', kind: 'danger',
+          onClick: () => {
+            void (async () => {
+              const ok = await openFlowDialog({
+                title: '删除这条明细？',
+                message: `${r.date ?? ''} ${r.itemName ?? ''} ${money(recordAmount(r))}
+只删明细记录，账户余额不动；统计即时重算，删错可撤销。`,
+                actions: [
+                  { label: '保留', value: 'keep' },
+                  { label: '删除', value: 'delete', danger: true },
+                ],
+                className: 'bz-acc-flow-dialog',
+              });
+              if (ok !== 'delete') return;
+              const out = await deleteRecordDetailOnly(r.id);
+              if (!out) return;
+              notifyUndo(
+                `已删除明细「${out.itemName}」（余额不动）`,
+                () => {
+                  void (async () => {
+                    await restoreDeleteSnapshot(out.snapshot);
+                    notice('已恢复这条明细', 'info');
+                    await refreshPanel();
+                  })();
+                },
+                { type: 'restore' }
+              );
+              await openInvestPnlDetail(app, year, month, '利息');
+              await refreshPanel();
+            })();
+          },
+        },
+      ], { sheetTitle: r.itemName ?? '', sheetSub: `${r.date ?? ''} · ${money(recordAmount(r))}` });
       list.appendChild(row);
     }
   }
