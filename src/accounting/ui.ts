@@ -1765,6 +1765,8 @@ function openChangeCategoryModal(
       const subCategory = sub ? `${main} - ${sub}` : main;
       void (async () => {
         try {
+          // 手输的新子分类记进联想表（与记账表单共用一张表，永久保留；失败不拦改类别）
+          if (sub) { try { await ensureSubcategory(main, sub); } catch { /* 忽略 */ } }
           const { count, snapshot } = await updateRecordCategory(ids, subCategory);
           close();
           notifyUndo(
