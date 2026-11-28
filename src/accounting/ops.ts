@@ -14,6 +14,7 @@
  * 动**任何数据之前**先抛（宏是先落记录再验余额、失败留下孤记录——bz 不抄这个 bug）。
  */
 import { mutateAccounting } from './data';
+import { isInvestmentRecord } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type {
   AccountMap,
@@ -776,6 +777,67 @@ export async function addManualTransfer(input: ManualTransferInput): Promise<Tra
     };
     data.transferRecords.push(t);
     return t;
+  });
+}
+/* ---------- 股票历史明细结转清理（2026-11-28 用户要求） ---------- */
+
+export interface ConsolidateResult {
+  removedTransfers: number;
+  removedRecords: number;
+  /** 结转净转入（= 清理前的累计净转入，锁定差额法总盈亏不变） */
+  netIn: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 股票历史明细结转：删掉股票相关的全部明细（转款变动 + 投资类流水），余额与持仓
+ *  一概不动；用一条「期初结转」净转入锁定清理前的差额法总盈亏（汇总 − 净转入）。
+ *  之后新明细从零实际记录，「明细汇总 vs 转账+总金额差额」两边可对账。 */
+export async function consolidateStockHistory(): Promise<ConsolidateResult> {
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    // 1) 清理前的累计净转入（transfer 类型，与 stockTotalPnl 同口径）
+    let netIn = 0;
+    for (const tr of data.transferRecords) {
+      if (tr.type !== 'transfer') continue;
+      const amount = Number(tr.amount) || 0;
+      if (tr.toAccount === '股票' && tr.fromAccount !== '股票') netIn += amount;
+      else if (tr.fromAccount === '股票' && tr.toAccount !== '股票') netIn -= amount;
+    }
+    // 2) 删全部涉股转款变动（含 stock_buy/sell、补录）
+    let removedTransfers = 0;
+    data.transferRecords = data.transferRecords.filter((tr) => {
+      const touch = tr.fromAccount === '股票' || tr.toAccount === '股票';
+      if (touch) removedTransfers++;
+      return !touch;
+    });
+    // 3) 删全部涉股投资流水（收入类调整/盈亏 + 买入记录），只删明细不动余额
+    let removedRecords = 0;
+    data.records = data.records.filter((r) => {
+      const touch = isInvestmentRecord(r) && (r.place === '股票' || r.paymentChannel === '股票');
+      if (touch) removedRecords++;
+      return !touch;
+    });
+    // 4) 一条「期初结转」锁定净转入
+    if (netIn !== 0) {
+      data.transferRecords.push({
+        id: genId(),
+        timestamp: ts,
+        date: todayKey(),
+        fromAccount: '外部',
+        toAccount: '股票',
+        amount: netIn,
+        notes: '期初结转（历史明细清理，净转入合计）',
+        type: 'transfer',
+      });
+    }
+    return { removedTransfers, removedRecords, netIn, snapshot };
   });
 }
 /* ---------- 删除（单笔可逆） ---------- */

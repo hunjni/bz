@@ -38,6 +38,7 @@ import {
   updateTransferAmount,
   deleteTransferRecord,
   addManualTransfer,
+  consolidateStockHistory,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -1952,7 +1953,11 @@ export async function openStockDetail(app: App): Promise<void> {
   transferBtn.className = 'bz-btn bz-btn--primary';
   transferBtn.textContent = '转出';
   transferBtn.addEventListener('click', () => void openTransferDialog(app, { from: '股票' }));
-  foot.append(sellBtn, transferBtn);
+  const cleanBtn = document.createElement('button');
+  cleanBtn.className = 'bz-btn';
+  cleanBtn.textContent = '清理结转';
+  cleanBtn.addEventListener('click', () => void confirmConsolidateStock(app, render));
+  foot.append(sellBtn, transferBtn, cleanBtn);
   box.appendChild(foot);
 
   uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: '股票 · 资金变动' });
@@ -2539,4 +2544,47 @@ async function confirmEditRecordAmount(
     })();
   });
   requestAnimationFrame(() => amountInp.focus());
+}
+
+/* ---------- 股票历史明细结转清理 ---------- */
+
+/** 清理结转（双确认）：删股票全部历史明细（转款变动 + 投资流水），余额/持仓不动，
+ *  一条「期初结转」锁定当前差额法总盈亏；之后明细从零实际记录，两边可对账。 */
+async function confirmConsolidateStock(app: App, onDone: () => Promise<void>): Promise<void> {
+  const res = await openFlowDialog({
+    title: '清理股票历史明细并结转？',
+    message:
+      '将删除股票的全部历史明细（转款变动 + 投资流水），现金与持仓余额一概不动；' +
+      '用一条「期初结转」锁定当前总盈亏（汇总 − 累计净转入）。\n' +
+      '之后的转款/收益从零实际记录，明细汇总就能与转账和总金额差额对账。删错可整体撤销。',
+    actions: [
+      { label: '取消', value: 'keep' },
+      { label: '清理结转', value: 'clean', danger: true },
+    ],
+    className: 'bz-acc-flow-dialog',
+  });
+  if (res !== 'clean') return;
+  const out = await consolidateStockHistory();
+  closeAllStockModals();
+  notifyUndo(
+    `已清理 ${out.removedTransfers} 条转款、${out.removedRecords} 条流水；期初结转净转入 ${money(out.netIn)}，总盈亏不变`,
+    () => {
+      void (async () => {
+        await restoreDeleteSnapshot(out.snapshot);
+        notice('已恢复全部历史明细', 'info');
+        await refreshPanel();
+      })();
+    },
+    { type: 'restore', duration: 10000 }
+  );
+  await onDone();
+  await refreshPanel();
+}
+
+/** 关掉股票明细弹窗本体（结转后由外层重开；弹窗壳是本域自建的遮罩面板） */
+function closeAllStockModals(): void {
+  document.querySelectorAll('.bz-acc-detail-popup').forEach((p) => {
+    const mask = p.closest('.bz-overlay-mask');
+    mask?.remove();
+  });
 }
