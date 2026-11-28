@@ -15,6 +15,7 @@ import {
   deductPendings,
   cancelPending,
   deleteRecord,
+  updateRecordAmount,
   restoreDeleteSnapshot,
   todayKey,
 } from '../../src/accounting/ops';
@@ -233,6 +234,33 @@ describe('deleteRecord（删除回滚）', () => {
     expect(d.pendingDeductions.length).toBe(0);
     expect(d.accounts['余额宝']).toBe(50);
     expect(d.transferRecords.some((t) => t.type === 'undo_deduction')).toBe(true);
+  });
+
+  it('改金额（部分退款）：待扣同步改；即时支出差额退回账户；股票拒改', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 50, 股票: 200 } });
+    // 花呗待扣中：改小，待扣同步、不动余额
+    await addRecord({ date: todayKey(), category: '支出', itemName: '外卖', amount: 50, paymentMethod: '花呗' });
+    let rec = (await loadAccounting()).records[0];
+    await updateRecordAmount(rec.id, 30);
+    let d = await loadAccounting();
+    expect(d.records[0].amount).toBe(30);
+    expect(d.pendingDeductions[0].amount).toBe(30);
+    expect(d.accounts['余额宝']).toBe(50);
+    // 即时支出：改小 30→20，10 元退回账户 + 审计变动
+    await addRecord({ date: todayKey(), category: '支出', itemName: '硅胶铲', amount: 30, paymentChannel: '余额宝' });
+    rec = (await loadAccounting()).records.find((r) => r.itemName === '硅胶铲')!;
+    await updateRecordAmount(rec.id, 20);
+    d = await loadAccounting();
+    const r2 = d.records.find((r) => r.itemName === '硅胶铲')!;
+    expect(r2.amount).toBe(20);
+    expect(d.accounts['余额宝']).toBeCloseTo(50 - 20); // 50 种子 −20 实付（退回 10）
+    expect(d.transferRecords.some((tr) => tr.notes.includes('金额修改'))).toBe(true);
+    // 股票拒改
+    await addRecord({ date: todayKey(), category: '支出', itemName: '买入X', amount: 100, paymentChannel: '股票', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 100, totalAmount: 100 } });
+    const stock = (await loadAccounting()).records.find((r) => r.itemName === '买入X')!;
+    await expect(updateRecordAmount(stock.id, 50)).rejects.toThrow('不支持改金额');
   });
 
   it('股票买入删除：现金加回股票账户、持仓减除（清仓删键）', async () => {

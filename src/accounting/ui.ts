@@ -31,6 +31,7 @@ import {
   deductPendings,
   cancelPending,
   deleteRecord,
+  updateRecordAmount,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -957,6 +958,50 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
           })();
         });
         el.append(cb, label2, cancelB);
+        // 单笔右键菜单 / 移动长按（2026-11-28 用户要求）：改金额（部分退款）与删除记账
+        attachItemActions(el, [
+          { icon: 'pencil-line', label: '改金额', onClick: () => void openEditAmountModal(app, p, reloadAndRender) },
+          {
+            icon: 'trash-2',
+            label: '删除记账',
+            kind: 'danger',
+            onClick: () => {
+              void (async () => {
+                const ok = await openFlowDialog({
+                  title: '删除这笔记账？',
+                  message: `${p.itemName} ${money(p.amount)}（${p.date} · ${p.paymentMethod}）\n整条流水删除，花呗待付款里同步消失；删错可撤销。`,
+                  actions: [
+                    { label: '保留', value: 'keep' },
+                    { label: '删除', value: 'delete', danger: true },
+                  ],
+                  className: 'bz-acc-flow-dialog',
+                });
+                if (ok !== 'delete') return;
+                const out = await deleteRecord(p.recordId);
+                if (!out) {
+                  notice('找不到对应的记账流水（可能已删）', 'warning');
+                  await reloadAndRender();
+                  return;
+                }
+                notifyUndo(
+                  `已删除「${p.itemName}」，待扣同步取消`,
+                  () => {
+                    void (async () => {
+                      await restoreDeleteSnapshot(out.snapshot);
+                      notice('已恢复这笔记账', 'info');
+                      await refreshPanel();
+                    })();
+                  },
+                  { type: 'restore' }
+                );
+                await reloadAndRender();
+              })();
+            },
+          },
+        ], {
+          sheetTitle: p.itemName,
+          sheetSub: `${p.date} · ${p.paymentMethod} · ${money(p.amount)}`,
+        });
         listEl.appendChild(el);
       }
     }
@@ -1103,4 +1148,76 @@ async function confirmDeleteRecord(app: App, rec: AccountingRecord): Promise<voi
     { type: 'restore' }
   );
   await refreshPanel();
+}
+
+/* ---------- 改金额（部分退款） ---------- */
+
+/** 改一笔流水的金额（待扣列表右键「改金额」）：流水与待扣同步改，差额按规则进/出账户 */
+async function openEditAmountModal(
+  app: App,
+  pending: import('./types').PendingDeduction,
+  onDone: () => Promise<void>
+): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const record = data.records.find((r) => r.id === pending.recordId);
+  if (!record) {
+    notice('找不到对应的记账流水（可能已删）', 'warning');
+    return;
+  }
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = `${record.date ?? ''} · ${record.itemName ?? ''} · 现 ${money(recordAmount(record))}`;
+  box.appendChild(head);
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(recordAmount(record)) });
+  box.appendChild(uiField({ label: '改为', control: amountInp, desc: '部分退款就改成实际金额；待扣金额同步更新，差额自动进/出资金账户' }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '改金额';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '改记账金额' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const n = Number(amountInp.value);
+    if (!Number.isFinite(n) || n <= 0) { errLine.textContent = '金额要大于 0（全额退款请直接删除这笔）'; return; }
+    void (async () => {
+      try {
+        const out = await updateRecordAmount(pending.recordId, n);
+        if (!out) { errLine.textContent = '找不到这条流水'; return; }
+        close();
+        notice(`已改金额：${record.itemName ?? ''} ${money(out.old)} → ${money(n)}`, 'success');
+        notifyUndo(
+          `已改金额：${record.itemName ?? ''} ${money(out.old)} → ${money(n)}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已恢复原金额', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await onDone();
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
 }

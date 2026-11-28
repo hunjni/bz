@@ -8450,6 +8450,16 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 /* ---- 待扣款管理 ---- */
 .bz-acc-pending { display: flex; flex-direction: column; gap: 10px; }
 .bz-acc-pending-list { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+/* 月头（以月为单位记总账：合计 + 一键选本月） */
+.bz-acc-pending-month {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 8px 6px 4px; font-size: 12px; font-weight: 600; color: var(--bz-text-muted);
+}
+.bz-acc-pending-pick {
+  background: none; border: none; color: var(--bz-interactive-accent);
+  cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px;
+}
+.bz-acc-pending-pick:hover { text-decoration: underline; }
 .bz-acc-pending-row {
   display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
   padding: 7px 6px; border-radius: 8px;

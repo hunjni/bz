@@ -438,6 +438,86 @@ export async function cancelPending(id: string, reason?: string): Promise<boolea
   });
 }
 
+/* ---------- 改金额（部分退款场景，2026-11-28 用户要求） ---------- */
+
+export interface UpdateAmountResult {
+  old: number;
+  record: AccountingRecord;
+  snapshot: DeleteSnapshot;
+}
+
+/**
+ * 修改一笔流水的记账金额（如部分退款后改小），返回快照供撤销。联动规则：
+ *  - 待扣中的延迟扣款：pending.amount 同步改（还没扣，不动余额）；
+ *  - 已扣的差额：按收支方向回滚/补扣到扣款账户（写 'record' 审计变动）；
+ *  - 即时支付：差额直接进/出原资金账户（退款 = 加回）。
+ * 分期与股票记录拒改（拆条/持仓联动复杂，取消重记更稳）。
+ */
+export async function updateRecordAmount(id: string, newAmount: number): Promise<UpdateAmountResult | null> {
+  if (!Number.isFinite(newAmount) || newAmount <= 0) throw new Error('金额要大于 0（全额退款请直接删除这笔）');
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const record = data.records.find((r) => r.id === id);
+    if (!record) return null;
+    if (record.stockTransaction) throw new Error('股票交易记录不支持改金额（请删除后重记）');
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    const old = Number(record.amount) || 0;
+    const delta = newAmount - old;
+    if (delta === 0) throw new Error('金额没有变化');
+
+    const linkedPending = data.pendingDeductions.find((p) => p.recordId === id);
+    if (linkedPending?.installmentInfo && linkedPending.status === 'pending') {
+      throw new Error('分期记录不支持改金额（请取消这条待扣后删除重记）');
+    }
+
+    record.amount = newAmount;
+    record.unitPrice = newAmount;
+    record.totalPrice = newAmount;
+
+    const isIncome = record.category === '收入';
+    let account = '';
+    let needBalance = false;
+    if (record.isDelayedPayment) {
+      // 延迟扣款：待扣中的同步改金额（不动余额）；已扣的部分差额动扣款账户
+      const pending = data.pendingDeductions.find((p) => p.recordId === id && p.status === 'pending');
+      if (pending) pending.amount = newAmount;
+      const deductedPendings = data.pendingDeductions.filter((p) => p.recordId === id && p.status === 'deducted');
+      const deductedTotal = deductedPendings.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      if (record.deducted || deductedTotal > 0) {
+        account = record.deductedAccount || deductedPendings[0]?.deductedAccount || record.paymentChannel || '';
+        // 差额口径：已扣过的这笔，改金额后差额直接补扣/退回扣款账户（写审计变动）
+        needBalance = true;
+      }
+    } else {
+      account = isIncome ? record.place || record.paymentChannel || '' : record.paymentChannel || record.paymentMethod || '';
+      needBalance = !!(account && data.accounts[account] !== undefined);
+    }
+    if (needBalance && account && delta !== 0) {
+      applyBalance(data, account, isIncome ? delta : -delta);
+      data.transferRecords.push(
+        transferOf(data, {
+          id: genId(),
+          timestamp: ts,
+          date: todayKey(),
+          fromAccount: (isIncome ? delta < 0 : delta > 0) ? account : '外部',
+          toAccount: (isIncome ? delta < 0 : delta > 0) ? '外部' : account,
+          amount: Math.abs(delta),
+          notes: `金额修改: ${record.itemName ?? ''} ${old.toFixed(2)}→${newAmount.toFixed(2)}（差额${delta > 0 ? '补' : '退'}）`,
+          type: 'record',
+          recordId: record.id,
+        })
+      );
+    }
+    return { old, record, snapshot };
+  });
+}
+
 /* ---------- 删除（单笔可逆） ---------- */
 
 export interface DeleteSnapshot {
