@@ -300,23 +300,17 @@ export function isInvestmentRecord(r: AccountingRecord): boolean {
 /** 期间消费汇总：总额 + 主分类明细（支出；cancelled 不计）+ 收入对照。
  *  month 缺省 = 全年；month = '01'..'12'。投资类流水不计入（见 isInvestmentRecord）。
  */
-export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown {
+export function spendBreakdown(data: AccountingData, year: string, month?: string): SpendBreakdown {
   let total = 0;
   let income = 0;
-  let stockPnl = 0;
   const byCat = new Map<string, CategorySpend>();
   const byIncomeCat = new Map<string, CategorySpend>();
-  for (const r of records ?? []) {
+  for (const r of data.records ?? []) {
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
-    if (r.category === '收入' && isInvestPnlRecord(r)) {
-      // 投资盈亏（股票增值/亏损调整、卖出盈亏 + 各账户利息）：按期间净额落一边——
-      // 净盈余记投资收入、净亏损记投资支出，不逐笔/逐日抖动（2026-11-28 用户拍板；暂不含本金进出）
-      stockPnl += recordAmount(r);
-      continue;
-    }
-    if (isInvestmentRecord(r)) continue; // 投资本金类（如买股支出）不算消费
+    if (isInvestmentRecord(r)) continue; // 投资本金类（买股）不算消费
+    if (r.category === '收入' && isInvestPnlRecord(r)) continue; // 各账户利息/增值调整 → 投资盈亏单列
     const amount = recordAmount(r);
     const cat = mainCategoryOf(r);
     if (r.category === '支出') {
@@ -341,8 +335,10 @@ export function spendBreakdown(records: AccountingRecord[], year: string, month?
   }
   const categories = [...byCat.values()].sort((a, b) => b.amount - a.amount);
   const incomeCategories = [...byIncomeCat.values()].sort((a, b) => b.amount - a.amount);
-  const investExpense = stockPnl < 0 ? Math.abs(stockPnl) : 0;
-  const investIncome = stockPnl > 0 ? stockPnl : 0;
+  // 投资两行 = 差额法总盈亏（全量口径，不随年/月筛选变；2026-11-28 用户纠错后统一）
+  const pnl = stockTotalPnl(data).pnl;
+  const investExpense = pnl < 0 ? Math.abs(pnl) : 0;
+  const investIncome = pnl > 0 ? pnl : 0;
   total += investExpense;
   income += investIncome;
   return { total, income, categories, incomeCategories, investExpense, investIncome };

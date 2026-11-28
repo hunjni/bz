@@ -185,7 +185,7 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     rec({ category: '收入', date: '2026-06-19', amount: 1000, place: '股票', subCategory: '投资' }), // 增值调整 → 投资盈亏
   ];
   it('全年：总额 + 主分类明细降序 + 收入对照；撤销不计', () => {
-    const bd = spendBreakdown(records, '2026');
+    const bd = spendBreakdown({ records, accounts: { 股票: 1200 }, stocks: {}, transferRecords: [] } as unknown as AccountingData, '2026');
     expect(bd.total).toBeCloseTo(235.61); // 投资买入不算消费
     expect(bd.incomeCategories.map((c) => c.category)).toEqual(['工资']); // 增值调整不算收入
     // 股票净盈余按期间落一边：-300 亏损 + 500 盈利 = +200 → 投资收入 200 / 投资支出 0
@@ -196,9 +196,9 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     expect(bd.categories.map((c) => c.category)).toEqual(['数码产品', '餐饮', '未分类', '日常用品']);
   });
   it('按月过滤；无主分类杠归自身；空归未分类', () => {
-    const nov = spendBreakdown(records, '2026', '11');
+    const nov = spendBreakdown({ records, accounts: { 股票: 1200 }, stocks: {}, transferRecords: [] } as unknown as AccountingData, '2026', '11');
     expect(nov.total).toBeCloseTo(85.61);
-    const oct = spendBreakdown(records, '2026', '10');
+    const oct = spendBreakdown({ records, accounts: { 股票: 1200 }, stocks: {}, transferRecords: [] } as unknown as AccountingData, '2026', '10');
     expect(oct.total).toBeCloseTo(150);
     expect(oct.categories.map((c) => c.category)).toEqual(['数码产品', '未分类']);
   });

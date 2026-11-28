@@ -1553,7 +1553,7 @@ export async function openSpendReport(app: App): Promise<void> {
     tabHost.replaceChildren(tabChoice.el);
 
     const yearMonth = scope === '全年' ? undefined : month;
-    const bd = spendBreakdown(data.records, year, yearMonth);
+    const bd = spendBreakdown(data, year, yearMonth);
     body.replaceChildren();
 
     // 按月：月份行（点选切换当月统计）
