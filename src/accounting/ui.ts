@@ -35,6 +35,9 @@ import {
   updateRecordCategory,
   adjustStockHolding,
   sellStockHolding,
+  updateTransferAmount,
+  deleteTransferRecord,
+  addManualTransfer,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -2014,11 +2017,16 @@ export async function openStockDetail(app: App): Promise<void> {
     sellBtn.style.display = tab === '收益' ? '' : 'none';
     sellBtn.textContent = '卖出股票';
 
+    // 转款 tab 只看真转款（transfer；补录也是 transfer）；买卖（stock_buy/sell）归收益 tab
     const transfers = data.transferRecords
-      .filter((tr) => (tr.fromAccount === '股票' || tr.toAccount === '股票') && tr.type !== 'quick_adjust')
+      .filter((tr) => (tr.fromAccount === '股票' || tr.toAccount === '股票') && tr.type === 'transfer')
       .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
       .slice(0, 60);
     const pnl = stockPnlRecords(data.records);
+    const stockFlows = data.transferRecords
+      .filter((tr) => (tr.fromAccount === '股票' || tr.toAccount === '股票') && (tr.type === 'stock_buy' || tr.type === 'stock_sell'))
+      .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
+      .slice(0, 60);
 
     list.replaceChildren();
     if (tab === '转款') {
@@ -2040,15 +2048,20 @@ export async function openStockDetail(app: App): Promise<void> {
       s2.className = 'bz-acc-report-amt' + (net >= 0 ? ' is-income' : '');
       s2.textContent = `${net >= 0 ? '净转入 +' : '净转出 −'}${money(Math.abs(net))}`;
       st.append(s1, s2);
+      const addBtn = document.createElement('button');
+      addBtn.className = 'bz-acc-manage';
+      addBtn.textContent = '＋ 补录转款';
+      addBtn.addEventListener('click', () => void openManualTransferDialog(app));
+      st.appendChild(addBtn);
       statsBox.appendChild(st);
       if (!transfers.length) {
-        list.appendChild(uiEmpty({ icon: 'arrow-left-right', title: '还没有转款记录' }));
+        list.appendChild(uiEmpty({ icon: 'arrow-left-right', title: '还没有转款记录', desc: '历史转款没记过的，用「补录转款」补一条（只记明细，不动余额）。' }));
         return;
       }
       for (const tr of transfers) {
         const isIn = tr.toAccount === '股票' && tr.fromAccount !== '股票';
         const row = document.createElement('div');
-        row.className = 'bz-acc-detail-row' + (isIn ? ' is-in' : '');
+        row.className = 'bz-acc-detail-row';
         const d = document.createElement('span');
         d.className = 'bz-acc-detail-date';
         d.textContent = tr.date;
@@ -2060,6 +2073,41 @@ export async function openStockDetail(app: App): Promise<void> {
         a.className = 'bz-acc-detail-amt';
         a.textContent = `${isIn ? '+' : '−'}${money(tr.amount)}`;
         row.append(d, w, a);
+        // 行右键/长按（2026-11-28 用户要求）：改金额/删除——只改明细记录，余额不动
+        attachItemActions(row, [
+          { icon: 'pencil-line', label: '改金额', onClick: () => void openTransferEditModal(app, tr, render) },
+          {
+            icon: 'trash-2', label: '删除明细', kind: 'danger',
+            onClick: () => {
+              void (async () => {
+                const ok = await openFlowDialog({
+                  title: '删除这条转款明细？',
+                  message: `${tr.date} ${isIn ? '转入' : '转出'} ${money(tr.amount)}\n只删明细记录，余额不动；删错可撤销。`,
+                  actions: [
+                    { label: '保留', value: 'keep' },
+                    { label: '删除', value: 'delete', danger: true },
+                  ],
+                  className: 'bz-acc-flow-dialog',
+                });
+                if (ok !== 'delete') return;
+                const out = await deleteTransferRecord(tr.id);
+                if (!out) return;
+                notifyUndo(
+                  '已删除转款明细',
+                  () => {
+                    void (async () => {
+                      await restoreDeleteSnapshot(out.snapshot);
+                      notice('已恢复明细', 'info');
+                      await refreshPanel();
+                    })();
+                  },
+                  { type: 'restore' }
+                );
+                await render();
+              })();
+            },
+          },
+        ], { sheetTitle: `${isIn ? '转入' : '转出'} ${money(tr.amount)}`, sheetSub: tr.date });
         list.appendChild(row);
       }
       return;
@@ -2085,24 +2133,73 @@ export async function openStockDetail(app: App): Promise<void> {
     s4.textContent = `${net >= 0 ? '盈利 +' : '亏损 −'}${money(Math.abs(net))}`;
     st2.append(s3, s4);
     statsBox.appendChild(st2);
-    if (!pnl.length) {
+    // 买卖现金流（买入出手/卖出回款）也在收益 tab 逐笔可见
+    const mergeIdx = new Map<string, HTMLElement>();
+    const rowsData: { date: string; text: string; amount: number }[] = [];
+    for (const r of pnl) {
+      const amount = recordAmount(r);
+      rowsData.push({ date: r.date ?? '', text: r.itemName ?? '', amount });
+    }
+    for (const tr of stockFlows) {
+      const buy = tr.type === 'stock_buy';
+      rowsData.push({ date: tr.date, text: buy ? `买入出手（${tr.notes ?? ''}）` : `卖出回款（${tr.notes ?? ''}）`, amount: buy ? -Number(tr.amount) : Number(tr.amount) });
+    }
+    rowsData.sort((x, y) => (x.date < y.date ? 1 : -1));
+    if (!rowsData.length) {
       list.appendChild(uiEmpty({ icon: 'trending-up', title: '还没有股票收益流水' }));
       return;
     }
-    for (const r of pnl) {
-      const amount = recordAmount(r);
+    for (const item of rowsData) {
       const row = document.createElement('div');
-      row.className = 'bz-acc-detail-row' + (amount >= 0 ? ' is-in' : '');
+      row.className = 'bz-acc-detail-row' + (item.amount >= 0 ? ' is-in' : '');
       const d = document.createElement('span');
       d.className = 'bz-acc-detail-date';
-      d.textContent = r.date ?? '';
+      d.textContent = item.date;
       const w = document.createElement('span');
       w.className = 'bz-acc-detail-what';
-      w.textContent = `${r.itemName ?? ''}${r.notes ? ' · ' + r.notes : ''}`;
+      w.textContent = item.text;
       const a = document.createElement('span');
       a.className = 'bz-acc-detail-amt';
-      a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
+      a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
       row.append(d, w, a);
+      // 收入类流水行挂既有改金额/删除记账；买卖变动行只读（走明细修订在转款外无入口，删除在记录级）
+      const pnlRec = pnl.find((r) => r.date === item.date && (r.itemName ?? '') === item.text);
+      if (pnlRec) {
+        attachItemActions(row, [
+          { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, pnlRec, render) },
+          {
+            icon: 'trash-2', label: '删除记账', kind: 'danger',
+            onClick: () => {
+              void (async () => {
+                const ok = await openFlowDialog({
+                  title: '删除这笔记账？',
+                  message: `${pnlRec.date ?? ''} ${pnlRec.itemName ?? ''} ${money(recordAmount(pnlRec))}\n关联余额一并回滚，删错可撤销。`,
+                  actions: [
+                    { label: '保留', value: 'keep' },
+                    { label: '删除', value: 'delete', danger: true },
+                  ],
+                  className: 'bz-acc-flow-dialog',
+                });
+                if (ok !== 'delete') return;
+                const out = await deleteRecord(pnlRec.id);
+                if (!out) return;
+                notifyUndo(
+                  `已删除「${pnlRec.itemName ?? ''}」`,
+                  () => {
+                    void (async () => {
+                      await restoreDeleteSnapshot(out.snapshot);
+                      notice('已恢复这笔流水', 'info');
+                      await refreshPanel();
+                    })();
+                  },
+                  { type: 'restore' }
+                );
+                await render();
+              })();
+            },
+          },
+        ], { sheetTitle: pnlRec.itemName ?? '', sheetSub: `${pnlRec.date ?? ''} · ${money(recordAmount(pnlRec))}` });
+      }
       list.appendChild(row);
     }
   }
@@ -2213,6 +2310,217 @@ export async function openStockSellDialog(app: App): Promise<void> {
           },
           { type: 'restore' }
         );
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
+}
+
+/* ---------- 转款明细修订 / 补录 ---------- */
+
+interface TransferLike {
+  id: string;
+  amount: number;
+  date: string;
+}
+
+/** 改转款明细金额（只改记录，余额不动） */
+export async function openTransferEditModal(
+  app: App,
+  tr: TransferLike,
+  onDone: () => Promise<void>
+): Promise<void> {
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = `${tr.date} · 现 ${money(tr.amount)}`;
+  box.appendChild(head);
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(tr.amount) });
+  box.appendChild(uiField({ label: '改为', control: amountInp, desc: '只改明细记录，余额不动；历史差额用「调余额」对' }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '改金额';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 340, className: 'bz-acc-adjust-popup', title: '改转款金额' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const n = Number(amountInp.value);
+    if (!Number.isFinite(n) || n <= 0) { errLine.textContent = '金额要大于 0'; return; }
+    void (async () => {
+      try {
+        const out = await updateTransferAmount(tr.id, n);
+        if (!out) { errLine.textContent = '这条明细已经不在了'; return; }
+        close();
+        notifyUndo(
+          `转款明细 ${money(out.old)} → ${money(n)}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已恢复原金额', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await onDone();
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
+}
+
+/** 补录转款（只记明细不动余额）：方向 + 对手账户 + 金额 + 日期 */
+export async function openManualTransferDialog(app: App): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const names = accountOptions(data).filter((n) => n !== '股票');
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  let direction: '转入' | '转出' = '转入';
+  let account = names[0] ?? '';
+
+  const dirChoice = uiChoice<'转入' | '转出'>({
+    options: [{ value: '转入', label: '转入（其他账户 → 股票）' }, { value: '转出', label: '转出（股票 → 其他账户）' }],
+    value: direction,
+    className: 'bz-acc-mode',
+    label: '方向',
+    onChange: (v) => { direction = v; },
+  });
+  box.appendChild(dirChoice.el);
+  const accHost = document.createElement('div');
+  box.appendChild(uiField({ label: '对手账户', control: accHost, desc: '历史对手没在列表里的，用「＋ 自定义…」输入' }));
+
+  function buildAcc(): void {
+    const sel = uiSelect<string>({
+      options: [...names.map((n) => ({ value: n, label: n })), OPT_CUSTOM_ITEM],
+      value: account,
+      placeholder: '选账户',
+      onChange: (v) => {
+        if (v === OPT_CUSTOM) {
+          void (async () => {
+            const name = await promptTextModal({ title: '自定义账户', desc: '历史对手账户（只作明细标注，不建真账户、余额不动）', placeholder: '账户名' });
+            if (!name) { buildAcc(); return; }
+            account = name;
+            buildAcc();
+          })();
+          return;
+        }
+        account = v;
+      },
+    });
+    accHost.replaceChildren(sel.el);
+  }
+  buildAcc();
+
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '金额', control: amountInp }));
+  const dateInp = uiInput({ type: 'date', value: todayKey() });
+  box.appendChild(uiField({ label: '日期', control: dateInp }));
+  const notesInp = uiInput({ placeholder: '备注（可选）' });
+  box.appendChild(uiField({ label: '备注', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '补录';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 380, className: 'bz-acc-adjust-popup', title: '补录转款' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const amount = Number(amountInp.value);
+    if (!Number.isFinite(amount) || amount <= 0) { errLine.textContent = '金额要大于 0'; return; }
+    void (async () => {
+      try {
+        await addManualTransfer({ direction, account, amount, date: dateInp.value || undefined, notes: notesInp.value.trim() || undefined });
+        close();
+        notice(`已补录转款：${direction} ${money(amount)}（${account}）——余额不动`, 'success');
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
+}
+
+/** 收益 tab 的改金额入口（复用 updateRecordAmount + 快照撤销） */
+async function confirmEditRecordAmount(
+  app: App,
+  rec: AccountingRecord,
+  onDone: () => Promise<void>
+): Promise<void> {
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(recordAmount(rec)) });
+  box.appendChild(uiField({ label: '改为', control: amountInp, desc: '差额按方向进/出股票账户' }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '改金额';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 340, className: 'bz-acc-adjust-popup', title: `改金额 · ${rec.itemName ?? ''}` });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const n = Number(amountInp.value);
+    if (!Number.isFinite(n) || n === 0) { errLine.textContent = '金额不能为 0'; return; }
+    void (async () => {
+      try {
+        const out = await updateRecordAmount(rec.id, n);
+        if (!out) { errLine.textContent = '这条流水已经不在了'; return; }
+        close();
+        notifyUndo(
+          `${rec.itemName ?? ''} ${money(out.old)} → ${money(n)}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已恢复原金额', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await onDone();
         await refreshPanel();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);

@@ -704,6 +704,80 @@ export async function sellStockHolding(amount: number, note?: string): Promise<S
   });
 }
 
+/* ---------- 转款明细修订/补录（2026-11-28 用户要求：历史对账，不动余额） ---------- */
+
+export interface TransferEditResult {
+  old: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 改转款明细金额：只改记录本身（明细账修订），余额不动——历史差额用「调余额」对。 */
+export async function updateTransferAmount(id: string, newAmount: number): Promise<TransferEditResult | null> {
+  if (!Number.isFinite(newAmount) || newAmount <= 0) throw new Error('金额要大于 0');
+  return mutateAccounting((data) => {
+    const tr = data.transferRecords.find((x) => x.id === id);
+    if (!tr) return null;
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    const old = Number(tr.amount) || 0;
+    tr.amount = newAmount;
+    return { old, snapshot };
+  });
+}
+
+/** 删转款明细：只删记录本身，余额不动（快照撤销）。 */
+export async function deleteTransferRecord(id: string): Promise<{ snapshot: DeleteSnapshot } | null> {
+  return mutateAccounting((data) => {
+    const idx = data.transferRecords.findIndex((x) => x.id === id);
+    if (idx < 0) return null;
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    data.transferRecords.splice(idx, 1);
+    return { snapshot };
+  });
+}
+
+export interface ManualTransferInput {
+  direction: '转入' | '转出';
+  /** 对手账户（转出时 = 钱去的账户；转入时 = 钱来的账户） */
+  account: string;
+  amount: number;
+  date?: string;
+  notes?: string;
+}
+
+/** 补录转款：只写一条 transfer 明细（余额不动）——补历史记录专用。
+ *  notes 自动带「补录」前缀，与真实发生的转款区分。 */
+export async function addManualTransfer(input: ManualTransferInput): Promise<TransferRecord> {
+  if (!input.account) throw new Error('缺少对手账户');
+  if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('金额要大于 0');
+  const ts = new Date().toISOString();
+  const date = input.date || todayKey();
+  return mutateAccounting((data) => {
+    const t: TransferRecord = {
+      id: genId(),
+      timestamp: ts,
+      date,
+      fromAccount: input.direction === '转出' ? '股票' : input.account,
+      toAccount: input.direction === '转出' ? input.account : '股票',
+      amount: input.amount,
+      notes: `补录: ${input.notes || ''}`.trim(),
+      type: 'transfer',
+    };
+    data.transferRecords.push(t);
+    return t;
+  });
+}
 /* ---------- 删除（单笔可逆） ---------- */
 
 export interface DeleteSnapshot {
