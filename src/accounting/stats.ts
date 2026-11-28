@@ -332,6 +332,22 @@ export function spendYears(records: AccountingRecord[]): string[] {
   return [...years].sort((a, b) => b.localeCompare(a));
 }
 
+/** 某期间某主分类下的流水明细（日期降序；点消费汇总的分类行展开用） */
+export function spendCategoryRecords(
+  records: AccountingRecord[],
+  year: string,
+  month: string | undefined,
+  category: string
+): AccountingRecord[] {
+  return (records ?? [])
+    .filter((r) => {
+      if (!isCountable(r) || r.category !== '支出') return false;
+      if (!inPeriod(spendDayOf(r), year, month)) return false;
+      return mainCategoryOf(r) === category;
+    })
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
+}
+
 /* ---------- 动作面（磁贴笔数 / 时间线 / 自动打卡） ---------- */
 
 /** 某动作日的记账笔数（cancelled 不计） */

@@ -168,7 +168,12 @@
 .bz-acc-report-hero-label { font-size: 12px; color: var(--bz-text-muted); }
 .bz-acc-report-hero-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bz-acc-report-title { font-size: 13px; font-weight: 600; color: var(--bz-text-muted); margin: 6px 0 4px; }
+/* 分类行 = button（可点开明细）：重置按钮默认态 */
 .bz-acc-report-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; align-items: baseline; padding: 6px 4px; font-size: 13px; border-bottom: 1px solid var(--bz-border); }
+.bz-acc-report-row { cursor: pointer; background: none; color: inherit; text-align: left; width: 100%; }
+@media (hover: hover) {
+.bz-acc-report-row:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
 .bz-acc-report-row:last-of-type { border-bottom: none; }
 .bz-acc-report-name { font-weight: 500; }
 .bz-acc-report-count { color: var(--bz-text-muted); font-size: 12px; }

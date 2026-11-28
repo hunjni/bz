@@ -52,6 +52,7 @@ import {
   spendBreakdown,
   spendMonths,
   spendYears,
+  spendCategoryRecords,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
@@ -1446,6 +1447,28 @@ export async function openSpendReport(app: App): Promise<void> {
     return `${((amount / total) * 100).toFixed(1)}%`;
   }
 
+  /** 分类行（可点 = 展开该分类该期间的流水明细，2026-11-28 用户要求） */
+  function catRow(c: { category: string; count: number; amount: number }, total: number, yearMonth: string | undefined): HTMLElement {
+    const row = document.createElement('button');
+    row.className = 'bz-acc-report-row';
+    row.title = '查看明细';
+    const name = document.createElement('span');
+    name.className = 'bz-acc-report-name';
+    name.textContent = c.category;
+    const count = document.createElement('span');
+    count.className = 'bz-acc-report-count';
+    count.textContent = `${c.count} 笔`;
+    const p = document.createElement('span');
+    p.className = 'bz-acc-report-pct';
+    p.textContent = pct(c.amount, total);
+    const amt = document.createElement('span');
+    amt.className = 'bz-acc-report-amt';
+    amt.textContent = money(c.amount);
+    row.append(name, count, p, amt);
+    row.addEventListener('click', () => void openSpendCategoryDetail(app, year, yearMonth, c.category));
+    return row;
+  }
+
   function renderBreakdown(yearMonth: string | undefined): void {
     const bd = spendBreakdown(data.records, year, yearMonth);
     body.replaceChildren();
@@ -1458,22 +1481,7 @@ export async function openSpendReport(app: App): Promise<void> {
       return;
     }
     for (const c of bd.categories) {
-      const row = document.createElement('div');
-      row.className = 'bz-acc-report-row';
-      const name = document.createElement('span');
-      name.className = 'bz-acc-report-name';
-      name.textContent = c.category;
-      const count = document.createElement('span');
-      count.className = 'bz-acc-report-count';
-      count.textContent = `${c.count} 笔`;
-      const p = document.createElement('span');
-      p.className = 'bz-acc-report-pct';
-      p.textContent = pct(c.amount, bd.total);
-      const amt = document.createElement('span');
-      amt.className = 'bz-acc-report-amt';
-      amt.textContent = money(c.amount);
-      row.append(name, count, p, amt);
-      body.appendChild(row);
+      body.appendChild(catRow(c, bd.total, yearMonth));
     }
     const incomeRow = document.createElement('div');
     incomeRow.className = 'bz-acc-report-income';
@@ -1577,24 +1585,66 @@ export async function openSpendReport(app: App): Promise<void> {
       return;
     }
     for (const c of mdb.categories) {
-      const row = document.createElement('div');
-      row.className = 'bz-acc-report-row';
-      const name = document.createElement('span');
-      name.className = 'bz-acc-report-name';
-      name.textContent = c.category;
-      const count = document.createElement('span');
-      count.className = 'bz-acc-report-count';
-      count.textContent = `${c.count} 笔`;
-      const p = document.createElement('span');
-      p.className = 'bz-acc-report-pct';
-      p.textContent = pct(c.amount, mdb.total);
-      const amt = document.createElement('span');
-      amt.className = 'bz-acc-report-amt';
-      amt.textContent = money(c.amount);
-      row.append(name, count, p, amt);
-      body.appendChild(row);
+      body.appendChild(catRow(c, mdb.total, month));
     }
   }
 
   render();
+}
+
+/* ---------- 消费汇总·分类明细 ---------- */
+
+/** 点消费汇总的分类行：该分类该期间的流水明细（日期降序，只读） */
+export async function openSpendCategoryDetail(
+  app: App,
+  year: string,
+  month: string | undefined,
+  category: string
+): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const records = spendCategoryRecords(data.records, year, month, category);
+  const total = records.reduce((s, r) => s + recordAmount(r), 0);
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const balance = document.createElement('div');
+  balance.className = 'bz-acc-detail-balance';
+  const bLabel = document.createElement('span');
+  bLabel.textContent = `${records.length} 笔 · 合计`;
+  const bVal = document.createElement('b');
+  bVal.textContent = money(total);
+  balance.append(bLabel, bVal);
+  box.appendChild(balance);
+
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  if (!records.length) {
+    list.appendChild(uiEmpty({ icon: 'pie-chart', title: '没有这个分类的流水' }));
+  } else {
+    for (const r of records) {
+      const row = document.createElement('div');
+      row.className = 'bz-acc-detail-row';
+      const d = document.createElement('span');
+      d.className = 'bz-acc-detail-date';
+      d.textContent = r.date ?? '';
+      const w = document.createElement('span');
+      w.className = 'bz-acc-detail-what';
+      w.textContent = `${r.itemName ?? ''}${r.subCategory ? ' · ' + r.subCategory : ''}${r.paymentChannel ? '（' + r.paymentChannel + '）' : ''}`;
+      const a = document.createElement('span');
+      a.className = 'bz-acc-detail-amt';
+      a.textContent = `−${money(recordAmount(r))}`;
+      row.append(d, w, a);
+      list.appendChild(row);
+    }
+  }
+  box.appendChild(list);
+
+  uiModal({
+    content: box,
+    maxWidth: 520,
+    className: 'bz-acc-detail-popup',
+    head: true,
+    title: `${category} · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}`,
+  });
 }

@@ -20,6 +20,7 @@ import {
   spendBreakdown,
   spendMonths,
   spendYears,
+  spendCategoryRecords,
 } from '../../src/accounting/stats';
 import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
 
@@ -190,6 +191,14 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     const oct = spendBreakdown(records, '2026', '10');
     expect(oct.total).toBeCloseTo(150);
     expect(oct.categories.map((c) => c.category)).toEqual(['数码产品', '未分类']);
+  });
+  it('spendCategoryRecords：按期间+主分类过滤，日期降序', () => {
+    const list = spendCategoryRecords(records, '2026', '11', '餐饮');
+    expect(list.map((r) => r.date)).toEqual(['2026-11-10', '2026-11-02']); // 日期降序
+    expect(list.every((r) => (r.subCategory ?? '').startsWith('餐饮'))).toBe(true);
+    expect(list.every((r) => (r.date ?? '') >= '2026-11-01' && (r.date ?? '') <= '2026-11-31')).toBe(true);
+    expect(spendCategoryRecords(records, '2026', undefined, '未分类')).toHaveLength(1);
+    expect(spendCategoryRecords(records, '2025', undefined, '数码产品')).toHaveLength(0);
   });
   it('月份清单与年份清单（升序月/降序年）', () => {
     expect(spendMonths(records, '2026')).toEqual([{ month: '10', total: 150 }, { month: '11', total: 85.61 }]);
