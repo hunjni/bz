@@ -256,6 +256,9 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
   const pending = pendingGroups(data.pendingDeductions);
   const ym = todayKey().slice(0, 7);
   const month = monthSpendByChannel(data.records, ym);
+  // 年度汇总（2026-11-28 用户要求）：今年支出 / 今年结余（差额法投资口径与汇总页一致）
+  const year = spendBreakdown(data, todayKey().slice(0, 4));
+  const yearBalance = year.income - year.total;
   const recent = recentRecords(data.records, 8);
   const empty = data.records.length === 0 && Object.keys(data.accounts).length === 0;
 
@@ -319,6 +322,8 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
   <div class="bz-acc-hero">
     <div class="bz-acc-hero-main"><span class="bz-acc-hero-label">总资金</span><span class="bz-acc-hero-num">${esc(money(total))}</span></div>
     <div class="bz-acc-hero-side">
+      <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">今年支出</span><span class="bz-acc-hero-num">${esc(money(year.total))}</span></div>
+      <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">今年结余（收入−支出）</span><span class="bz-acc-hero-num" style="color: var(--bz-${yearBalance >= 0 ? 'success' : 'error'}, ${yearBalance >= 0 ? '#3aa657' : '#d05a5a'})">${esc(`${yearBalance >= 0 ? '+' : '−'}${money(Math.abs(yearBalance))}`)}</span></div>
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">本月支出</span><span class="bz-acc-hero-num">${esc(money(month.total))}</span></div>
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">待扣款</span><span class="bz-acc-hero-num">${pending.count ? esc(money(pending.total)) : '—'}</span></div>
     </div>
