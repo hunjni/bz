@@ -156,6 +156,8 @@ export interface AccountingData {
   categories: { 收入: string[]; 支出: string[] };
   subcategories: Record<string, string[]>;
   spendingTypes: string[];
+  /** 用户自定义支付方式（录入「＋ 自定义…」新增；永久保留，下次下拉即见；2026-11-28） */
+  customMethods?: string[];
   /** 智能默认（bz 新增，宏时代没有）：上次用的分类/支付方式/账户，录入弹窗按收入/支出分册预填 */
   lastUsed?: {
     expense?: LastUsedDefaults;
@@ -179,5 +181,6 @@ export function emptyAccountingData(): AccountingData {
     },
     subcategories: {},
     spendingTypes: ['生活支出', '工作支出', '关系支出'],
+    customMethods: [],
   };
 }

@@ -77,6 +77,7 @@ export function normalizeAccountingData(data: AccountingData): AccountingData {
     },
     subcategories: data?.subcategories && typeof data.subcategories === 'object' ? data.subcategories : {},
     spendingTypes: Array.isArray(data?.spendingTypes) && data.spendingTypes.length ? data.spendingTypes : base.spendingTypes,
+    customMethods: Array.isArray(data?.customMethods) ? data.customMethods : [],
   };
 }
 

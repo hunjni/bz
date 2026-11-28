@@ -43,6 +43,56 @@ export function isDelayedMethod(method?: string): boolean {
   return !!method && (DELAYED_PAYMENT_METHODS as readonly string[]).includes(method);
 }
 
+/* ---------- 自定义项（录入「＋ 自定义…」，永久保留，2026-11-28 用户要求） ---------- */
+
+function cleanCustomName(raw: string): string {
+  const s = (raw ?? '').trim();
+  if (!s) throw new Error('名字不能为空');
+  if (s.length > 30) throw new Error('名字太长了（30 字以内）');
+  return s;
+}
+
+/** 新增自定义主分类（收入/支出各自一册） */
+export async function addCustomCategory(mode: '支出' | '收入', raw: string): Promise<string> {
+  const name = cleanCustomName(raw);
+  return mutateAccounting((data) => {
+    const list = data.categories[mode];
+    if (!list.includes(name)) list.push(name);
+    return name;
+  });
+}
+
+/** 新增自定义子分类（挂主分类下；下次联想即见） */
+export async function ensureSubcategory(main: string, raw: string): Promise<string> {
+  const name = cleanCustomName(raw);
+  return mutateAccounting((data) => {
+    const list = data.subcategories[main] ?? [];
+    if (!list.includes(name)) data.subcategories[main] = [...list, name];
+    return name;
+  });
+}
+
+/** 新增自定义支付方式（如「拼多多月付」；不在延迟扣款清单里 = 即时支付，走资金账户） */
+export async function addCustomMethod(raw: string): Promise<string> {
+  const name = cleanCustomName(raw);
+  return mutateAccounting((data) => {
+    data.customMethods = data.customMethods ?? [];
+    if (!data.customMethods.includes(name) && !(DELAYED_PAYMENT_METHODS as readonly string[]).includes(name)) {
+      data.customMethods.push(name);
+    }
+    return name;
+  });
+}
+
+/** 新增自定义资金账户（真账户：余额 0 起步，转账/调余额/总览口径与普通账户一致） */
+export async function addCustomAccount(raw: string): Promise<string> {
+  const name = cleanCustomName(raw);
+  return mutateAccounting((data) => {
+    if (data.accounts[name] === undefined) data.accounts[name] = 0;
+    return name;
+  });
+}
+
 /* ---------- 录入 ---------- */
 
 export interface NewRecordInput {

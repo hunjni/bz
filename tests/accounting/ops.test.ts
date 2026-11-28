@@ -173,7 +173,7 @@ describe('deductPendings / cancelPending', () => {
     const merged = d.transferRecords.filter((tr) => tr.type === 'batch_delayed_deduction');
     expect(merged).toHaveLength(1);
     expect(merged[0].amount).toBeCloseTo(30.5);
-    expect(merged[0].notes).toContain('花呗');
+    expect(merged[0].notes ?? '').toContain('花呗');
     expect(d.pendingDeductions.every((p) => p.status === 'deducted')).toBe(true);
     await restoreDeleteSnapshot(snapshot);
     const undone = await loadAccounting();
@@ -256,7 +256,7 @@ describe('deleteRecord（删除回滚）', () => {
     const r2 = d.records.find((r) => r.itemName === '硅胶铲')!;
     expect(r2.amount).toBe(20);
     expect(d.accounts['余额宝']).toBeCloseTo(50 - 20); // 50 种子 −20 实付（退回 10）
-    expect(d.transferRecords.some((tr) => tr.notes.includes('金额修改'))).toBe(true);
+    expect(d.transferRecords.some((tr) => (tr.notes ?? '').includes('金额修改'))).toBe(true);
     // 股票拒改
     await addRecord({ date: todayKey(), category: '支出', itemName: '买入X', amount: 100, paymentChannel: '股票', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 100, totalAmount: 100 } });
     const stock = (await loadAccounting()).records.find((r) => r.itemName === '买入X')!;

@@ -35,6 +35,10 @@ import {
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
+  addCustomCategory,
+  addCustomMethod,
+  addCustomAccount,
+  ensureSubcategory,
 } from './ops';
 import type { NewRecordInput } from './ops';
 import {
@@ -57,6 +61,57 @@ function fmtMoney(n: number): string {
 
 function money(n: number): string {
   return `¥${(Number(n) || 0).toFixed(2)}`;
+}
+
+/* ---------- 录入下拉的「＋ 自定义…」（永久保留，2026-11-28 用户要求） ---------- */
+
+/** uiSelect 的哨兵值：选中 = 弹自定义命名框 */
+const OPT_CUSTOM = '__custom__';
+const OPT_CUSTOM_ITEM = { value: OPT_CUSTOM, label: '＋ 自定义…' };
+
+/** 单行命名弹窗（自定义分类/支付方式/账户共用）；取消/关遮罩 = null */
+function promptTextModal(opts: { title: string; desc?: string; placeholder?: string }): Promise<string | null> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (v: string | null): void => {
+      if (settled) return;
+      settled = true;
+      resolve(v);
+    };
+    const box = document.createElement('div');
+    box.className = 'bz-acc-form';
+    if (opts.desc) {
+      const d = document.createElement('div');
+      d.className = 'bz-acc-pending-meta';
+      d.textContent = opts.desc;
+      box.appendChild(d);
+    }
+    const inp = uiInput({ placeholder: opts.placeholder });
+    box.appendChild(uiField({ label: '名称', control: inp }));
+    const errLine = document.createElement('div');
+    errLine.className = 'bz-acc-form-err';
+    box.appendChild(errLine);
+    const foot = document.createElement('div');
+    foot.className = 'bz-acc-form-foot';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'bz-btn';
+    cancelBtn.textContent = '取消';
+    const okBtn = document.createElement('button');
+    okBtn.className = 'bz-btn bz-btn--primary';
+    okBtn.textContent = '保存';
+    foot.append(cancelBtn, okBtn);
+    box.appendChild(foot);
+    const { close, popup } = uiModal({ content: box, maxWidth: 320, className: 'bz-acc-adjust-popup', title: opts.title, onClose: () => done(null) });
+    bindFormSubmit(popup, () => okBtn.click());
+    cancelBtn.addEventListener('click', () => close());
+    okBtn.addEventListener('click', () => {
+      const v = inp.value.trim();
+      if (!v) { errLine.textContent = '名字不能为空'; return; }
+      done(v);
+      close();
+    });
+    requestAnimationFrame(() => inp.focus());
+  });
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -529,15 +584,30 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     return curMode === '收入' ? data.lastUsed?.income : data.lastUsed?.expense;
   }
 
-  function buildCat(): void {
+  function buildCat(defOverride?: string): void {
     const cats = curMode === '收入' ? data.categories.收入 : data.categories.支出;
     const lastMain = mainOf(lastUsed()?.subCategory ?? '');
-    const def = cats.includes(lastMain) ? lastMain : cats[0] ?? '';
+    const def = defOverride ?? (cats.includes(lastMain) ? lastMain : cats[0] ?? '');
     const sel = uiSelect<string>({
-      options: cats.map((c) => ({ value: c, label: c })),
+      options: [...cats.map((c) => ({ value: c, label: c })), OPT_CUSTOM_ITEM],
       value: def,
       placeholder: '选分类',
       onChange: (v) => {
+        if (v === OPT_CUSTOM) {
+          void (async () => {
+            const name = await promptTextModal({ title: '自定义分类', desc: curMode === '收入' ? '新的收入分类（永久保留）' : '新的支出分类（永久保留）', placeholder: '分类名' });
+            if (!name) { buildCat(); return; }
+            try {
+              await addCustomCategory(curMode, name);
+              if (!data.categories[curMode].includes(name)) data.categories[curMode].push(name);
+              buildCat(name);
+            } catch (e) {
+              notice(e instanceof Error ? e.message : String(e), 'warning');
+              buildCat();
+            }
+          })();
+          return;
+        }
         vals.cat = v;
         subInp.value = '';
         syncSub();
@@ -547,15 +617,31 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     vals.cat = def;
   }
 
-  function buildMethod(): void {
-    const options = [...DELAYED_PAYMENT_METHODS, ...accountOptions(data)].map((m) => ({ value: m, label: m }));
+  function buildMethod(defOverride?: string): void {
+    const customs = data.customMethods ?? [];
+    const options = [...DELAYED_PAYMENT_METHODS, ...customs, ...accountOptions(data)].map((m) => ({ value: m, label: m }));
     const last = lastUsed()?.paymentMethod ?? '';
-    const def = last && options.some((o) => o.value === last) ? last : '现金';
+    const def = defOverride ?? (last && options.some((o) => o.value === last) ? last : '现金');
     const sel = uiSelect<string>({
-      options,
+      options: [...options, OPT_CUSTOM_ITEM],
       value: def,
       placeholder: '选支付方式',
       onChange: (v) => {
+        if (v === OPT_CUSTOM) {
+          void (async () => {
+            const name = await promptTextModal({ title: '自定义支付方式', desc: '如「拼多多月付」；不在延迟扣款清单里 = 即时支付，走资金账户', placeholder: '支付方式名' });
+            if (!name) { buildMethod(); return; }
+            try {
+              await addCustomMethod(name);
+              data.customMethods = [...(data.customMethods ?? []), ...(data.customMethods ?? []).includes(name) ? [] : [name]];
+              buildMethod(name);
+            } catch (e) {
+              notice(e instanceof Error ? e.message : String(e), 'warning');
+              buildMethod();
+            }
+          })();
+          return;
+        }
         vals.method = v;
         syncDelayed();
       },
@@ -565,17 +651,33 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     syncDelayed();
   }
 
-  function buildChannel(): void {
+  function buildChannel(defOverride?: string): void {
     const names = accountOptions(data);
     const preset = opts.presetChannel && names.includes(opts.presetChannel) ? opts.presetChannel : '';
     const last = lastUsed()?.paymentChannel ?? '';
-    const def = preset || (names.includes(last) ? last : names[0] ?? '');
+    const def = defOverride ?? (preset || (names.includes(last) ? last : names[0] ?? ''));
     const sel = uiSelect<string>({
-      options: names.map((n) => ({ value: n, label: n })),
+      options: [...names.map((n) => ({ value: n, label: n })), OPT_CUSTOM_ITEM],
       value: def,
       placeholder: '选资金账户',
       onChange: (v) => {
+        if (v === OPT_CUSTOM) {
+          void (async () => {
+            const name = await promptTextModal({ title: '自定义资金账户', desc: '真账户：余额 0 起步，总览/转账/调余额与普通账户一致（可用「调余额」给期初）', placeholder: '账户名' });
+            if (!name) { buildChannel(); return; }
+            try {
+              await addCustomAccount(name);
+              if (data.accounts[name] === undefined) data.accounts[name] = 0;
+              buildChannel(name);
+            } catch (e) {
+              notice(e instanceof Error ? e.message : String(e), 'warning');
+              buildChannel();
+            }
+          })();
+          return;
+        }
         vals.channel = v;
+        syncPlatform();
       },
     });
     channelHost.replaceChildren(sel.el);
@@ -662,6 +764,8 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     };
     void (async () => {
       try {
+        // 手输的子分类记进联想表（下次下拉即见；保存失败不拦记账）
+        if (vals.cat && sub) { try { await ensureSubcategory(vals.cat, sub); } catch { /* 忽略 */ } }
         const rec = await addRecord(input);
         close();
         notice(
