@@ -496,8 +496,39 @@ export interface UpdateAmountResult {
   snapshot: DeleteSnapshot;
 }
 
-/**
- * 修改一笔流水的记账金额（如部分退款后改小），返回快照供撤销。联动规则：
+/* ---------- 改类别（批量归类，2026-11-28 用户要求） ---------- */
+
+export interface UpdateCategoryResult {
+  count: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 批量改流水类别（subCategory 整串替换，'主分类' 或 '主分类 - 子分类'）。
+ *  类别不碰钱：余额/待扣/变动全不动；统计（汇总/总览/报表）都是现算的，改完即按新类别走。 */
+export async function updateRecordCategory(ids: string[], newSubCategory: string): Promise<UpdateCategoryResult> {
+  const name = (newSubCategory ?? '').trim();
+  if (!ids.length) throw new Error('没有选中要改的流水');
+  if (!name) throw new Error('类别不能为空');
+  return mutateAccounting((data) => {
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    let count = 0;
+    for (const r of data.records) {
+      if (!ids.includes(r.id)) continue;
+      r.subCategory = name;
+      count++;
+    }
+    if (!count) throw new Error('选中的流水已经不在了');
+    return { count, snapshot };
+  });
+}
+
+/** 修改一笔流水的记账金额（如部分退款后改小），返回快照供撤销。联动规则：
  *  - 待扣中的延迟扣款：pending.amount 同步改（还没扣，不动余额）；
  *  - 已扣的差额：按收支方向回滚/补扣到扣款账户（写 'record' 审计变动）；
  *  - 即时支付：差额直接进/出原资金账户（退款 = 加回）。

@@ -16,6 +16,7 @@ import {
   cancelPending,
   deleteRecord,
   updateRecordAmount,
+  updateRecordCategory,
   restoreDeleteSnapshot,
   todayKey,
 } from '../../src/accounting/ops';
@@ -261,6 +262,25 @@ describe('deleteRecord（删除回滚）', () => {
     await addRecord({ date: todayKey(), category: '支出', itemName: '买入X', amount: 100, paymentChannel: '股票', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 100, totalAmount: 100 } });
     const stock = (await loadAccounting()).records.find((r) => r.itemName === '买入X')!;
     await expect(updateRecordAmount(stock.id, 50)).rejects.toThrow('不支持改金额');
+  });
+
+  it('改类别（批量）：subCategory 整串替换，不碰钱；撤销恢复', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 50 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'a', amount: 10, paymentChannel: '余额宝', subCategory: '其他支出 - AI' });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'b', amount: 20, paymentChannel: '余额宝', subCategory: '其他支出 - TOKEN' });
+    const ids = (await loadAccounting()).records.map((r) => r.id);
+    const { count, snapshot } = await updateRecordCategory(ids, '学习 - 订阅');
+    expect(count).toBe(2);
+    const d = await loadAccounting();
+    expect(d.records.every((r) => r.subCategory === '学习 - 订阅')).toBe(true);
+    expect(d.accounts['余额宝']).toBe(20); // 不碰钱
+    expect(d.transferRecords.every((tr) => tr.type === 'record')).toBe(true);
+    await restoreDeleteSnapshot(snapshot);
+    const undone = await loadAccounting();
+    expect(undone.records.some((r) => r.subCategory === '其他支出 - AI')).toBe(true);
+    expect(undone.records.some((r) => r.subCategory === '其他支出 - TOKEN')).toBe(true);
   });
 
   it('股票买入删除：现金加回股票账户、持仓减除（清仓删键）', async () => {

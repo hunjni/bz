@@ -32,6 +32,7 @@ import {
   cancelPending,
   deleteRecord,
   updateRecordAmount,
+  updateRecordCategory,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -1465,7 +1466,7 @@ export async function openSpendReport(app: App): Promise<void> {
     amt.className = 'bz-acc-report-amt';
     amt.textContent = money(c.amount);
     row.append(name, count, p, amt);
-    row.addEventListener('click', () => void openSpendCategoryDetail(app, year, yearMonth, c.category));
+    row.addEventListener('click', () => void openSpendCategoryDetail(app, year, yearMonth, c.category, render));
     return row;
   }
 
@@ -1599,32 +1600,66 @@ export async function openSpendCategoryDetail(
   app: App,
   year: string,
   month: string | undefined,
-  category: string
+  category: string,
+  /** 改完类别后回调（消费汇总弹窗借此实时重算） */
+  onChanged?: () => void
 ): Promise<void> {
   initAccountingStore();
-  const data = await loadAccounting();
-  const records = spendCategoryRecords(data.records, year, month, category);
-  const total = records.reduce((s, r) => s + recordAmount(r), 0);
+  let selected = new Set<string>();
 
   const box = document.createElement('div');
   box.className = 'bz-acc-detail';
   const balance = document.createElement('div');
   balance.className = 'bz-acc-detail-balance';
-  const bLabel = document.createElement('span');
-  bLabel.textContent = `${records.length} 笔 · 合计`;
-  const bVal = document.createElement('b');
-  bVal.textContent = money(total);
-  balance.append(bLabel, bVal);
   box.appendChild(balance);
-
   const list = document.createElement('div');
   list.className = 'bz-acc-detail-list';
-  if (!records.length) {
-    list.appendChild(uiEmpty({ icon: 'pie-chart', title: '没有这个分类的流水' }));
-  } else {
+  box.appendChild(list);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const changeBtn = document.createElement('button');
+  changeBtn.className = 'bz-btn bz-btn--primary';
+  foot.appendChild(changeBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: `${category} · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}` });
+  bindFormSubmit(popup, () => changeBtn.click());
+
+  function syncBtn(): void {
+    changeBtn.textContent = selected.size ? `改类别（选中 ${selected.size} 笔）` : '勾选流水后可改类别';
+    changeBtn.disabled = selected.size === 0;
+  }
+
+  async function render(): Promise<void> {
+    const data = await loadAccounting();
+    const records = spendCategoryRecords(data.records, year, month, category);
+    const kept = new Set(records.map((r) => r.id));
+    selected = new Set([...selected].filter((id) => kept.has(id)));
+    const total = records.reduce((s, r) => s + recordAmount(r), 0);
+    const bLabel = document.createElement('span');
+    bLabel.textContent = `${records.length} 笔 · 合计`;
+    const bVal = document.createElement('b');
+    bVal.textContent = money(total);
+    balance.replaceChildren(bLabel, bVal);
+    list.replaceChildren();
+    if (!records.length) {
+      list.appendChild(uiEmpty({ icon: 'pie-chart', title: '没有这个分类的流水' }));
+      foot.style.display = 'none';
+      syncBtn();
+      return;
+    }
+    foot.style.display = '';
     for (const r of records) {
       const row = document.createElement('div');
-      row.className = 'bz-acc-detail-row';
+      row.className = 'bz-acc-detail-row bz-acc-detail-row--sel';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = selected.has(r.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) selected.add(r.id); else selected.delete(r.id);
+        syncBtn();
+      });
       const d = document.createElement('span');
       d.className = 'bz-acc-detail-date';
       d.textContent = r.date ?? '';
@@ -1634,17 +1669,123 @@ export async function openSpendCategoryDetail(
       const a = document.createElement('span');
       a.className = 'bz-acc-detail-amt';
       a.textContent = `−${money(recordAmount(r))}`;
-      row.append(d, w, a);
+      row.append(cb, d, w, a);
       list.appendChild(row);
     }
+    syncBtn();
   }
-  box.appendChild(list);
 
-  uiModal({
-    content: box,
-    maxWidth: 520,
-    className: 'bz-acc-detail-popup',
-    head: true,
-    title: `${category} · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}`,
+  changeBtn.addEventListener('click', () => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    openChangeCategoryModal(app, ids, async () => {
+      await render();
+      await refreshPanel();
+      onChanged?.();
+    });
   });
+
+  await render();
+}
+
+/* ---------- 改类别弹窗 ---------- */
+
+/** 批量改类别：主分类下拉（支持「＋ 自定义…」）+ 子分类可选；成功后按新类别实时重算 */
+function openChangeCategoryModal(
+  app: App,
+  ids: string[],
+  onDone: () => Promise<void>
+): void {
+  initAccountingStore();
+  void (async () => {
+    const data = await loadAccounting();
+    const cats = data.categories.支出;
+    let main = cats[0] ?? '';
+    let sub = '';
+
+    const box = document.createElement('div');
+    box.className = 'bz-acc-form';
+    const catHost = document.createElement('div');
+    box.appendChild(uiField({ label: '新主分类', control: catHost }));
+    const subInp = uiInput({ placeholder: '可选（如：AI）' });
+    const subField = uiField({ label: '新子分类', control: subInp, desc: '留空 = 只归主分类；手输的会进联想表' });
+    box.appendChild(subField);
+    const subSuggest = uiSuggest({ anchor: subInp, source: () => (data.subcategories?.[main] ?? []).slice(), max: 30 });
+    const errLine = document.createElement('div');
+    errLine.className = 'bz-acc-form-err';
+    box.appendChild(errLine);
+
+    const foot = document.createElement('div');
+    foot.className = 'bz-acc-form-foot';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'bz-btn';
+    cancelBtn.textContent = '取消';
+    const okBtn = document.createElement('button');
+    okBtn.className = 'bz-btn bz-btn--primary';
+    okBtn.textContent = `改类别（${ids.length} 笔）`;
+    foot.append(cancelBtn, okBtn);
+    box.appendChild(foot);
+
+    const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '改类别', onClose: () => subSuggest.close() });
+    bindFormSubmit(popup, () => okBtn.click());
+    cancelBtn.addEventListener('click', () => close());
+
+    function buildCat(def?: string): void {
+      const sel = uiSelect<string>({
+        options: [...cats.map((c) => ({ value: c, label: c })), OPT_CUSTOM_ITEM],
+        value: def ?? main,
+        placeholder: '选主分类',
+        onChange: (v) => {
+          if (v === OPT_CUSTOM) {
+            void (async () => {
+              const name = await promptTextModal({ title: '自定义分类', desc: '新的支出分类（永久保留）', placeholder: '分类名' });
+              if (!name) { buildCat(); return; }
+              try {
+                await addCustomCategory('支出', name);
+                if (!data.categories.支出.includes(name)) data.categories.支出.push(name);
+                main = name;
+                subInp.value = '';
+                buildCat(name);
+              } catch (e) {
+                notice(e instanceof Error ? e.message : String(e), 'warning');
+                buildCat();
+              }
+            })();
+            return;
+          }
+          main = v;
+          subInp.value = '';
+        },
+      });
+      catHost.replaceChildren(sel.el);
+    }
+    buildCat();
+
+    okBtn.addEventListener('click', () => {
+      const subCategory = sub ? `${main} - ${sub}` : main;
+      void (async () => {
+        try {
+          const { count, snapshot } = await updateRecordCategory(ids, subCategory);
+          close();
+          notifyUndo(
+            `已把 ${count} 笔改归类为「${subCategory}」`,
+            () => {
+              void (async () => {
+                await restoreDeleteSnapshot(snapshot);
+                notice('已恢复原类别', 'info');
+                await refreshPanel();
+                onDone?.();
+              })();
+            },
+            { type: 'restore' }
+          );
+          await onDone();
+        } catch (e) {
+          errLine.textContent = e instanceof Error ? e.message : String(e);
+        }
+      })();
+    });
+    requestAnimationFrame(() => catHost.querySelector('input, [tabindex]')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+    requestAnimationFrame(() => subInp.focus());
+  })();
 }
