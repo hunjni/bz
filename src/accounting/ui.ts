@@ -355,6 +355,8 @@ function accountOptions(data: AccountingData): string[] {
 interface RecordModalOpts {
   /** 从面板打开：成功后刷新面板 */
   panel?: boolean;
+  /** 预选资金账户（账户明细的「记一笔」入口；在候选表里才生效，否则回落智能默认） */
+  presetChannel?: string;
   onDone?: () => void;
 }
 
@@ -531,8 +533,9 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
 
   function buildChannel(): void {
     const names = accountOptions(data);
+    const preset = opts.presetChannel && names.includes(opts.presetChannel) ? opts.presetChannel : '';
     const last = lastUsed()?.paymentChannel ?? '';
-    const def = names.includes(last) ? last : names[0] ?? '';
+    const def = preset || (names.includes(last) ? last : names[0] ?? '');
     const sel = uiSelect<string>({
       options: names.map((n) => ({ value: n, label: n })),
       value: def,
@@ -956,6 +959,14 @@ export async function openAccountDetail(app: App, account: string): Promise<void
 
   const foot = document.createElement('div');
   foot.className = 'bz-acc-form-foot';
+  // 「记一笔」就近入口（2026-11-28 用户要求）：对着这个账户直接记账，资金账户预选
+  const recordBtn = document.createElement('button');
+  recordBtn.className = 'bz-btn bz-btn--primary';
+  recordBtn.textContent = '记一笔';
+  recordBtn.addEventListener('click', () => {
+    close();
+    openRecordModal(app, { presetChannel: account });
+  });
   const adjustBtn = document.createElement('button');
   adjustBtn.className = 'bz-btn';
   adjustBtn.textContent = '调整余额';
@@ -963,7 +974,7 @@ export async function openAccountDetail(app: App, account: string): Promise<void
     close();
     void openAdjustDialog(app, account);
   });
-  foot.appendChild(adjustBtn);
+  foot.append(recordBtn, adjustBtn);
   box.appendChild(foot);
 
   const { close } = uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: `${account} · 资金变动` });

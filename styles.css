@@ -8485,6 +8485,13 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-detail-row.is-in .bz-acc-detail-amt { color: var(--bz-success, #3aa657); }
 
 /* ---- 确认框域皮（flow-dialog；id 起手压壳的居中/宽度规范） ---- */
+
+/* ---- 账户行右键菜单盒头（名称左 / 余额右；core .bz-item-menu 内一行式） ---- */
+.bz-acc-menu-head {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+  min-width: 180px;
+}
+.bz-acc-menu-head span { font-variant-numeric: tabular-nums; color: var(--bz-text-muted); }
 #__shared_confirm_popup__.bz-acc-flow-dialog {
   background: var(--bz-surface);
   border: 1px solid var(--bz-border);
