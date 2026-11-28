@@ -55,6 +55,8 @@ import {
   spendYears,
   spendCategoryRecords,
   spendIncomeCategoryRecords,
+  investPnlStats,
+  investPnlRecordsOf,
   stockPnlRecords,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
@@ -1444,6 +1446,7 @@ export async function openSpendReport(app: App): Promise<void> {
 
   let year = thisYear;
   let scope: '全年' | '按月' = '全年';
+  let tab: '支出' | '收入' = '支出';
   let month = todayKey().slice(5, 7);
 
   const box = document.createElement('div');
@@ -1455,6 +1458,8 @@ export async function openSpendReport(app: App): Promise<void> {
   ctrl.appendChild(yearHost);
   const scopeHost = document.createElement('div');
   ctrl.appendChild(scopeHost);
+  const tabHost = document.createElement('div');
+  ctrl.appendChild(tabHost);
   box.appendChild(ctrl);
 
   const body = document.createElement('div');
@@ -1489,21 +1494,24 @@ export async function openSpendReport(app: App): Promise<void> {
     return row;
   }
 
-  /** 投资净额行（「亏损记支出、盈余记收入」按期间净额，点开股票盈亏流水） */
-  function investRow(bd: { investExpense: number; investIncome: number }, yearMonth: string | undefined): HTMLElement | null {
+  /** 投资净额行（「亏损记支出、盈余记收入」按期间净额，点开投资盈亏·账户汇总）。
+   *  只出现在自己的 tab 里（支出 tab 见净亏损行、收入 tab 见净盈余行）。 */
+  function investRow(bd: { investExpense: number; investIncome: number }, kind: '支出' | '收入', yearMonth: string | undefined): HTMLElement | null {
     const loss = bd.investExpense > 0;
+    if (kind === '支出' && !loss) return null;
+    if (kind === '收入' && loss) return null;
     if (!loss && bd.investIncome <= 0) return null;
     const row = document.createElement('button');
     row.className = 'bz-acc-report-row';
-    row.title = '查看股票盈亏流水';
+    row.title = '查看各账户盈亏汇总';
     const name = document.createElement('span');
     name.className = 'bz-acc-report-name';
-    name.textContent = loss ? '投资（股票亏损）' : '投资（股票盈余）';
+    name.textContent = loss ? '投资盈亏（净亏损）' : '投资盈亏（净盈余）';
     const amt = document.createElement('span');
     amt.className = 'bz-acc-report-amt' + (loss ? '' : ' is-income');
     amt.textContent = money(loss ? bd.investExpense : bd.investIncome);
     row.append(name, amt);
-    row.addEventListener('click', () => void openStockPnlDetail(app, year, yearMonth));
+    row.addEventListener('click', () => void openInvestPnlDetail(app, year, yearMonth));
     return row;
   }
 
@@ -1524,12 +1532,21 @@ export async function openSpendReport(app: App): Promise<void> {
       onChange: (v) => { scope = v; render(); },
     });
     scopeHost.replaceChildren(scopeChoice.el);
+    // 支出/收入 tab（2026-11-28 用户要求：一次只看一块）
+    const tabChoice = uiChoice<'支出' | '收入'>({
+      options: [{ value: '支出', label: '支出' }, { value: '收入', label: '收入' }],
+      value: tab,
+      className: 'bz-acc-report-scope',
+      label: '统计块',
+      onChange: (v) => { tab = v; render(); },
+    });
+    tabHost.replaceChildren(tabChoice.el);
 
     const yearMonth = scope === '全年' ? undefined : month;
     const bd = spendBreakdown(data.records, year, yearMonth);
     body.replaceChildren();
 
-    // 按月：月份行（点选切换当月两段明细）
+    // 按月：月份行（点选切换当月统计）
     if (scope === '按月') {
       const months = spendMonths(data.records, year);
       const mTitle = document.createElement('div');
@@ -1555,35 +1572,22 @@ export async function openSpendReport(app: App): Promise<void> {
       }
     }
 
-    // 支出段
-    const expTitle = document.createElement('div');
-    expTitle.className = 'bz-acc-report-title';
-    expTitle.textContent = `支出 · ${yearMonth ? year + ' 年 ' + month + ' 月' : year + ' 年'} · ${money(bd.total)}`;
-    body.appendChild(expTitle);
-    if (!bd.categories.length && bd.investExpense <= 0) {
+    // 当前 tab 的统计明细
+    const isExp = tab === '支出';
+    const total = isExp ? bd.total : bd.income;
+    const title = document.createElement('div');
+    title.className = 'bz-acc-report-title';
+    title.textContent = `${tab} · ${yearMonth ? year + ' 年 ' + month + ' 月' : year + ' 年'} · ${money(total)}`;
+    body.appendChild(title);
+    const cats = isExp ? bd.categories : bd.incomeCategories;
+    const inv = investRow(bd, tab, yearMonth);
+    if (!cats.length && !inv) {
       const none = document.createElement('div');
       none.className = 'bz-acc-none';
-      none.textContent = '这个期间没有支出';
+      none.textContent = isExp ? '这个期间没有支出' : '这个期间没有收入';
       body.appendChild(none);
     } else {
-      for (const c of bd.categories) body.appendChild(catRow('支出', c, bd.total, yearMonth));
-      const inv = investRow(bd, yearMonth);
-      if (inv) body.appendChild(inv);
-    }
-
-    // 收入段
-    const incTitle = document.createElement('div');
-    incTitle.className = 'bz-acc-report-title';
-    incTitle.textContent = `收入 · ${yearMonth ? year + ' 年 ' + month + ' 月' : year + ' 年'} · ${money(bd.income)}`;
-    body.appendChild(incTitle);
-    if (!bd.incomeCategories.length && bd.investIncome <= 0) {
-      const none = document.createElement('div');
-      none.className = 'bz-acc-none';
-      none.textContent = '这个期间没有收入';
-      body.appendChild(none);
-    } else {
-      for (const c of bd.incomeCategories) body.appendChild(catRow('收入', c, bd.income, yearMonth));
-      const inv = investRow(bd, yearMonth);
+      for (const c of cats) body.appendChild(catRow(tab, c, total, yearMonth));
       if (inv) body.appendChild(inv);
     }
   }
@@ -1691,10 +1695,64 @@ export async function openSpendCategoryDetail(
 /* ---------- 消费汇总·股票盈亏明细 ---------- */
 
 /** 股票盈亏流水（投资行的下钻：增值/亏损调整与卖出盈亏逐笔；只读） */
-export async function openStockPnlDetail(app: App, year: string, month: string | undefined): Promise<void> {
+export async function openInvestPnlDetail(app: App, year: string, month: string | undefined): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
-  const records = stockPnlRecords(data.records, year, month);
+  const st = investPnlStats(data.records, year, month);
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const balance = document.createElement('div');
+  balance.className = 'bz-acc-detail-balance';
+  const bLabel = document.createElement('span');
+  bLabel.textContent = `${st.records.length} 笔 · 净额（盈 + / 亏 −）`;
+  const bVal = document.createElement('b');
+  bVal.textContent = `${st.net >= 0 ? '+' : '−'}${money(Math.abs(st.net))}`;
+  balance.append(bLabel, bVal);
+  box.appendChild(balance);
+
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  if (!st.byAccount.length) {
+    list.appendChild(uiEmpty({ icon: 'trending-up', title: '这个期间没有投资盈亏流水' }));
+  } else {
+    // 账户汇总：点某个账户 → 该账户的盈亏流水明细（2026-11-28 用户要求）
+    for (const a of st.byAccount) {
+      const row = document.createElement('button');
+      row.className = 'bz-acc-detail-row bz-acc-detail-row--link' + (a.amount >= 0 ? ' is-in' : '');
+      row.title = '查看该账户明细';
+      const w = document.createElement('span');
+      w.className = 'bz-acc-detail-what';
+      w.textContent = `${a.account} · ${a.count} 笔`;
+      const amt = document.createElement('span');
+      amt.className = 'bz-acc-detail-amt';
+      amt.textContent = `${a.amount >= 0 ? '+' : '−'}${money(Math.abs(a.amount))}`;
+      row.append(w, amt);
+      row.addEventListener('click', () => void openInvestAccountDetail(app, year, month, a.account));
+      list.appendChild(row);
+    }
+  }
+  box.appendChild(list);
+
+  uiModal({
+    content: box,
+    maxWidth: 520,
+    className: 'bz-acc-detail-popup',
+    head: true,
+    title: `投资盈亏 · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}`,
+  });
+}
+
+/** 单账户的投资盈亏流水（账户汇总下钻；日期降序，只读） */
+export async function openInvestAccountDetail(
+  app: App,
+  year: string,
+  month: string | undefined,
+  account: string
+): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const records = investPnlRecordsOf(data.records, year, month, account);
   const net = records.reduce((s, r) => s + recordAmount(r), 0);
 
   const box = document.createElement('div');
@@ -1711,7 +1769,7 @@ export async function openStockPnlDetail(app: App, year: string, month: string |
   const list = document.createElement('div');
   list.className = 'bz-acc-detail-list';
   if (!records.length) {
-    list.appendChild(uiEmpty({ icon: 'trending-up', title: '这个期间没有股票盈亏流水' }));
+    list.appendChild(uiEmpty({ icon: 'trending-up', title: '这个账户没有盈亏流水' }));
   } else {
     for (const r of records) {
       const amount = recordAmount(r);
@@ -1722,7 +1780,7 @@ export async function openStockPnlDetail(app: App, year: string, month: string |
       d.textContent = r.date ?? '';
       const w = document.createElement('span');
       w.className = 'bz-acc-detail-what';
-      w.textContent = `${r.itemName ?? ''}`;
+      w.textContent = `${r.itemName ?? ''}${r.subCategory ? ' · ' + r.subCategory : ''}`;
       const a = document.createElement('span');
       a.className = 'bz-acc-detail-amt';
       a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
@@ -1737,7 +1795,7 @@ export async function openStockPnlDetail(app: App, year: string, month: string |
     maxWidth: 520,
     className: 'bz-acc-detail-popup',
     head: true,
-    title: `股票盈亏 · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}`,
+    title: `${account} 盈亏 · ${year}${month ? ' 年 ' + month + ' 月' : ' 年'}`,
   });
 }
 

@@ -182,16 +182,16 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     rec({ category: '收入', date: '2026-08-08', amount: -300, place: '股票', subCategory: '投资' }),    // 股票亏损
     rec({ category: '支出', date: '2025-12-31', amount: 888, subCategory: '餐饮 - 聚餐' }), // 去年
     rec({ category: '支出', date: '2026-01-08', amount: 3690, subCategory: '投资', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 3690, totalAmount: 3690 } }), // 投资买入 → 不算消费
-    rec({ category: '收入', date: '2026-06-19', amount: 231676.91, subCategory: '投资' }), // 增值调整 → 不算对照收入
+    rec({ category: '收入', date: '2026-06-19', amount: 1000, place: '股票', subCategory: '投资' }), // 增值调整 → 投资盈亏
   ];
   it('全年：总额 + 主分类明细降序 + 收入对照；撤销不计', () => {
     const bd = spendBreakdown(records, '2026');
     expect(bd.total).toBeCloseTo(235.61); // 投资买入不算消费
     expect(bd.incomeCategories.map((c) => c.category)).toEqual(['工资']); // 增值调整不算收入
     // 股票净盈余按期间落一边：-300 亏损 + 500 盈利 = +200 → 投资收入 200 / 投资支出 0
-    expect(bd.investIncome).toBeCloseTo(200);
+    expect(bd.investIncome).toBeCloseTo(1200); // 500 - 300 + 1000 净盈余
     expect(bd.investExpense).toBe(0);
-    expect(bd.income).toBeCloseTo(5200); // 5000 + 投资盈余 200
+    expect(bd.income).toBeCloseTo(6200); // 5000 + 投资盈余 1200
     expect(bd.categories[0]).toEqual({ category: '数码产品', count: 1, amount: 100 });
     expect(bd.categories.map((c) => c.category)).toEqual(['数码产品', '餐饮', '未分类', '日常用品']);
   });
@@ -211,7 +211,7 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     expect(spendCategoryRecords(records, '2025', undefined, '数码产品')).toHaveLength(0);
   });
   it('月份清单与年份清单（升序月/降序年）', () => {
-    expect(spendMonths(records, '2026')).toEqual([{ month: '10', total: 150 }, { month: '11', total: 85.61 }]);
+    expect(spendMonths(records, '2026')).toEqual([{ month: '08', total: -300 }, { month: '10', total: 150 }, { month: '11', total: 85.61 }]); // 08 月净亏损 300 记支出；07/06 盈余不记支出
     expect(spendMonths(records, '2025')).toEqual([{ month: '12', total: 888 }]);
     expect(spendYears(records)).toEqual(['2026', '2025']);
   });

@@ -310,12 +310,13 @@ export function spendBreakdown(records: AccountingRecord[], year: string, month?
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
-    if (isInvestmentRecord(r)) {
-      // 投资盈亏只认股票账户的收入类流水（增值/亏损调整、卖出盈亏；买股出手不算）。
-      // 按期间净额落一边：净盈余记投资收入、净亏损记投资支出——不逐笔/逐日抖动（2026-11-28 用户拍板）
-      if (r.category === '收入' && (r.place === '股票' || r.paymentChannel === '股票')) stockPnl += recordAmount(r);
+    if (r.category === '收入' && isInvestPnlRecord(r)) {
+      // 投资盈亏（股票增值/亏损调整、卖出盈亏 + 各账户利息）：按期间净额落一边——
+      // 净盈余记投资收入、净亏损记投资支出，不逐笔/逐日抖动（2026-11-28 用户拍板；暂不含本金进出）
+      stockPnl += recordAmount(r);
       continue;
     }
+    if (isInvestmentRecord(r)) continue; // 投资本金类（如买股支出）不算消费
     const amount = recordAmount(r);
     const cat = mainCategoryOf(r);
     if (r.category === '支出') {
@@ -350,14 +351,25 @@ export function spendBreakdown(records: AccountingRecord[], year: string, month?
 /** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
 export function spendMonths(records: AccountingRecord[], year: string): { month: string; total: number }[] {
   const byMonth = new Map<string, number>();
+  const bump = (m: string, delta: number): void => {
+    byMonth.set(m, (byMonth.get(m) ?? 0) + delta);
+  };
   for (const r of records ?? []) {
-    if (!isCountable(r) || r.category !== '支出' || isInvestmentRecord(r)) continue;
+    if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (day === null || !day.startsWith(year)) continue;
     const m = day.slice(5, 7);
-    byMonth.set(m, (byMonth.get(m) ?? 0) + recordAmount(r));
+    if (r.category === '收入' && isInvestPnlRecord(r)) {
+      const net = recordAmount(r);
+      // 投资盈亏按月净额落一边（亏损记支出）
+      bump(m, net < 0 ? net : 0);
+      continue;
+    }
+    if (r.category !== '支出' || isInvestmentRecord(r)) continue;
+    bump(m, recordAmount(r));
   }
-  return [...byMonth.entries()].map(([month, total]) => ({ month, total })).sort((a, b) => a.month.localeCompare(b.month));
+  // 纯盈余月（只记了投资收入、没记支出）不进月份列表
+  return [...byMonth.entries()].filter(([, total]) => total !== 0).map(([month, total]) => ({ month, total })).sort((a, b) => a.month.localeCompare(b.month));
 }
 
 /** 流水里出现过的年份（降序；消费汇总的年份下拉用） */
@@ -382,6 +394,74 @@ export function spendIncomeCategoryRecords(
       if (!isCountable(r) || r.category !== '收入' || isInvestmentRecord(r)) return false;
       if (!inPeriod(spendDayOf(r), year, month)) return false;
       return mainCategoryOf(r) === category;
+    })
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
+}
+
+/** 投资盈亏流水 = 收入类中的「投资性收益」：股票账户的增值/亏损调整与卖出盈亏，
+ *  + 其他账户的利息（银行利息分类）与增值调整（余额宝/货币基金增值等）。
+ *  亏损记投资支出、盈余记投资收入，按期间净额落一边（暂不含本金进出）。
+ *  accountOf = 归属账户（place 优先，退 paymentChannel）；银行利息流水挂在收款账户名下。 */
+export function isInvestPnlRecord(r: AccountingRecord): boolean {
+  if (!r || r.category !== '收入') return false;
+  const s = (r.subCategory ?? '').trim();
+  const main = s.includes(' - ') ? s.slice(0, s.indexOf(' - ')) : s;
+  return main === '银行利息' || isInvestmentRecord(r);
+}
+
+export function investPnlAccountOf(r: AccountingRecord): string {
+  return (r.place && r.place !== '外部' ? r.place : '') || r.paymentChannel || '未知账户';
+}
+
+export interface InvestPnlStats {
+  /** 期间净额（盈 + / 亏 −） */
+  net: number;
+  /** 按账户分组（净额降序） */
+  byAccount: { account: string; amount: number; count: number }[];
+  /** 期间全部盈亏流水（日期降序） */
+  records: AccountingRecord[];
+}
+
+export function investPnlStats(records: AccountingRecord[], year: string, month?: string): InvestPnlStats {
+  const list = (records ?? [])
+    .filter((r) => {
+      if (!isCountable(r) || !isInvestPnlRecord(r)) return false;
+      return inPeriod(spendDayOf(r), year, month);
+    })
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
+  const byAccount = new Map<string, { account: string; amount: number; count: number }>();
+  let net = 0;
+  for (const r of list) {
+    const amount = recordAmount(r);
+    net += amount;
+    const account = investPnlAccountOf(r);
+    const cur = byAccount.get(account);
+    if (cur) {
+      cur.amount += amount;
+      cur.count += 1;
+    } else {
+      byAccount.set(account, { account, amount, count: 1 });
+    }
+  }
+  return {
+    net,
+    byAccount: [...byAccount.values()].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)),
+    records: list,
+  };
+}
+
+/** 某期间某账户的投资盈亏流水（账户汇总下钻用；日期降序） */
+export function investPnlRecordsOf(
+  records: AccountingRecord[],
+  year: string,
+  month: string | undefined,
+  account: string
+): AccountingRecord[] {
+  return (records ?? [])
+    .filter((r) => {
+      if (!isCountable(r) || !isInvestPnlRecord(r)) return false;
+      if (!inPeriod(spendDayOf(r), year, month)) return false;
+      return investPnlAccountOf(r) === account;
     })
     .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
 }
