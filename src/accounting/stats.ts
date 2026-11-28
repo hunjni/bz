@@ -356,11 +356,15 @@ export function spendBreakdown(data: AccountingData, year: string, month?: strin
 }
 
 /** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
-export function spendMonths(records: AccountingRecord[], year: string): { month: string; total: number }[] {
+/** 各月金额（kind 口径：支出 = 普通支出 + 当月投资亏损落边；收入 = 普通收入 + 当月投资盈余落边）。
+ *  股票与利息在月内各自独立算净额落边（按月各自独立，2026-11-28 拍板同源）。 */
+export function spendMonths(records: AccountingRecord[], year: string, kind: '支出' | '收入' = '支出'): { month: string; total: number }[] {
   const byMonth = new Map<string, number>();
   const bump = (m: string, delta: number): void => {
     byMonth.set(m, (byMonth.get(m) ?? 0) + delta);
   };
+  const stockByMonth = new Map<string, number>();
+  const interestByMonth = new Map<string, number>();
   for (const r of records ?? []) {
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
@@ -368,14 +372,17 @@ export function spendMonths(records: AccountingRecord[], year: string): { month:
     const m = day.slice(5, 7);
     if (r.category === '收入' && isInvestPnlRecord(r)) {
       const net = recordAmount(r);
-      // 投资盈亏按月净额落一边（亏损记支出）
-      bump(m, net < 0 ? net : 0);
+      if (r.place === '股票' || r.paymentChannel === '股票') stockByMonth.set(m, (stockByMonth.get(m) ?? 0) + net);
+      else interestByMonth.set(m, (interestByMonth.get(m) ?? 0) + net);
       continue;
     }
-    if (r.category !== '支出' || isInvestmentRecord(r)) continue;
-    bump(m, recordAmount(r));
+    if (isInvestmentRecord(r)) continue; // 本金类（买股）不进月份金额
+    if (kind === '支出' && r.category === '支出') bump(m, recordAmount(r));
+    if (kind === '收入' && r.category === '收入') bump(m, recordAmount(r));
   }
-  // 纯盈余月（只记了投资收入、没记支出）不进月份列表
+  // 投资按月各自落边
+  for (const [m, net] of stockByMonth) bump(m, kind === '支出' ? (net < 0 ? net : 0) : net > 0 ? net : 0);
+  for (const [m, net] of interestByMonth) bump(m, kind === '支出' ? (net < 0 ? net : 0) : net > 0 ? net : 0);
   return [...byMonth.entries()].filter(([, total]) => total !== 0).map(([month, total]) => ({ month, total })).sort((a, b) => a.month.localeCompare(b.month));
 }
 

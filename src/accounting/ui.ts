@@ -1602,15 +1602,15 @@ export async function openSpendReport(app: App): Promise<void> {
     const bd = spendBreakdown(data, year, yearMonth);
     body.replaceChildren();
 
-    // 按月：月份行（点选切换当月统计）
+    // 按月：月份行（点选切换当月统计；金额按当前 tab 口径，2026-11-28 用户要求）
     if (scope === '按月') {
-      const months = spendMonths(data.records, year);
+      const months = spendMonths(data.records, year, tab);
       const mTitle = document.createElement('div');
       mTitle.className = 'bz-acc-report-title';
-      mTitle.textContent = `${year} 年各月`;
+      mTitle.textContent = `${year} 年各月（${tab}）`;
       body.appendChild(mTitle);
       if (!months.length) {
-        body.appendChild(uiEmpty({ icon: 'pie-chart', title: `${year} 年还没有支出` }));
+        body.appendChild(uiEmpty({ icon: 'pie-chart', title: `${year} 年还没有${tab}` }));
         return;
       }
       for (const m of months) {
@@ -1642,6 +1642,15 @@ export async function openSpendReport(app: App): Promise<void> {
       none.className = 'bz-acc-none';
       none.textContent = isExp ? '这个期间没有支出' : '这个期间没有收入';
       body.appendChild(none);
+      // 另一侧有货就给一键切换（按月模式点错侧的出口，2026-11-28 用户反馈）
+      const other = isExp ? bd.income : bd.total;
+      if (other > 0) {
+        const hint = document.createElement('button');
+        hint.className = 'bz-acc-manage';
+        hint.textContent = `该月${isExp ? '收入' : '支出'} ${money(other)} → 切到${isExp ? '收入' : '支出'}查看`;
+        hint.addEventListener('click', () => { tab = isExp ? '收入' : '支出'; render(); });
+        body.appendChild(hint);
+      }
     } else {
       for (const c of cats) body.appendChild(catRow(tab, c, total, yearMonth));
       for (const inv of invs) body.appendChild(inv);
