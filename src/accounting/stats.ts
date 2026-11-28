@@ -204,7 +204,7 @@ export function pendingGroups(pendings: PendingDeduction[]): { groups: PendingGr
 export function sumSpendOnDay(records: AccountingRecord[], day: string): number {
   let sum = 0;
   for (const r of records ?? []) {
-    if (isCountable(r) && r.category === '支出' && spendDayOf(r) === day) sum += recordAmount(r);
+    if (isCountable(r) && r.category === '支出' && !isInvestmentRecord(r) && spendDayOf(r) === day) sum += recordAmount(r);
   }
   return sum;
 }
@@ -214,7 +214,7 @@ export function sumSpendInMonth(records: AccountingRecord[], yearMonth: string):
   let sum = 0;
   for (const r of records ?? []) {
     const day = spendDayOf(r);
-    if (isCountable(r) && r.category === '支出' && day !== null && day.slice(0, 7) === yearMonth) {
+    if (isCountable(r) && r.category === '支出' && !isInvestmentRecord(r) && day !== null && day.slice(0, 7) === yearMonth) {
       sum += recordAmount(r);
     }
   }
@@ -235,7 +235,7 @@ export function monthSpendByChannel(records: AccountingRecord[], yearMonth: stri
   let total = 0;
   for (const r of records ?? []) {
     const day = spendDayOf(r);
-    if (!isCountable(r) || r.category !== '支出' || day === null || day.slice(0, 7) !== yearMonth) continue;
+    if (!isCountable(r) || r.category !== '支出' || isInvestmentRecord(r) || day === null || day.slice(0, 7) !== yearMonth) continue;
     const channel = String(r.paymentChannel ?? '').trim() || '未记账户';
     const amount = recordAmount(r);
     byChannel.set(channel, (byChannel.get(channel) ?? 0) + amount);
@@ -280,16 +280,33 @@ function inPeriod(day: string | null, year: string, month?: string): boolean {
   return true;
 }
 
+/** 投资类流水（股票买卖/余额增值调整等）：不算消费也不算对照收入。
+ *  判据 = 挂股票交易 或 主分类「投资」（宏时代的增值调整与买入都在这个分类下）。
+ *  投资的钱与盈亏看股票明细的统计卡，不进消费汇总（2026-11-28 用户纠错）。 */
+export function isInvestmentRecord(r: AccountingRecord): boolean {
+  if (!r) return false;
+  if (r.stockTransaction) return true;
+  const s = (r.subCategory ?? '').trim();
+  const main = s.includes(' - ') ? s.slice(0, s.indexOf(' - ')) : s;
+  return main === '投资';
+}
+
 /** 期间消费汇总：总额 + 主分类明细（支出；cancelled 不计）+ 收入对照。
- *  month 缺省 = 全年；month = '01'..'12'。 */
-export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown {
+ *  month 缺省 = 全年；month = '01'..'12'。投资类流水不计入（见 isInvestmentRecord）。
+ *  invested = 期间投资类支出合计（报告单列「投资支出（不计入消费）」行用）。 */
+export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown & { invested: number } {
   let total = 0;
   let income = 0;
+  let invested = 0;
   const byCat = new Map<string, CategorySpend>();
   for (const r of records ?? []) {
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
+    if (isInvestmentRecord(r)) {
+      if (r.category === '支出') invested += recordAmount(r);
+      continue;
+    }
     if (r.category === '支出') {
       const amount = recordAmount(r);
       total += amount;
@@ -306,14 +323,14 @@ export function spendBreakdown(records: AccountingRecord[], year: string, month?
     }
   }
   const categories = [...byCat.values()].sort((a, b) => b.amount - a.amount);
-  return { total, income, categories };
+  return { total, income, categories, invested };
 }
 
 /** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
 export function spendMonths(records: AccountingRecord[], year: string): { month: string; total: number }[] {
   const byMonth = new Map<string, number>();
   for (const r of records ?? []) {
-    if (!isCountable(r) || r.category !== '支出') continue;
+    if (!isCountable(r) || r.category !== '支出' || isInvestmentRecord(r)) continue;
     const day = spendDayOf(r);
     if (day === null || !day.startsWith(year)) continue;
     const m = day.slice(5, 7);
@@ -341,7 +358,7 @@ export function spendCategoryRecords(
 ): AccountingRecord[] {
   return (records ?? [])
     .filter((r) => {
-      if (!isCountable(r) || r.category !== '支出') return false;
+      if (!isCountable(r) || r.category !== '支出' || isInvestmentRecord(r)) return false;
       if (!inPeriod(spendDayOf(r), year, month)) return false;
       return mainCategoryOf(r) === category;
     })

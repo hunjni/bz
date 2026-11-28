@@ -1547,6 +1547,18 @@ export async function openSpendReport(app: App): Promise<void> {
     main.append(hl, hn);
     const side = document.createElement('div');
     side.className = 'bz-acc-report-hero-side';
+    if (bd.invested > 0) {
+      const iv = document.createElement('div');
+      iv.className = 'bz-acc-report-hero-item';
+      const ivl = document.createElement('span');
+      ivl.className = 'bz-acc-report-hero-label';
+      ivl.textContent = '投资支出（不计入消费）';
+      const ivn = document.createElement('span');
+      ivn.className = 'bz-acc-report-hero-num';
+      ivn.textContent = money(bd.invested);
+      iv.append(ivl, ivn);
+      side.appendChild(iv);
+    }
     const si = document.createElement('div');
     si.className = 'bz-acc-report-hero-item';
     const sil = document.createElement('span');

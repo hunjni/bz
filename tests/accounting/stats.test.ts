@@ -94,11 +94,13 @@ describe('消费面（发生日口径）', () => {
     rec({ category: '支出', date: '2026-11-02', amount: 5, paymentChannel: undefined }), // 归「未记账户」
     rec({ category: '支出', date: '2026-10-31', amount: 100, paymentChannel: '余额宝' }), // 上月
     rec({ category: '收入', date: '2026-11-01', amount: 50, paymentChannel: '余额宝' }), // 收入不算支出
+    rec({ category: '支出', date: '2026-11-02', amount: 7000, subCategory: '投资', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 7000, totalAmount: 7000 } }), // 投资买入不算消费
     rec({ category: '支出', date: '2026-11-01', amount: 66, paymentChannel: '余额宝', cancelled: true }), // 撤销不计
   ];
 
   it('sumSpendOnDay / sumSpendInMonth（cancelled 不计）', () => {
     expect(sumSpendOnDay(records, '2026-11-01')).toBeCloseTo(12.5);
+    expect(sumSpendOnDay(records, '2026-11-02')).toBeCloseTo(12); // 7+5，投资买入（7000）不算消费
     expect(sumSpendInMonth(records, '2026-11')).toBeCloseTo(24.5);
     expect(sumSpendInMonth(records, '2026-10')).toBeCloseTo(100);
   });
@@ -177,11 +179,14 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     rec({ category: '支出', date: '2026-11-03', amount: 9.9, cancelled: true }),          // 撤销不计
     rec({ category: '收入', date: '2026-11-01', amount: 5000, subCategory: '工资' }),
     rec({ category: '支出', date: '2025-12-31', amount: 888, subCategory: '餐饮 - 聚餐' }), // 去年
+    rec({ category: '支出', date: '2026-01-08', amount: 3690, subCategory: '投资', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 3690, totalAmount: 3690 } }), // 投资买入 → 不算消费
+    rec({ category: '收入', date: '2026-06-19', amount: 231676.91, subCategory: '投资' }), // 增值调整 → 不算对照收入
   ];
   it('全年：总额 + 主分类明细降序 + 收入对照；撤销不计', () => {
     const bd = spendBreakdown(records, '2026');
-    expect(bd.total).toBeCloseTo(235.61);
-    expect(bd.income).toBeCloseTo(5000);
+    expect(bd.total).toBeCloseTo(235.61); // 投资买入不算消费
+    expect(bd.invested).toBeCloseTo(3690);
+    expect(bd.income).toBeCloseTo(5000); // 增值调整不算对照收入
     expect(bd.categories[0]).toEqual({ category: '数码产品', count: 1, amount: 100 });
     expect(bd.categories.map((c) => c.category)).toEqual(['数码产品', '餐饮', '未分类', '日常用品']);
   });
