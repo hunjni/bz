@@ -316,12 +316,15 @@ export function spendBreakdown(data: AccountingData, year: string, month?: strin
     if (!isCountable(r)) continue;
     const day = spendDayOf(r);
     if (!inPeriod(day, year, month)) continue;
-    if (isInvestmentRecord(r)) continue; // 投资本金类（买股）与股票盈亏流水不算消费——股票走差额法
+    // 先判投资收益（与 spendMonths 同序）：非股票账户的利息/增值（含宏时代归「投资」
+    // 分类的）按期间净额进利息桶；股票盈亏流水归差额法，两者都不进普通收支分类
     if (r.category === '收入' && isInvestPnlRecord(r)) {
-      // 非股票账户的利息/增值（银行利息分类等）：期间净额，落投资收入/支出一侧
-      interestNet += recordAmount(r);
+      if (investPnlAccountOf(r) !== '股票') {
+        interestNet += recordAmount(r);
+      }
       continue;
     }
+    if (isInvestmentRecord(r)) continue; // 投资本金类（买股）与股票盈亏流水 → 差额法
     const amount = recordAmount(r);
     const cat = mainCategoryOf(r);
     if (r.category === '支出') {
@@ -355,7 +358,6 @@ export function spendBreakdown(data: AccountingData, year: string, month?: strin
   return { total, income, categories, incomeCategories, investExpense, investIncome, stockPnl, interestNet };
 }
 
-/** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
 /** 各月金额（kind 口径：支出 = 普通支出 + 当月投资亏损落边；收入 = 普通收入 + 当月投资盈余落边）。
  *  股票与利息在月内各自独立算净额落边（按月各自独立，2026-11-28 拍板同源）。 */
 export function spendMonths(records: AccountingRecord[], year: string, kind: '支出' | '收入' = '支出'): { month: string; total: number }[] {
