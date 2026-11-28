@@ -16,6 +16,7 @@ import {
   recordAmount,
   stockCostTotal,
   stockAccountOf,
+  stockDetailStats,
 } from '../../src/accounting/stats';
 import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
 
@@ -133,5 +134,34 @@ describe('动作面（动作日口径）', () => {
     const list = recentRecords(records, 5);
     expect(list.map((r) => r.itemName)).toEqual(['新', '旧']);
     expect(recordAmount(list[0])).toBe(2);
+  });
+});
+
+describe('股票明细统计（stockDetailStats）', () => {
+  it('资金流看变动进出腿；盈亏看收入类流水（正=盈利，负=亏损；买入是支出不进盈亏）', () => {
+    const records = [
+      rec({ category: '收入', place: '股票', paymentChannel: '股票', amount: 500 }),
+      rec({ category: '收入', place: '股票', amount: -300 }),
+      rec({ category: '支出', paymentChannel: '股票', amount: 3690, subCategory: '投资' }),
+      rec({ category: '收入', place: '余额宝', amount: 88 }),
+      rec({ category: '收入', place: '股票', amount: 99, cancelled: true }),
+    ];
+    const transfers = [
+      { toAccount: '股票', fromAccount: '余额宝', amount: 5000 },
+      { toAccount: '股票', fromAccount: '外部', amount: 1200 },
+      { fromAccount: '股票', toAccount: '外部', amount: 3690 },
+      { fromAccount: '股票', toAccount: '余额宝', amount: 700 },
+      { fromAccount: '股票', toAccount: '股票', amount: 9999 },
+    ];
+    const st = stockDetailStats(records, transfers);
+    expect(st.transferIn).toBeCloseTo(6200);
+    expect(st.transferOut).toBeCloseTo(4390);
+    expect(st.profit).toBeCloseTo(500);
+    expect(st.loss).toBeCloseTo(300);
+  });
+
+  it('净额 = in − out（谁大多，名字由 UI 按「净转入/净转出」定）', () => {
+    const st = stockDetailStats([], [{ toAccount: '股票', amount: 10 }, { fromAccount: '股票', amount: 3 }]);
+    expect(st.transferIn - st.transferOut).toBeCloseTo(7);
   });
 });

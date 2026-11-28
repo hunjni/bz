@@ -210,6 +210,19 @@
 }
 .bz-acc-detail-balance span { color: var(--bz-text-muted); font-size: 12px; }
 .bz-acc-detail-balance b { font-size: 18px; font-variant-numeric: tabular-nums; }
+/* 股票明细统计双卡（桌面左右分栏，移动端上下摞） */
+.bz-acc-statgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bz-acc-statcard { border: 1px solid var(--bz-border); border-radius: 10px; padding: 10px 12px; background: var(--bz-surface); }
+.bz-acc-statcard-title { font-size: 12px; font-weight: 600; color: var(--bz-text-muted); margin-bottom: 6px; }
+.bz-acc-statcard-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+.bz-acc-statcard-row span:first-child { color: var(--bz-text-muted); }
+.bz-acc-statcard-row span:last-child { font-variant-numeric: tabular-nums; }
+.bz-acc-statcard-net { display: flex; justify-content: space-between; align-items: baseline; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--bz-border); font-size: 13px; }
+.bz-acc-statcard-net span { color: var(--bz-text-muted); }
+.bz-acc-statcard-net b { font-variant-numeric: tabular-nums; }
+.bz-acc-statcard-net.is-pos b { color: var(--bz-success, #3aa657); }
+.bz-acc-statcard-net.is-neg b { color: var(--bz-error, #d05a5a); }
+.bz-acc-detail-sub { display: block; font-size: 12px; color: var(--bz-text-muted); margin-top: 2px; }
 .bz-acc-detail-list { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; }
 .bz-acc-detail-row {
   display: grid; grid-template-columns: 76px 1fr auto; gap: 8px; align-items: baseline;

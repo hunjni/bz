@@ -82,6 +82,45 @@ export function stockAccountOf(accounts: AccountMap, stocks: Record<string, Stoc
   return { cash, cost, value: cash + cost };
 }
 
+/* ---------- 股票明细统计（转入/转出、盈利/亏损；2026-11-28 用户要求分段展示） ---------- */
+
+export interface StockDetailStats {
+  /** 转入合计（一切进股票账户的变动，含卖出回款） */
+  transferIn: number;
+  /** 转出合计（一切出股票账户的变动，含买入出手） */
+  transferOut: number;
+  /** 盈利合计（收入类流水正额：增值/盈利卖出） */
+  profit: number;
+  /** 亏损合计（收入类流水负额绝对值：亏损调整/亏损卖出） */
+  loss: number;
+}
+
+/** 股票账户的两套统计：资金流看 transferRecords 的进出腿；盈亏看收入类流水（买入是
+ *  「投资支出」不进盈亏；卖出/增值是收入，负额即亏损）。全程对全量数据算，不受明细
+ *  列表截断（60 条）影响。 */
+export function stockDetailStats(
+  records: AccountingRecord[],
+  transfers: { fromAccount?: string; toAccount?: string; amount?: number }[]
+): StockDetailStats {
+  let transferIn = 0;
+  let transferOut = 0;
+  for (const t of transfers ?? []) {
+    const amount = Number(t?.amount) || 0;
+    if (t?.toAccount === '股票' && t?.fromAccount !== '股票') transferIn += amount;
+    else if (t?.fromAccount === '股票' && t?.toAccount !== '股票') transferOut += amount;
+  }
+  let profit = 0;
+  let loss = 0;
+  for (const r of records ?? []) {
+    if (!isCountable(r) || r.category !== '收入') continue;
+    if (r.place !== '股票' && r.paymentChannel !== '股票') continue;
+    const amount = recordAmount(r);
+    if (amount >= 0) profit += amount;
+    else loss += Math.abs(amount);
+  }
+  return { transferIn, transferOut, profit, loss };
+}
+
 export interface AccountRow {
   name: string;
   amount: number;

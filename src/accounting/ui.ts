@@ -48,6 +48,7 @@ import {
   recentRecords,
   recordAmount,
   stockAccountOf,
+  stockDetailStats,
 } from './stats';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
@@ -1190,11 +1191,63 @@ export async function openAccountDetail(app: App, account: string): Promise<void
   const balance = document.createElement('div');
   balance.className = 'bz-acc-detail-balance';
   const bLabel = document.createElement('span');
-  bLabel.textContent = '当前余额';
   const bVal = document.createElement('b');
   bVal.textContent = money(data.accounts[account] ?? 0);
   balance.append(bLabel, bVal);
   box.appendChild(balance);
+
+  // 股票账户三段式（2026-11-28 用户要求）：余额行（现金/持仓/账户价值）→ 统计双卡
+  // （资金流：转入/转出/净额；盈亏：盈利/亏损/净额，名字按多的一边定）→ 滚动明细。
+  // 统计对全量数据算，不受列表 60 条截断影响；桌面双卡左右分栏，移动端上下摞（CSS）。
+  if (account === '股票') {
+    const stock = stockAccountOf(data.accounts, data.stocks);
+    bLabel.textContent = '账户价值（现金 + 持仓成本）';
+    bVal.textContent = money(stock.value);
+    const sub = document.createElement('span');
+    sub.className = 'bz-acc-detail-sub';
+    sub.textContent = `现金 ${money(stock.cash)} · 持仓成本 ${money(stock.cost)}`;
+    balance.appendChild(sub);
+
+    const st = stockDetailStats(data.records, data.transferRecords);
+    const flowNet = st.transferIn - st.transferOut;
+    const pnlNet = st.profit - st.loss;
+    const stats = document.createElement('div');
+    stats.className = 'bz-acc-statgrid';
+    const mkCard = (title: string, rows: [string, string][], netLabel: string, netValue: number, positive: boolean): HTMLElement => {
+      const card = document.createElement('div');
+      card.className = 'bz-acc-statcard';
+      const t = document.createElement('div');
+      t.className = 'bz-acc-statcard-title';
+      t.textContent = title;
+      card.appendChild(t);
+      for (const [k, v] of rows) {
+        const row = document.createElement('div');
+        row.className = 'bz-acc-statcard-row';
+        const kEl = document.createElement('span');
+        kEl.textContent = k;
+        const vEl = document.createElement('span');
+        vEl.textContent = v;
+        row.append(kEl, vEl);
+        card.appendChild(row);
+      }
+      const net = document.createElement('div');
+      net.className = 'bz-acc-statcard-net' + (positive ? ' is-pos' : ' is-neg');
+      const nk = document.createElement('span');
+      nk.textContent = netLabel;
+      const nv = document.createElement('b');
+      nv.textContent = `${netValue >= 0 ? '+' : '−'}${money(Math.abs(netValue))}`;
+      net.append(nk, nv);
+      card.appendChild(net);
+      return card;
+    };
+    stats.append(
+      mkCard('资金流', [['转入', money(st.transferIn)], ['转出', money(st.transferOut)]], flowNet > 0 ? '净转入' : flowNet < 0 ? '净转出' : '净额', flowNet, flowNet >= 0),
+      mkCard('盈亏（收入类流水）', [['盈利', money(st.profit)], ['亏损', money(st.loss)]], pnlNet > 0 ? '盈利' : pnlNet < 0 ? '亏损' : '持平', pnlNet, pnlNet >= 0)
+    );
+    box.appendChild(stats);
+  } else {
+    bLabel.textContent = '当前余额';
+  }
 
   const list = document.createElement('div');
   list.className = 'bz-acc-detail-list';
