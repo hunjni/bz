@@ -1004,7 +1004,8 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data);
-  let deductAccount = names[0] ?? '';
+  // 扣款账户默认余额宝（2026-11-28 用户指定；不在账户表时回落第一个）
+  let deductAccount = names.includes('余额宝') ? '余额宝' : names[0] ?? '';
   let rows: PendingRow[] = [];
 
   const box = document.createElement('div');
