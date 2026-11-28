@@ -40,6 +40,7 @@ import {
   deleteTransferRecord,
   addManualTransfer,
   consolidateStockHistory,
+  consolidateIncomeHistory,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -1635,6 +1636,14 @@ export async function openSpendReport(app: App): Promise<void> {
     title.className = 'bz-acc-report-title';
     title.textContent = `${tab} · ${yearMonth ? year + ' 年 ' + month + ' 月' : year + ' 年'} · ${money(total)}`;
     body.appendChild(title);
+    // 收入 tab 专属：清理收入结转（2026-11-28 用户要求——收入归零重记，不影响账户金额）
+    if (!isExp) {
+      const cleanBtn = document.createElement('button');
+      cleanBtn.className = 'bz-acc-manage';
+      cleanBtn.textContent = '清理收入结转';
+      cleanBtn.addEventListener('click', () => void confirmConsolidateIncome(app, async () => { await render(); }));
+      body.appendChild(cleanBtn);
+    }
     const cats = isExp ? bd.categories : bd.incomeCategories;
     const invs = investRow(bd, tab, yearMonth);
     if (!cats.length && !invs.length) {
@@ -2719,4 +2728,37 @@ function closeAllStockModals(): void {
     const mask = p.closest('.bz-overlay-mask');
     mask?.remove();
   });
+}
+
+/* ---------- 收入历史结转清理 ---------- */
+
+/** 清理收入结转（双确认）：删全部收入类流水（普通收入/利息/投资锚），收入归零，
+ *  账户金额不动；之后的收入从零按正确口径记录。 */
+async function confirmConsolidateIncome(app: App, onDone: () => Promise<void>): Promise<void> {
+  const res = await openFlowDialog({
+    title: '清理收入历史明细并结转？',
+    message:
+      '将删除全部收入类明细（工资/奖金/利息/投资盈亏等所有收入记录），收入统计归零；' +
+      '各账户余额一概不动。之后的收入从零按正确口径记录与汇总。删错可整体撤销。',
+    actions: [
+      { label: '取消', value: 'keep' },
+      { label: '清理结转', value: 'clean', danger: true },
+    ],
+    className: 'bz-acc-flow-dialog',
+  });
+  if (res !== 'clean') return;
+  const out = await consolidateIncomeHistory();
+  notifyUndo(
+    `已清理 ${out.removed} 条收入明细，收入归零（账户金额不动）`,
+    () => {
+      void (async () => {
+        await restoreDeleteSnapshot(out.snapshot);
+        notice('已恢复全部收入明细', 'info');
+        await refreshPanel();
+      })();
+    },
+    { type: 'restore', duration: 10000 }
+  );
+  await onDone();
+  await refreshPanel();
 }

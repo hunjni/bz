@@ -705,6 +705,33 @@ export async function sellStockHolding(amount: number, note?: string): Promise<S
   });
 }
 
+/* ---------- 收入历史结转清理（2026-11-28 用户要求：收入归零重记） ---------- */
+
+export interface IncomeConsolidateResult {
+  removed: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 收入历史结转：删掉全部收入类流水（普通收入 + 利息 + 投资盈亏锚，收入统计归零），
+ *  账户余额/待扣/转款/支出明细一概不动；之后的收入明细按正确口径从零记录。 */
+export async function consolidateIncomeHistory(): Promise<IncomeConsolidateResult> {
+  return mutateAccounting((data) => {
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    let removed = 0;
+    data.records = data.records.filter((r) => {
+      const touch = r.category === '收入';
+      if (touch) removed++;
+      return !touch;
+    });
+    return { removed, snapshot };
+  });
+}
 /* ---------- 转款明细修订/补录（2026-11-28 用户要求：历史对账，不动余额） ---------- */
 
 export interface TransferEditResult {
