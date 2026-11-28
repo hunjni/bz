@@ -343,6 +343,33 @@ function placeCandidates(data: AccountingData): string[] {
   return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p).slice(0, 20);
 }
 
+/** 支付平台候选：历史流水里用过的平台，频次降序（联想源；常用三家兜底） */
+function platformCandidates(data: AccountingData): string[] {
+  const seen = new Map<string, number>();
+  for (const r of data.records) {
+    const p = (r.paymentPlatform ?? '').trim();
+    if (!p) continue;
+    seen.set(p, (seen.get(p) ?? 0) + 1);
+  }
+  const hist = [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p);
+  for (const seed of ['支付宝', '微信', '京东']) {
+    if (!hist.includes(seed)) hist.push(seed);
+  }
+  return hist.slice(0, 20);
+}
+
+/**
+ * 资金账户 → 支付平台绑定（2026-11-28 用户拍板首版：余额宝系走支付宝、银行卡走微信；
+ * 「后期要再调整的时候就再说」——调整时改这张表）。无绑定的账户不动平台字段。
+ */
+function platformForChannel(channel: string): string | null {
+  if (channel === '余额宝') return '支付宝';
+  if (channel === '微信余额') return '微信';
+  if (channel === '现金') return '现金';
+  if (channel.includes('银行')) return '微信';
+  return null;
+}
+
 /** 账户名清单：accounts 键 + 「现金」兜底（还没有账户时也能记现金账） */
 function accountOptions(data: AccountingData): string[] {
   const names = new Set<string>(['现金']);
@@ -447,6 +474,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
 
   const platformInp = uiInput({ placeholder: '支付宝 / 微信 / 京东…' });
   advBody.appendChild(uiField({ label: '支付平台', control: platformInp }));
+  const platformSuggest = uiSuggest({ anchor: platformInp, source: () => platformCandidates(data), max: 20 });
 
   const spendTypeHost = document.createElement('div');
   const spendTypeField = uiField({ label: '支出区分', control: spendTypeHost });
@@ -482,6 +510,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     onClose: () => {
       subSuggest.close();
       placeSuggest.close();
+      platformSuggest.close();
     },
   });
   bindFormSubmit(popup, () => okBtn.click());
@@ -546,6 +575,13 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
     });
     channelHost.replaceChildren(sel.el);
     vals.channel = def;
+    syncPlatform();
+  }
+
+  /** 平台随账户带出（绑定表命中才写；手动改过就再选一次账户会覆盖——可改回任意值） */
+  function syncPlatform(): void {
+    const bound = platformForChannel(vals.channel);
+    if (bound) platformInp.value = bound;
   }
 
   function buildSpendType(): void {
