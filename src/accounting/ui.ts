@@ -22,7 +22,7 @@ import { uiSuggest } from '../core/ui/suggest';
 import { uiEmpty } from '../core/ui/empty';
 import { attachItemActions } from '../core/item-actions';
 import { fileIfExists } from '../recap/aggregate';
-import { initAccountingStore, loadAccounting } from './data';
+import { accountingFilePath, initAccountingStore, loadAccounting } from './data';
 import { runLegacyImport, LEGACY_LEDGER_PATH } from './import';
 import {
   addRecord,
@@ -130,6 +130,9 @@ const TYPE_LABEL: Record<string, string> = {
 let overlay: HTMLElement | null = null;
 let appRef: App | null = null;
 let focusRelease: (() => void) | null = null;
+/** 数据文件监听（真·实时：accounting.json 一变总览自动重渲染，含同步/其他端写回） */
+let modifyRef: import('obsidian').EventRef | null = null;
+let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** 面板开着吗（index 的命令 toggle 语义用） */
 export function isAccountingOpen(): boolean {
@@ -141,6 +144,11 @@ export function closeAccountingPanel(): void {
   if (!overlay) return;
   focusRelease?.();
   focusRelease = null;
+  if (modifyRef && appRef) {
+    try { appRef.vault.offref(modifyRef); } catch { /* 已卸载 */ }
+    modifyRef = null;
+  }
+  if (refreshTimer) { clearTimeout(refreshTimer); refreshTimer = null; }
   overlay.remove();
   overlay = null;
 }
@@ -169,6 +177,7 @@ export function openAccountingPanel(app: App): void {
     focusRelease = trapPanelFocus(panel);
   }
   ov.querySelector('[data-acc-close]')?.addEventListener('click', () => closeAccountingPanel());
+  ov.querySelector('[data-acc-refresh]')?.addEventListener('click', () => void refreshPanel());
   ov.querySelector('[data-acc-record]')?.addEventListener('click', () => openRecordModal(app, { panel: true }));
   ov.querySelector('[data-acc-transfer]')?.addEventListener('click', () => void openTransferDialog(app));
   ov.querySelector('[data-acc-adjust]')?.addEventListener('click', () => void openAdjustDialog(app));
@@ -176,6 +185,13 @@ export function openAccountingPanel(app: App): void {
   ov.querySelector('[data-acc-import]')?.addEventListener('click', () => void doImport(app));
 
   mountIcons(ov);
+  // 真·实时：accounting.json 一变（含同步/其他端写回）总览自动重渲染（300ms 防抖）
+  modifyRef = app.vault.on('modify', (file) => {
+    if (!overlay) return;
+    if ((file as { path?: string }).path !== accountingFilePath()) return;
+    if (refreshTimer) clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => { refreshTimer = null; void refreshPanel(); }, 300);
+  });
   void refreshPanel();
 }
 
@@ -200,6 +216,7 @@ function panelHtml(): string {
       <div class="bz-panel-title">记账</div>
       <div class="bz-panel-head-sp"></div>
       <div class="bz-panel-head-btns">
+        <button class="bz-icon-btn bz-touch-target bz-touch-target--lg" data-acc-refresh title="刷新"><i data-lucide="rotate-cw" class="bz-ic"></i></button>
         <button class="bz-icon-btn bz-touch-target bz-touch-target--lg" data-acc-close title="关闭"><i data-lucide="x" class="bz-ic"></i></button>
       </div>
     </div>
@@ -774,7 +791,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
             : `已记账：${rec.itemName} ${money(recordAmount(rec))}`,
           'success'
         );
-        if (opts.panel) await refreshPanel();
+        await refreshPanel();
         opts.onDone?.();
       } catch (e) {
         fail(e instanceof Error ? e.message : String(e));
