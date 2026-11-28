@@ -599,6 +599,111 @@ export async function updateRecordAmount(id: string, newAmount: number): Promise
   });
 }
 
+/* ---------- 股票·现金/持仓/卖出（2026-11-28 用户要求） ---------- */
+
+/** 手工持仓的合成键（stocks 表内；无真实个股代码时持仓价值的落点） */
+const MANUAL_HOLDING_KEY = 'MANUAL-手工持仓';
+
+function manualHoldingCost(data: AccountingData): number {
+  return Number(data.stocks[MANUAL_HOLDING_KEY]?.totalCost) || 0;
+}
+
+function bumpManualHolding(data: AccountingData, delta: number): void {
+  const cur = manualHoldingCost(data);
+  const next = cur + delta;
+  if (next < 0) throw new Error(`持仓金额不能为负（当前 ${cur.toFixed(2)}，变动 ${delta.toFixed(2)}）`);
+  data.stocks[MANUAL_HOLDING_KEY] = {
+    stockCode: 'MANUAL',
+    stockName: '手工持仓',
+    totalQuantity: 0,
+    totalCost: next,
+    averageCost: 0,
+    purchaseHistory: [],
+  };
+}
+
+export interface StockAdjustResult {
+  delta: number;
+  record: AccountingRecord;
+  snapshot: DeleteSnapshot;
+}
+
+/** 持仓金额调整（正 = 增值记股票收入；负 = 减值记股票支出）。
+ *  变动落在手工持仓的价值桶里；不动现金、不写转账（收益归「股票收益」口径）。 */
+export async function adjustStockHolding(delta: number, note?: string): Promise<StockAdjustResult> {
+  if (!Number.isFinite(delta) || delta === 0) throw new Error('变动金额不能为 0');
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    bumpManualHolding(data, delta);
+    const record: AccountingRecord = {
+      id: genId(),
+      timestamp: ts,
+      date: todayKey(),
+      category: '收入',
+      subCategory: '投资',
+      itemName: delta > 0 ? '股票持仓增值' : '股票持仓减值',
+      amount: delta,
+      place: '股票',
+      paymentChannel: '股票',
+      paymentMethod: '股票',
+      notes: note || `持仓调整: ${delta > 0 ? '增值' : '减值'} ${Math.abs(delta).toFixed(2)}`,
+      unitPrice: 0,
+      totalPrice: delta,
+      cancelled: false,
+    };
+    data.records.push(record);
+    return { delta, record, snapshot };
+  });
+}
+
+export interface SellResult {
+  amount: number;
+  /** 卖出时从持仓里真正减掉的金额（持仓余量不足时小于卖出额） */
+  removedFromHolding: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 卖出股票：输入卖出金额 → 加到股票现金，持仓等额减（余量不足减到 0）。
+ *  写一条 stock_sell 变动（股票持仓 → 股票）作审计；汇总（现金+持仓）不变。 */
+export async function sellStockHolding(amount: number, note?: string): Promise<SellResult> {
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('卖出金额要大于 0');
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    const holding = manualHoldingCost(data);
+    const removed = Math.min(amount, holding);
+    if (data.accounts['股票'] === undefined) data.accounts['股票'] = 0;
+    applyBalance(data, '股票', amount);
+    if (removed > 0) bumpManualHolding(data, -removed);
+    data.transferRecords.push(
+      transferOf(data, {
+        id: genId(),
+        timestamp: ts,
+        date: todayKey(),
+        fromAccount: '股票持仓',
+        toAccount: '股票',
+        amount,
+        notes: note || `卖出股票转现金${removed < amount ? `（持仓余量仅 ${removed.toFixed(2)}）` : ''}`,
+        type: 'stock_sell',
+      })
+    );
+    return { amount, removedFromHolding: removed, snapshot };
+  });
+}
+
 /* ---------- 删除（单笔可逆） ---------- */
 
 export interface DeleteSnapshot {

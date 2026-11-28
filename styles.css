@@ -8533,6 +8533,10 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-statcard-net b { font-variant-numeric: tabular-nums; }
 .bz-acc-statcard-net.is-pos b { color: var(--bz-success, #3aa657); }
 .bz-acc-statcard-net.is-neg b { color: var(--bz-error, #d05a5a); }
+.bz-acc-detail-row--link { cursor: pointer; grid-template-columns: 1fr auto; }
+@media (hover: hover) {
+.bz-acc-detail-row--link:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
 .bz-acc-detail-sub { display: block; font-size: 12px; color: var(--bz-text-muted); margin-top: 2px; }
 .bz-acc-detail-list { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; }
 .bz-acc-detail-row--sel { grid-template-columns: auto 76px 1fr auto; }

@@ -33,6 +33,8 @@ import {
   deleteRecord,
   updateRecordAmount,
   updateRecordCategory,
+  adjustStockHolding,
+  sellStockHolding,
   restoreDeleteSnapshot,
   isDelayedMethod,
   todayKey,
@@ -1211,6 +1213,7 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
 
 /** 账户变动明细（总览点账户行弹出；只读） */
 export async function openAccountDetail(app: App, account: string): Promise<void> {
+  if (account === '股票') return void openStockDetail(app); // 股票专用三段式（2026-11-28 用户要求）
   initAccountingStore();
   const data = await loadAccounting();
   const transfers = data.transferRecords
@@ -1900,4 +1903,321 @@ function openChangeCategoryModal(
     });
     requestAnimationFrame(() => subInp.focus());
   })();
+}
+
+/* ---------- 股票专用明细（现金/持仓/汇总 + 转款/股票收益 双 tab） ---------- */
+
+/** 股票·资金变动（2026-11-28 用户要求重构）：
+ *  三段 = 现金（右键：转出/更改金额）、持仓（右键：更改金额/卖出股票）、汇总（现金+持仓）；
+ *  双 tab = 转款（真实转入/转出/净 + 逐笔，排除余额调整）/ 股票收益（盈利/亏损/净 + 逐笔，
+ *  含增值/亏损调整与卖出盈亏）。 */
+export async function openStockDetail(app: App): Promise<void> {
+  initAccountingStore();
+  let tab: '转款' | '收益' = '转款';
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-detail-balance';
+  box.appendChild(head);
+
+  const buckets = document.createElement('div');
+  buckets.className = 'bz-acc-statgrid';
+  box.appendChild(buckets);
+
+  const tabHost = document.createElement('div');
+  tabHost.className = 'bz-acc-report-ctrl';
+  box.appendChild(tabHost);
+
+  const statsBox = document.createElement('div');
+  statsBox.className = 'bz-acc-report-body';
+  box.appendChild(statsBox);
+
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  box.appendChild(list);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const sellBtn = document.createElement('button');
+  sellBtn.className = 'bz-btn';
+  foot.appendChild(sellBtn);
+  const transferBtn = document.createElement('button');
+  transferBtn.className = 'bz-btn bz-btn--primary';
+  transferBtn.textContent = '转出';
+  transferBtn.addEventListener('click', () => void openTransferDialog(app, { from: '股票' }));
+  foot.append(sellBtn, transferBtn);
+  box.appendChild(foot);
+
+  uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: '股票 · 资金变动' });
+
+  function stockMenu(kind: '现金' | '持仓'): { actions: Parameters<typeof attachItemActions>[1] } {
+    return kind === '现金'
+      ? {
+          actions: [
+            { icon: 'arrow-left-right', label: '转出', onClick: () => void openTransferDialog(app, { from: '股票' }) },
+            { icon: 'scale', label: '更改金额', onClick: () => void openAdjustDialog(app, '股票') },
+          ],
+        }
+      : {
+          actions: [
+            { icon: 'scale', label: '更改金额', onClick: () => void openStockHoldingAdjustDialog(app) },
+            { icon: 'coins', label: '卖出股票', onClick: () => void openStockSellDialog(app) },
+          ],
+        };
+  }
+
+  async function render(): Promise<void> {
+    const data = await loadAccounting();
+    const stock = stockAccountOf(data.accounts, data.stocks);
+
+    // 汇总头
+    const bLabel = document.createElement('span');
+    bLabel.textContent = '汇总（现金 + 持仓）';
+    const bVal = document.createElement('b');
+    bVal.textContent = money(stock.value);
+    head.replaceChildren(bLabel, bVal);
+
+    // 现金 / 持仓 两桶（右键菜单挂桶上）
+    buckets.replaceChildren();
+    const mkBucket = (kind: '现金' | '持仓', amount: number, onClick: () => void): HTMLElement => {
+      const row = document.createElement('button');
+      row.className = 'bz-acc-statcard';
+      row.title = '点击快捷操作，右键更多操作';
+      const t = document.createElement('div');
+      t.className = 'bz-acc-statcard-title';
+      t.textContent = kind;
+      const v = document.createElement('div');
+      v.className = 'bz-acc-report-hero-num';
+      v.textContent = money(amount);
+      row.append(t, v);
+      row.addEventListener('click', onClick);
+      attachItemActions(row, stockMenu(kind).actions, { sheetTitle: kind, sheetSub: money(amount) });
+      return row;
+    };
+    buckets.append(
+      mkBucket('现金', stock.cash, () => void openTransferDialog(app, { from: '股票' })),
+      mkBucket('持仓', stock.cost, () => void openStockHoldingAdjustDialog(app))
+    );
+
+    // tab 控件
+    const tabChoice = uiChoice<'转款' | '收益'>({
+      options: [{ value: '转款', label: '转款' }, { value: '收益', label: '股票收益' }],
+      value: tab,
+      className: 'bz-acc-report-scope',
+      label: '明细口径',
+      onChange: (v) => { tab = v; void render(); },
+    });
+    tabHost.replaceChildren(tabChoice.el);
+
+    // 持仓 tab 时底部显示「卖出」快捷钮
+    sellBtn.style.display = tab === '收益' ? '' : 'none';
+    sellBtn.textContent = '卖出股票';
+
+    const transfers = data.transferRecords
+      .filter((tr) => (tr.fromAccount === '股票' || tr.toAccount === '股票') && tr.type !== 'quick_adjust')
+      .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
+      .slice(0, 60);
+    const pnl = stockPnlRecords(data.records);
+
+    list.replaceChildren();
+    if (tab === '转款') {
+      let tin = 0;
+      let tout = 0;
+      for (const tr of transfers) {
+        const amount = Number(tr.amount) || 0;
+        if (tr.toAccount === '股票' && tr.fromAccount !== '股票') tin += amount;
+        else if (tr.fromAccount === '股票' && tr.toAccount !== '股票') tout += amount;
+      }
+      const net = tin - tout;
+      statsBox.replaceChildren();
+      const st = document.createElement('div');
+      st.className = 'bz-acc-report-row';
+      const s1 = document.createElement('span');
+      s1.className = 'bz-acc-report-name';
+      s1.textContent = `转入 ${money(tin)} · 转出 ${money(tout)}`;
+      const s2 = document.createElement('span');
+      s2.className = 'bz-acc-report-amt' + (net >= 0 ? ' is-income' : '');
+      s2.textContent = `${net >= 0 ? '净转入 +' : '净转出 −'}${money(Math.abs(net))}`;
+      st.append(s1, s2);
+      statsBox.appendChild(st);
+      if (!transfers.length) {
+        list.appendChild(uiEmpty({ icon: 'arrow-left-right', title: '还没有转款记录' }));
+        return;
+      }
+      for (const tr of transfers) {
+        const isIn = tr.toAccount === '股票' && tr.fromAccount !== '股票';
+        const row = document.createElement('div');
+        row.className = 'bz-acc-detail-row' + (isIn ? ' is-in' : '');
+        const d = document.createElement('span');
+        d.className = 'bz-acc-detail-date';
+        d.textContent = tr.date;
+        const w = document.createElement('span');
+        w.className = 'bz-acc-detail-what';
+        const other = isIn ? tr.fromAccount : tr.toAccount;
+        w.textContent = `${isIn ? '转入' : '转出'}${other && other !== '外部' ? '（' + other + '）' : ''}${tr.notes ? ' · ' + tr.notes : ''}`;
+        const a = document.createElement('span');
+        a.className = 'bz-acc-detail-amt';
+        a.textContent = `${isIn ? '+' : '−'}${money(tr.amount)}`;
+        row.append(d, w, a);
+        list.appendChild(row);
+      }
+      return;
+    }
+
+    // 股票收益 tab
+    let profit = 0;
+    let loss = 0;
+    for (const r of pnl) {
+      const amount = recordAmount(r);
+      if (amount >= 0) profit += amount;
+      else loss += Math.abs(amount);
+    }
+    const net = profit - loss;
+    statsBox.replaceChildren();
+    const st2 = document.createElement('div');
+    st2.className = 'bz-acc-report-row';
+    const s3 = document.createElement('span');
+    s3.className = 'bz-acc-report-name';
+    s3.textContent = `盈利 ${money(profit)} · 亏损 ${money(loss)}`;
+    const s4 = document.createElement('span');
+    s4.className = 'bz-acc-report-amt' + (net >= 0 ? ' is-income' : '');
+    s4.textContent = `${net >= 0 ? '盈利 +' : '亏损 −'}${money(Math.abs(net))}`;
+    st2.append(s3, s4);
+    statsBox.appendChild(st2);
+    if (!pnl.length) {
+      list.appendChild(uiEmpty({ icon: 'trending-up', title: '还没有股票收益流水' }));
+      return;
+    }
+    for (const r of pnl) {
+      const amount = recordAmount(r);
+      const row = document.createElement('div');
+      row.className = 'bz-acc-detail-row' + (amount >= 0 ? ' is-in' : '');
+      const d = document.createElement('span');
+      d.className = 'bz-acc-detail-date';
+      d.textContent = r.date ?? '';
+      const w = document.createElement('span');
+      w.className = 'bz-acc-detail-what';
+      w.textContent = `${r.itemName ?? ''}${r.notes ? ' · ' + r.notes : ''}`;
+      const a = document.createElement('span');
+      a.className = 'bz-acc-detail-amt';
+      a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
+      row.append(d, w, a);
+      list.appendChild(row);
+    }
+  }
+
+  sellBtn.addEventListener('click', () => void openStockSellDialog(app));
+  void render();
+}
+
+/** 持仓金额调整弹窗（输入变动额：正记股票收入 / 负记股票支出） */
+export async function openStockHoldingAdjustDialog(app: App): Promise<void> {
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = '持仓市值调整：正数记股票收入（增值），负数记股票支出（减值）';
+  box.appendChild(head);
+  const deltaInp = uiInput({ type: 'number', placeholder: '变动金额，如 500 或 -300' });
+  box.appendChild(uiField({ label: '变动金额', control: deltaInp }));
+  const notesInp = uiInput({ placeholder: '说明（可选）' });
+  box.appendChild(uiField({ label: '说明', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '调整';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '持仓更改金额' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const delta = Number(deltaInp.value);
+    if (!Number.isFinite(delta) || delta === 0) { errLine.textContent = '变动金额不能为 0'; return; }
+    void (async () => {
+      try {
+        const out = await adjustStockHolding(delta, notesInp.value.trim() || undefined);
+        close();
+        notifyUndo(
+          `持仓已${delta > 0 ? '增值' : '减值'} ${money(Math.abs(delta))}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已恢复原持仓', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => deltaInp.focus());
+}
+
+/** 卖出股票弹窗（卖出金额进股票现金，持仓等额减） */
+export async function openStockSellDialog(app: App): Promise<void> {
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '卖出金额（进股票现金）', control: amountInp }));
+  const notesInp = uiInput({ placeholder: '说明（可选）' });
+  box.appendChild(uiField({ label: '说明', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '卖出';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '卖出股票' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const amount = Number(amountInp.value);
+    if (!Number.isFinite(amount) || amount <= 0) { errLine.textContent = '卖出金额要大于 0'; return; }
+    void (async () => {
+      try {
+        const out = await sellStockHolding(amount, notesInp.value.trim() || undefined);
+        close();
+        notice(`已卖出：${money(amount)} 进股票现金${out.removedFromHolding < amount ? `（持仓余量仅 ${money(out.removedFromHolding)}）` : '，持仓等额减少'}`, 'success');
+        notifyUndo(
+          `已卖出 ${money(amount)} 到股票现金`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已撤销卖出', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
 }

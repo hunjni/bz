@@ -467,12 +467,16 @@ export function investPnlRecordsOf(
 }
 
 /** 某期间的股票盈亏流水（收入类 + 股票账户 + 投资类，含增值/亏损调整与卖出盈亏；日期降序） */
-export function stockPnlRecords(records: AccountingRecord[], year: string, month?: string): AccountingRecord[] {
+export function stockPnlRecords(records: AccountingRecord[], year?: string, month?: string): AccountingRecord[] {
   return (records ?? [])
     .filter((r) => {
       if (!isCountable(r) || r.category !== '收入' || !isInvestmentRecord(r)) return false;
       if (r.place !== '股票' && r.paymentChannel !== '股票') return false;
-      return inPeriod(spendDayOf(r), year, month);
+      const day = spendDayOf(r);
+      if (day === null) return false;
+      if (year && !day.startsWith(year)) return false;
+      if (month && day.slice(5, 7) !== month) return false;
+      return true;
     })
     .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
 }
