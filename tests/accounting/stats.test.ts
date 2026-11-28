@@ -217,3 +217,42 @@ describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
     expect(spendYears(records)).toEqual(['2026', '2025']);
   });
 });
+
+describe('截图识别解析（parseVisionReply 真实账单适配）', () => {
+  it('支付宝账单形态：MM-DD 补当前年（未来月减一年）、负号取绝对值、direction 收集', async () => {
+    const { parseVisionReply } = await import('../../src/accounting/vision');
+    const raw = JSON.stringify({ payments: [
+      { date: '11-23', amount: -10.00, merchant: '杭州深度求索', payMethod: '支付宝', direction: 'expense' },
+      { date: '11-22', amount: -14.50, merchant: '扫收钱码付款-给董瑶', payMethod: null },
+      { date: '2026-06-19', amount: -1.37, merchant: '银行扣手续费', direction: null },
+    ] });
+    const out = parseVisionReply(raw);
+    expect(out).toHaveLength(3);
+    expect(out[0].date).toMatch(/^\d{4}-11-23$/); // 补当前年
+    expect(out[0].amount).toBeCloseTo(10); // 负号取绝对值
+    expect(out[0].direction).toBe('expense');
+    expect(out[1].direction).toBe('expense'); // 无 direction 的负数默认扣款
+    expect(out[0].direction).toBe('expense'); // 防回归：AI 正数金额 + direction=expense 必须是支出（正数不是收入）
+    expect(out[2].date).toBe('2026-06-19'); // 完整日期原样
+  });
+  it('收款 direction=income 记收入侧', async () => {
+    const { parseVisionReply } = await import('../../src/accounting/vision');
+    const raw = JSON.stringify({ payments: [{ date: '11-01', amount: 100, merchant: '收款', direction: 'income' }] });
+    const out = parseVisionReply(raw);
+    expect(out[0].direction).toBe('income');
+  });
+  it('全坏笔/非 JSON → 抛 VisionError 人话', async () => {
+    const { parseVisionReply, VisionError } = await import('../../src/accounting/vision');
+    expect(() => parseVisionReply('不是 json')).toThrow(VisionError);
+    expect(() => parseVisionReply(JSON.stringify({ payments: [{ merchant: '只有名字' }] }))).toThrow(VisionError);
+  });
+  it('当日查重：同日期+同金额+同物品名 → dup', async () => {
+    const { markDuplicates } = await import('../../src/accounting/vision');
+    const data = { records: [{ date: '2026-11-20', amount: 49.89, itemName: '话费' }] } as unknown as AccountingData;
+    const out = markDuplicates([{ date: '2026-11-20', amount: 49.89, merchant: '话费', payMethod: null, category: null, direction: 'expense', dup: false }], data);
+    expect(out[0].dup).toBe(true);
+    const clean = markDuplicates([{ date: '2026-11-20', amount: 50, merchant: '话费', payMethod: null, category: null, direction: 'expense', dup: false }], data);
+    expect(clean[0].dup).toBe(false);
+  });
+});
+

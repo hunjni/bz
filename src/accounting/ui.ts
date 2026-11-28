@@ -70,6 +70,8 @@ import {
   stockPnlRecords,
   type SpendBreakdown,
 } from './stats';
+import { extractPaymentsFromImage, markDuplicates, mapPayMethod } from './vision';
+import type { ParsedPayment } from './vision';
 import { DELAYED_PAYMENT_METHODS } from './types';
 import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
 
@@ -415,6 +417,7 @@ function wireContent(app: App, data: AccountingData): void {
       { icon: 'arrow-left-right', label: '从这里转出', onClick: () => void openTransferDialog(app, { from: name }) },
       { icon: 'list', label: '资金变动明细', onClick: () => void openAccountDetail(app, name) },
     ], {
+      sheetClass: 'bz-acc-sheet',
       sheetTitle: name,
       sheetSub: stock ? `余额 ${money(stock.value)}（现金 ${money(stock.cash)} + 持仓 ${money(stock.cost)}）` : money(row),
       menuHeadHtml: `<div class="bz-acc-menu-head"><b>${escapeHtml(name)}</b><span>${escapeHtml(stock ? money(stock.value) : money(row))}</span></div>`,
@@ -425,11 +428,29 @@ function wireContent(app: App, data: AccountingData): void {
   host.querySelectorAll('[data-acc-pmethod]').forEach((el) => {
     el.addEventListener('click', () => void openPendingManager(app, (el as HTMLElement).dataset.accPmethod));
   });
-  host.querySelectorAll('[data-acc-record-id]').forEach((el) => {
+  host.querySelectorAll<HTMLElement>('[data-acc-record-id]').forEach((el) => {
+    const id = (el as HTMLElement).dataset.accRecordId ?? '';
+    const find = (): AccountingRecord | undefined => {
+      return data.records.find((r) => r.id === id);
+    };
     el.addEventListener('click', () => {
-      const rec = data.records.find((r) => r.id === (el as HTMLElement).dataset.accRecordId);
+      const rec = find();
       if (rec) void confirmDeleteRecord(app, rec);
+      else notice('这笔流水已经不在了', 'info');
     });
+    // 行右键/长按（2026-11-28 用户要求）：改金额 / 删除，与各明细弹窗同款
+    attachItemActions(el, [
+      { icon: 'pencil-line', label: '改金额', onClick: () => {
+        const rec = find();
+        if (rec) void confirmEditRecordAmount(app, rec, async () => { await refreshPanel(); });
+        else notice('这笔流水已经不在了', 'info');
+      } },
+      { icon: 'trash-2', label: '删除记账', kind: 'danger', onClick: () => {
+        const rec = find();
+        if (rec) void confirmDeleteRecord(app, rec);
+        else notice('这笔流水已经不在了', 'info');
+      } },
+    ], { sheetTitle: '流水', sheetSub: id, sheetClass: 'bz-acc-sheet' });
   });
 }
 
@@ -594,6 +615,71 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
 
   const channelHost = document.createElement('div');
   box.appendChild(uiField({ label: '资金账户', control: channelHost, desc: '支出的扣款账户 / 收入的入账账户；延迟扣款时是默认扣款账户' }));
+
+  // --- 从截图识别（ADR-0305）：选账单截图 → AI 提取多笔 → 确认卡入账 ---
+  const visionBtn = document.createElement('button');
+  visionBtn.className = 'bz-btn bz-btn--md';
+  visionBtn.textContent = '从截图识别（支付宝/微信账单）';
+  visionBtn.addEventListener('click', () => {
+    // 隐藏 file input（knowledge 图版范式：点选弹系统相册/文件，移动端可用）
+    const fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'image/png,image/jpeg,image/webp';
+    fileInput.style.display = 'none';
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0];
+      fileInput.remove();
+      if (!file) return;
+      void (async () => {
+        try {
+          visionBtn.disabled = true;
+          visionBtn.textContent = '识别中…（截图将发送至已配置的 AI，按张计费）';
+          const buf = await file.arrayBuffer();
+          const b64 = arrayBufferToBase64(buf);
+          const mime = file.type || 'image/jpeg';
+          const payments = await extractPaymentsFromImage(`data:${mime};base64,${b64}`, (await loadAccounting()).categories.支出);
+          if (!payments.length) {
+            notice('截图里没有识别到付款记录', 'info');
+            return;
+          }
+          const dataNow = await loadAccounting();
+          const withDup = markDuplicates(payments, dataNow);
+          openVisionConfirmModal(app, withDup, async (picked) => {
+            // 确认制：批量入账（direction 定收支——收款/退款记收入；notes 带溯源前缀）
+            for (const p of picked) {
+              const income = p.direction === 'income';
+              // 子分类拼「主 - 子」；支付方式/资金账户用确认卡选的（花呗系 → addRecord 自动延迟扣款）
+              const subCategory = p.subCategory ? `${p.category ?? ''} - ${p.subCategory}` : p.category ? p.category : undefined;
+              await addRecord({
+                date: p.date,
+                category: income ? '收入' : '支出',
+                itemName: p.merchant,
+                amount: p.amount,
+                unitPrice: p.amount,
+                totalPrice: p.amount,
+                place: income ? p.channel : undefined,
+                paymentMethod: income ? p.channel : (p.payMethod ?? undefined),
+                paymentChannel: income ? p.channel : p.channel,
+                subCategory,
+                notes: '截图识别',
+              });
+            }
+            notice(`已入账 ${picked.length} 笔（截图识别）`, 'success');
+            if (opts.panel) await refreshPanel();
+            opts.onDone?.();
+          }, dataNow.categories.支出);
+        } catch (e) {
+          notice(e instanceof Error ? e.message : String(e), 'warning');
+        } finally {
+          visionBtn.disabled = false;
+          visionBtn.textContent = '从截图识别（支付宝/微信账单）';
+        }
+      })();
+    });
+    document.body.appendChild(fileInput);
+    fileInput.click();
+  });
+  box.appendChild(visionBtn);
 
   // --- 高级区（分期 / 场所 / 平台 / 支出区分 / 备注） ---
   const adv = document.createElement('details');
@@ -1185,6 +1271,7 @@ export async function openPendingManager(app: App, presetMethod?: string): Promi
             },
           },
         ], {
+          sheetClass: 'bz-acc-sheet',
           sheetTitle: p.itemName,
           sheetSub: `${p.date} · ${p.paymentMethod} · ${money(p.amount)}`,
         });
@@ -2146,7 +2233,7 @@ export async function openStockDetail(app: App): Promise<void> {
       v.textContent = money(amount);
       row.append(t, v);
       row.addEventListener('click', onClick);
-      attachItemActions(row, stockMenu(kind).actions, { sheetTitle: kind, sheetSub: money(amount) });
+      attachItemActions(row, stockMenu(kind).actions, { sheetTitle: kind, sheetSub: money(amount), sheetClass: 'bz-acc-sheet' });
       return row;
     };
     buckets.append(
@@ -2356,7 +2443,7 @@ export async function openStockDetail(app: App): Promise<void> {
               })();
             },
           },
-        ], { sheetTitle: pnlRec.itemName ?? '', sheetSub: `${pnlRec.date ?? ''} · ${money(recordAmount(pnlRec))}` });
+        ], { sheetClass: 'bz-acc-sheet', sheetTitle: pnlRec.itemName ?? '', sheetSub: `${pnlRec.date ?? ''} · ${money(recordAmount(pnlRec))}` });
       }
       list.appendChild(row);
     }
@@ -2762,4 +2849,180 @@ async function confirmConsolidateIncome(app: App, onDone: () => Promise<void>): 
   );
   await onDone();
   await refreshPanel();
+}
+
+/* ---------- 截图识别·确认卡（ADR-0305 确认制） ---------- */
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+interface VisionPickRow {
+  payment: ParsedPayment;
+  selected: boolean;
+}
+
+/** 确认卡：AI 提取的多笔列表（复选默认勾、疑似重复默认不勾；金额/日期/物品名可编辑）→ 批量入账 */
+function openVisionConfirmModal(
+  app: App,
+  payments: ParsedPayment[],
+  onConfirm: (picked: ParsedPayment[]) => Promise<void>,
+  visionExpenseCats?: string[]
+): void {
+  initAccountingStore();
+  void (async () => {
+  const data = await loadAccounting();
+  const rows: VisionPickRow[] = payments.map((p) => ({ payment: p, selected: !p.dup }));
+  // 分类候选 = 支出分类清单 + 兜底「其他支出」在末尾
+  const visionCats = Array.from(new Set<string>([...(visionExpenseCats ?? []), '其他支出']));
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = `识别到 ${payments.length} 笔${payments.some((p) => p.dup) ? '（标「疑似重复」的与已有流水撞了，默认未勾）' : ''}；逐笔核对后点确认入账。`;
+  box.appendChild(head);
+
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  box.appendChild(list);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 560, className: 'bz-acc-detail-popup', head: true, title: '截图识别 · 确认入账' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+
+  function syncBtn(): void {
+    const sel = rows.filter((r) => r.selected);
+    okBtn.textContent = sel.length ? `确认入账 ${sel.length} 笔` : '勾选要入的账';
+    okBtn.disabled = sel.length === 0;
+  }
+
+  function render(): void {
+    list.replaceChildren();
+    for (const row of rows) {
+      const p = row.payment;
+      // 卡片式每笔（全字段确认，2026-11-28 用户要求）：行1 物品名+金额；行2 分类+子分类；行3 支付方式+资金账户；行4 日期+标记
+      const card = document.createElement('div');
+      card.className = 'bz-acc-vision-card' + (p.dup ? ' bz-acc-vision-dup' : '') + (p.direction === 'income' ? ' is-income' : '');
+      const line1 = document.createElement('div');
+      line1.className = 'bz-acc-vision-line';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = row.selected;
+      cb.addEventListener('change', () => {
+        row.selected = cb.checked;
+        syncBtn();
+      });
+      const name = document.createElement('input');
+      name.className = 'bz-input bz-acc-vision-name';
+      name.value = p.merchant;
+      name.addEventListener('input', () => { p.merchant = name.value; });
+      const amt = document.createElement('input');
+      amt.className = 'bz-input bz-acc-vision-amt';
+      amt.type = 'number';
+      amt.value = String(p.amount);
+      amt.addEventListener('input', () => { p.amount = Number(amt.value); });
+      line1.append(cb, name, amt);
+      card.appendChild(line1);
+
+      // 行2：分类 + 子分类（子分类联想随分类走，手输确认时进联想表）
+      const line2 = document.createElement('div');
+      line2.className = 'bz-acc-vision-line';
+      let sub = p.subCategory ?? '';
+      const catSel = uiSelect<string>({
+        options: visionCats.map((c) => ({ value: c, label: c })),
+        value: visionCats.includes(p.category ?? '') ? p.category! : '其他支出',
+        placeholder: '分类',
+        onChange: (v) => {
+          p.category = v;
+          sub = '';
+          subInp.value = '';
+        },
+      });
+      const subInp = uiInput({ placeholder: '子分类（可选）' });
+      const subSuggest = uiSuggest({
+        anchor: subInp,
+        source: () => (data.subcategories?.[p.category ?? ''] ?? []).slice(),
+        max: 20,
+      });
+      subInp.addEventListener('change', () => { sub = subInp.value.trim(); });
+      line2.append(catSel.el, subInp);
+      card.appendChild(line2);
+
+      // 行3：支付方式 + 资金账户（AI 推断预填，可改；花呗系改后延迟扣款自动生效）
+      const line3 = document.createElement('div');
+      line3.className = 'bz-acc-vision-line';
+      const methodOptions = [...DELAYED_PAYMENT_METHODS, '支付宝', '微信', ...accountOptions(data)].map((m) => ({ value: m, label: m }));
+      let method = p.payMethod ?? '';
+      if (method && !methodOptions.some((o) => o.value === method)) methodOptions.push({ value: method, label: method });
+      const methodSel = uiSelect<string>({
+        options: methodOptions,
+        value: method || methodOptions[0]?.value || '',
+        placeholder: '支付方式',
+        onChange: (v) => { method = v; },
+      });
+      const channelNames = accountOptions(data);
+      let channel = p.channel ?? (channelNames.includes('余额宝') ? '余额宝' : channelNames[0] ?? '');
+      const channelSel = uiSelect<string>({
+        options: channelNames.map((n) => ({ value: n, label: n })),
+        value: channel,
+        placeholder: '资金账户',
+        onChange: (v) => { channel = v; },
+      });
+      line3.append(methodSel.el, channelSel.el);
+      card.appendChild(line3);
+
+      // 行4：日期 + 标记
+      const line4 = document.createElement('div');
+      line4.className = 'bz-acc-vision-line';
+      const date = document.createElement('input');
+      date.className = 'bz-input bz-acc-vision-date';
+      date.type = 'date';
+      date.value = p.date;
+      date.addEventListener('input', () => { p.date = date.value; });
+      const meta = document.createElement('span');
+      meta.className = 'bz-acc-vision-meta';
+      meta.textContent = [p.dup ? '疑似重复（与已有流水撞了）' : '', p.direction === 'income' ? '收入' : ''].filter(Boolean).join(' · ') || ' ';
+      line4.append(date, meta);
+      card.appendChild(line4);
+      // 提交前读取行内编辑值（闭包变量由控件 onChange 回写）
+      (row as VisionPickRow & { collect?: () => { method: string; channel: string; sub: string } }).collect = () => ({ method, channel, sub });
+      list.appendChild(card);
+    }
+    syncBtn();
+  }
+  render();
+
+  okBtn.addEventListener('click', () => {
+    // 收集每笔的行内编辑值（支付方式/资金账户/子分类）回写 payment
+    for (const row of rows) {
+      const collect = (row as VisionPickRow & { collect?: () => { method: string; channel: string; sub: string } }).collect;
+      if (!collect) continue;
+      const { method, channel, sub } = collect();
+      row.payment.payMethod = method;
+      row.payment.channel = channel;
+      row.payment.subCategory = sub;
+    }
+    const picked = rows.filter((r) => r.selected).map((r) => r.payment).filter((p) => Number.isFinite(p.amount) && p.amount > 0);
+    if (!picked.length) return;
+      close();
+      void onConfirm(picked);
+    });
+  })();
 }

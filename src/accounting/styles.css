@@ -329,3 +329,24 @@
   }
   .bz-acc-pending-list, .bz-acc-report-body, .bz-acc-detail-list { max-height: calc(var(--bz-vvh, 100vh) - 220px); }
 }
+
+/* ---- 截图识别确认卡（卡片式两行，手机友好） ---- */
+.bz-acc-vision-card { border: 1px solid var(--bz-border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bz-surface-1); }
+.bz-acc-vision-card.bz-acc-vision-dup { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.06)); }
+.bz-acc-vision-card.is-income .bz-acc-vision-amt { color: var(--bz-success, #3aa657); }
+.bz-acc-vision-line { display: flex; gap: 8px; align-items: center; position: relative; /* uiSuggest 浮层挂 anchor 父元素，缺 relative 会飞到遮罩外（2026-11-28 用户反馈子分类无候选） */ }
+.bz-acc-vision-line .bz-input { min-width: 0; }
+.bz-acc-vision-name { flex: 1 1 auto; }
+.bz-acc-vision-amt { width: 90px; flex: 0 0 auto; text-align: right; }
+.bz-acc-vision-line .bz-select { flex: 1 1 auto; min-width: 0; }
+.bz-acc-vision-date { flex: 1 1 auto; }
+.bz-acc-vision-meta { font-size: 11px; color: var(--bz-text-muted); min-height: 14px; }
+.bz-acc-vision-dup-tag { color: var(--bz-warning, #c98a2e); }
+.bz-acc-vision-dup-tag.is-income { color: var(--bz-success, #3aa657); }
+
+/* ---- 移动端长按抽屉上移（2026-11-28 用户反馈：贴底跟功能键重叠） ---- */
+.bz-item-sheet.bz-acc-sheet {
+  bottom: max(64px, env(safe-area-inset-bottom) + 40px);
+  border-radius: 14px;
+  margin: 0 10px;
+}

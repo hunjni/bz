@@ -8572,7 +8572,8 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 @media (max-width: 768px) {
   .bz-acc-panel {
     width: 100vw; max-width: 100vw;
-    height: calc(100vh - max(44px, env(safe-area-inset-top)));
+    /* 高度随软键盘收缩的 --bz-vvh（issue 266 同源），不压视口的机型键盘不盖输入框 */
+    height: calc(var(--bz-vvh, 100vh) - max(44px, env(safe-area-inset-top)));
     max-height: none;
     border-radius: 0;
   }
@@ -8585,10 +8586,40 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   .bz-overlay-popup.bz-acc-entry-popup,
   .bz-overlay-popup.bz-acc-transfer-popup,
   .bz-overlay-popup.bz-acc-adjust-popup,
-  .bz-overlay-popup.bz-acc-pending-popup {
+  .bz-overlay-popup.bz-acc-pending-popup,
+  .bz-overlay-popup.bz-acc-report-popup,
+  .bz-overlay-popup.bz-acc-detail-popup {
     max-width: calc(100vw - 16px);
+    /* 键盘适配：弹窗贴可视视口顶部、限高随 --bz-vvh 收缩、body 内滚（聚焦输入框不被键盘盖） */
+    align-self: flex-start;
+    margin-top: max(12px, env(safe-area-inset-top));
+    max-height: calc(var(--bz-vvh, 100vh) - max(12px, env(safe-area-inset-top)) - 12px);
   }
+  .bz-overlay-popup.bz-acc-entry-popup .bz-dialog-body,
+  .bz-overlay-popup.bz-acc-transfer-popup .bz-dialog-body,
+  .bz-overlay-popup.bz-acc-adjust-popup .bz-dialog-body,
+  .bz-overlay-popup.bz-acc-pending-popup .bz-dialog-body,
+  .bz-overlay-popup.bz-acc-report-popup .bz-dialog-body,
+  .bz-overlay-popup.bz-acc-detail-popup .bz-dialog-body {
+    max-height: calc(var(--bz-vvh, 100vh) - 140px);
+    overflow-y: auto;
+  }
+  .bz-acc-pending-list, .bz-acc-report-body, .bz-acc-detail-list { max-height: calc(var(--bz-vvh, 100vh) - 220px); }
 }
+
+/* ---- 截图识别确认卡（卡片式两行，手机友好） ---- */
+.bz-acc-vision-card { border: 1px solid var(--bz-border); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; background: var(--bz-surface-1); }
+.bz-acc-vision-card.bz-acc-vision-dup { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.06)); }
+.bz-acc-vision-card.is-income .bz-acc-vision-amt { color: var(--bz-success, #3aa657); }
+.bz-acc-vision-line { display: flex; gap: 8px; align-items: center; position: relative; /* uiSuggest 浮层挂 anchor 父元素，缺 relative 会飞到遮罩外（2026-11-28 用户反馈子分类无候选） */ }
+.bz-acc-vision-line .bz-input { min-width: 0; }
+.bz-acc-vision-name { flex: 1 1 auto; }
+.bz-acc-vision-amt { width: 90px; flex: 0 0 auto; text-align: right; }
+.bz-acc-vision-line .bz-select { flex: 1 1 auto; min-width: 0; }
+.bz-acc-vision-date { flex: 1 1 auto; }
+.bz-acc-vision-meta { font-size: 11px; color: var(--bz-text-muted); min-height: 14px; }
+.bz-acc-vision-dup-tag { color: var(--bz-warning, #c98a2e); }
+.bz-acc-vision-dup-tag.is-income { color: var(--bz-success, #3aa657); }
 /* ==================== 待办域样式（src/todo/styles.css） ==================== */
 /* 基线（按钮/图标钮/chip/输入/弹窗/空态/平铺选择/面板壳/头行/侧栏/主头行/工具行/搜索/
    移动横滑条）全部消费组件库（src/core/ui/components.css 的 .bz-* 类与 --bz-* token）；
