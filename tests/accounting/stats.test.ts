@@ -17,6 +17,9 @@ import {
   stockCostTotal,
   stockAccountOf,
   stockDetailStats,
+  spendBreakdown,
+  spendMonths,
+  spendYears,
 } from '../../src/accounting/stats';
 import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
 
@@ -160,5 +163,37 @@ describe('股票明细统计（stockDetailStats）', () => {
     expect(st.adjustOut).toBeCloseTo(42298.86);
     expect(st.tradeProfit).toBeCloseTo(500);
     expect(st.tradeLoss).toBeCloseTo(300);
+  });
+});
+
+describe('消费汇总（spendBreakdown / spendMonths / spendYears）', () => {
+  const records = [
+    rec({ category: '支出', date: '2026-11-02', amount: 34.1, subCategory: '餐饮 - 外卖' }),
+    rec({ category: '支出', date: '2026-11-10', amount: 22.71, subCategory: '餐饮 - 食材' }),
+    rec({ category: '支出', date: '2026-11-08', amount: 28.8, subCategory: '日常用品 - 厨房' }),
+    rec({ category: '支出', date: '2026-10-05', amount: 100, subCategory: '数码产品' }),   // 无子杠 → 主分类=数码产品
+    rec({ category: '支出', date: '2026-10-06', amount: 50 }),                            // 空 → 未分类
+    rec({ category: '支出', date: '2026-11-03', amount: 9.9, cancelled: true }),          // 撤销不计
+    rec({ category: '收入', date: '2026-11-01', amount: 5000, subCategory: '工资' }),
+    rec({ category: '支出', date: '2025-12-31', amount: 888, subCategory: '餐饮 - 聚餐' }), // 去年
+  ];
+  it('全年：总额 + 主分类明细降序 + 收入对照；撤销不计', () => {
+    const bd = spendBreakdown(records, '2026');
+    expect(bd.total).toBeCloseTo(235.61);
+    expect(bd.income).toBeCloseTo(5000);
+    expect(bd.categories[0]).toEqual({ category: '数码产品', count: 1, amount: 100 });
+    expect(bd.categories.map((c) => c.category)).toEqual(['数码产品', '餐饮', '未分类', '日常用品']);
+  });
+  it('按月过滤；无主分类杠归自身；空归未分类', () => {
+    const nov = spendBreakdown(records, '2026', '11');
+    expect(nov.total).toBeCloseTo(85.61);
+    const oct = spendBreakdown(records, '2026', '10');
+    expect(oct.total).toBeCloseTo(150);
+    expect(oct.categories.map((c) => c.category)).toEqual(['数码产品', '未分类']);
+  });
+  it('月份清单与年份清单（升序月/降序年）', () => {
+    expect(spendMonths(records, '2026')).toEqual([{ month: '10', total: 150 }, { month: '11', total: 85.61 }]);
+    expect(spendMonths(records, '2025')).toEqual([{ month: '12', total: 888 }]);
+    expect(spendYears(records)).toEqual(['2026', '2025']);
   });
 });

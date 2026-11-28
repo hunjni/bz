@@ -247,6 +247,91 @@ export function monthSpendByChannel(records: AccountingRecord[], yearMonth: stri
   return { groups, total };
 }
 
+/* ---------- 消费汇总（年报/月报：总额 + 主分类明细；2026-11-28 用户要求） ---------- */
+
+export interface CategorySpend {
+  /** 主分类（subCategory '主 - 子' 的主段；空归「未分类」） */
+  category: string;
+  count: number;
+  amount: number;
+}
+
+export interface SpendBreakdown {
+  /** 期间总支出 */
+  total: number;
+  /** 期间总收入（对照行用） */
+  income: number;
+  /** 主分类明细（金额降序） */
+  categories: CategorySpend[];
+}
+
+/** 主分类提取（无子分类杠的直接是分类名；空归「未分类」） */
+function mainCategoryOf(r: AccountingRecord): string {
+  const s = (r.subCategory ?? '').trim();
+  if (!s) return '未分类';
+  const i = s.indexOf(' - ');
+  return i > 0 ? s.slice(0, i) : s;
+}
+
+function inPeriod(day: string | null, year: string, month?: string): boolean {
+  if (day === null) return false;
+  if (!day.startsWith(year)) return false;
+  if (month && day.slice(5, 7) !== month) return false;
+  return true;
+}
+
+/** 期间消费汇总：总额 + 主分类明细（支出；cancelled 不计）+ 收入对照。
+ *  month 缺省 = 全年；month = '01'..'12'。 */
+export function spendBreakdown(records: AccountingRecord[], year: string, month?: string): SpendBreakdown {
+  let total = 0;
+  let income = 0;
+  const byCat = new Map<string, CategorySpend>();
+  for (const r of records ?? []) {
+    if (!isCountable(r)) continue;
+    const day = spendDayOf(r);
+    if (!inPeriod(day, year, month)) continue;
+    if (r.category === '支出') {
+      const amount = recordAmount(r);
+      total += amount;
+      const cat = mainCategoryOf(r);
+      const cur = byCat.get(cat);
+      if (cur) {
+        cur.count += 1;
+        cur.amount += amount;
+      } else {
+        byCat.set(cat, { category: cat, count: 1, amount });
+      }
+    } else if (r.category === '收入') {
+      income += recordAmount(r);
+    }
+  }
+  const categories = [...byCat.values()].sort((a, b) => b.amount - a.amount);
+  return { total, income, categories };
+}
+
+/** 某年有流水的月份列表（'01'..'12'，升序）+ 各月支出合计（按月模式用） */
+export function spendMonths(records: AccountingRecord[], year: string): { month: string; total: number }[] {
+  const byMonth = new Map<string, number>();
+  for (const r of records ?? []) {
+    if (!isCountable(r) || r.category !== '支出') continue;
+    const day = spendDayOf(r);
+    if (day === null || !day.startsWith(year)) continue;
+    const m = day.slice(5, 7);
+    byMonth.set(m, (byMonth.get(m) ?? 0) + recordAmount(r));
+  }
+  return [...byMonth.entries()].map(([month, total]) => ({ month, total })).sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/** 流水里出现过的年份（降序；消费汇总的年份下拉用） */
+export function spendYears(records: AccountingRecord[]): string[] {
+  const years = new Set<string>();
+  for (const r of records ?? []) {
+    const day = spendDayOf(r);
+    if (day) years.add(day.slice(0, 4));
+  }
+  return [...years].sort((a, b) => b.localeCompare(a));
+}
+
 /* ---------- 动作面（磁贴笔数 / 时间线 / 自动打卡） ---------- */
 
 /** 某动作日的记账笔数（cancelled 不计） */

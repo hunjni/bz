@@ -158,7 +158,33 @@
 .bz-acc-form-foot { display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---- 弹窗域皮（uiModal className = bz-acc-*；消费 token，不另起配色） ---- */
-.bz-overlay-popup.bz-acc-entry-popup,
+/* ---- 消费汇总（年报/月报） ---- */
+.bz-acc-report { display: flex; flex-direction: column; gap: 12px; }
+.bz-acc-report-ctrl { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bz-acc-report-ctrl .bz-select { min-width: 150px; }
+.bz-acc-report-hero { display: flex; align-items: center; gap: 24px; padding: 12px 16px; border: 1px solid var(--bz-border); border-radius: 12px; background: var(--bz-surface-raised, var(--bz-surface)); }
+.bz-acc-report-hero-main, .bz-acc-report-hero-item { display: flex; flex-direction: column; gap: 2px; }
+.bz-acc-report-hero-side { margin-left: auto; }
+.bz-acc-report-hero-label { font-size: 12px; color: var(--bz-text-muted); }
+.bz-acc-report-hero-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bz-acc-report-title { font-size: 13px; font-weight: 600; color: var(--bz-text-muted); margin: 6px 0 4px; }
+.bz-acc-report-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; align-items: baseline; padding: 6px 4px; font-size: 13px; border-bottom: 1px solid var(--bz-border); }
+.bz-acc-report-row:last-of-type { border-bottom: none; }
+.bz-acc-report-name { font-weight: 500; }
+.bz-acc-report-count { color: var(--bz-text-muted); font-size: 12px; }
+.bz-acc-report-pct { color: var(--bz-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bz-acc-report-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-report-income { display: flex; justify-content: space-between; padding: 8px 4px 0; margin-top: 6px; border-top: 1px dashed var(--bz-border); font-size: 13px; }
+.bz-acc-report-income span:first-child { color: var(--bz-text-muted); }
+.bz-acc-report-income span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--bz-success, #3aa657); }
+.bz-acc-report-mrow { display: flex; justify-content: space-between; width: 100%; text-align: left; background: none; border: none; padding: 7px 6px; border-radius: 8px; cursor: pointer; color: inherit; font: inherit; font-size: 13px; }
+.bz-acc-report-mrow.is-sel { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.12)); font-weight: 600; }
+@media (hover: hover) {
+.bz-acc-report-mrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
+.bz-acc-report-body { max-height: 52vh; overflow-y: auto; }
+
+.bz-overlay-popup.bz-acc-entry-popup,.bz-overlay-popup.bz-acc-entry-popup,
 .bz-overlay-popup.bz-acc-transfer-popup,
 .bz-overlay-popup.bz-acc-adjust-popup,
 .bz-overlay-popup.bz-acc-pending-popup,
