@@ -455,6 +455,27 @@ function platformForChannel(channel: string): string | null {
   return null;
 }
 
+/** 子分类候选 = 联想表[主分类] ∪ 历史流水里该主分类出现过的子分类（去重、trim）。
+ *  只看联想表会漏两类：宏时代手输没进表的（如 其他支出-AI/TOKEN）、以及存到别的
+ *  主分类名下的（deepseek 在 AI 名下，选 AI 才见）——历史派生把两类都兜住。 */
+function subCandidatesFor(data: AccountingData, main: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (raw: string): void => {
+    const s = raw.trim();
+    if (!s || seen.has(s)) return;
+    seen.add(s);
+    out.push(s);
+  };
+  for (const s of data.subcategories?.[main] ?? []) push(s);
+  const prefix = main + ' - ';
+  for (const r of data.records) {
+    const sc = r.subCategory ?? '';
+    if (sc.startsWith(prefix)) push(sc.slice(prefix.length));
+  }
+  return out;
+}
+
 /** 账户名清单：accounts 键 + 「现金」兜底（还没有账户时也能记现金账） */
 function accountOptions(data: AccountingData): string[] {
   const names = new Set<string>(['现金']);
@@ -526,7 +547,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   const subInp = uiInput({ placeholder: '可自定义' });
   const subField = uiField({ label: '子分类', control: subInp });
   box.appendChild(subField);
-  const subSuggest = uiSuggest({ anchor: subInp, source: () => (data.subcategories?.[vals.cat] ?? []).slice(), max: 30 });
+  const subSuggest = uiSuggest({ anchor: subInp, source: () => subCandidatesFor(data, vals.cat), max: 30 });
 
   const methodHost = document.createElement('div');
   const methodField = uiField({ label: '支付方式', control: methodHost });
@@ -1710,7 +1731,7 @@ function openChangeCategoryModal(
     const subInp = uiInput({ placeholder: '可选（如：AI）' });
     const subField = uiField({ label: '新子分类', control: subInp, desc: '留空 = 只归主分类；手输的会进联想表' });
     box.appendChild(subField);
-    const subSuggest = uiSuggest({ anchor: subInp, source: () => (data.subcategories?.[main] ?? []).slice(), max: 30 });
+    const subSuggest = uiSuggest({ anchor: subInp, source: () => subCandidatesFor(data, main), max: 30 });
     const errLine = document.createElement('div');
     errLine.className = 'bz-acc-form-err';
     box.appendChild(errLine);
