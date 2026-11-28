@@ -731,6 +731,25 @@ export async function updateTransferAmount(id: string, newAmount: number): Promi
   });
 }
 
+/** 删一笔流水明细（只删记录本身，余额/待扣/变动全不动，快照撤销）。
+ *  与 deleteRecord（全链路回滚）的区别：适用于「这笔明细本身是错的/多余的，
+ *  账户余额已是事实」的场景——删除后收入/支出统计归零，账户金额不变。 */
+export async function deleteRecordDetailOnly(id: string): Promise<{ snapshot: DeleteSnapshot; itemName: string } | null> {
+  return mutateAccounting((data) => {
+    const idx = data.records.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    const itemName = data.records[idx].itemName ?? '';
+    data.records.splice(idx, 1);
+    return { snapshot, itemName };
+  });
+}
 /** 删转款明细：只删记录本身，余额不动（快照撤销）。 */
 export async function deleteTransferRecord(id: string): Promise<{ snapshot: DeleteSnapshot } | null> {
   return mutateAccounting((data) => {

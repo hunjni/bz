@@ -36,6 +36,7 @@ import {
   adjustStockHolding,
   sellStockHolding,
   updateTransferAmount,
+  deleteRecordDetailOnly,
   deleteTransferRecord,
   addManualTransfer,
   consolidateStockHistory,
@@ -1704,6 +1705,44 @@ export async function openSpendCategoryDetail(
       a.className = 'bz-acc-detail-amt';
       a.textContent = (kind === '收入' ? '+' : '−') + money(recordAmount(r));
       row.append(cb, d, w, a);
+      // 行右键/长按（2026-11-28 用户要求）：改金额 / 删除明细（只删记录不动余额，统计即时归零）
+      attachItemActions(row, [
+        { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, r, render) },
+        {
+          icon: 'trash-2', label: '删除明细（不动余额）', kind: 'danger',
+          onClick: () => {
+            void (async () => {
+              const ok = await openFlowDialog({
+                title: '删除这条明细？',
+                message: `${r.date ?? ''} ${r.itemName ?? ''} ${money(recordAmount(r))}
+只删明细记录，账户余额不动；统计即时按删除后重算，删错可撤销。`,
+                actions: [
+                  { label: '保留', value: 'keep' },
+                  { label: '删除', value: 'delete', danger: true },
+                ],
+                className: 'bz-acc-flow-dialog',
+              });
+              if (ok !== 'delete') return;
+              const out = await deleteRecordDetailOnly(r.id);
+              if (!out) return;
+              notifyUndo(
+                `已删除明细「${out.itemName}」（余额不动）`,
+                () => {
+                  void (async () => {
+                    await restoreDeleteSnapshot(out.snapshot);
+                    notice('已恢复这条明细', 'info');
+                    await refreshPanel();
+                  })();
+                },
+                { type: 'restore' }
+              );
+              await render();
+              await refreshPanel();
+              onChanged?.();
+            })();
+          },
+        },
+      ], { sheetTitle: r.itemName ?? '', sheetSub: `${r.date ?? ''} · ${money(recordAmount(r))}` });
       list.appendChild(row);
     }
     syncBtn();
