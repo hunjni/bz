@@ -186,7 +186,7 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
   const pendingHtml = pending.groups.length
     ? pending.groups
         .map(
-          (g) => `<div class="bz-acc-prow">
+          (g) => `<div class="bz-acc-prow" data-acc-pmethod="${esc(g.method)}" role="button" title="查看这些待扣款">
             <span class="bz-acc-pmethod">${esc(g.method)}</span>
             <span class="bz-acc-pcount">${g.count} 笔</span>
             <span class="bz-acc-pamt">${esc(money(g.amount))}</span>
@@ -305,6 +305,10 @@ function wireContent(app: App, data: AccountingData): void {
     });
   });
   host.querySelector('[data-acc-pending-open]')?.addEventListener('click', () => void openPendingManager(app));
+  // 待扣款分组行（花呗 19 笔 ¥…）点击 = 打开按该支付方式筛好的扣款管理（2026-11-28 用户要求）
+  host.querySelectorAll('[data-acc-pmethod]').forEach((el) => {
+    el.addEventListener('click', () => void openPendingManager(app, (el as HTMLElement).dataset.accPmethod));
+  });
   host.querySelectorAll('[data-acc-record-id]').forEach((el) => {
     el.addEventListener('click', () => {
       const rec = data.records.find((r) => r.id === (el as HTMLElement).dataset.accRecordId);
@@ -808,8 +812,9 @@ interface PendingRow {
   selected: boolean;
 }
 
-/** 待扣款管理（命令 bz-accounting-pending / 面板「待扣款」钮）：勾选批量扣款 / 单笔取消 */
-export async function openPendingManager(app: App): Promise<void> {
+/** 待扣款管理（命令 bz-accounting-pending / 面板「待扣款」钮 / 总览分组行点击）：
+ *  勾选批量扣款 / 单笔取消；presetMethod = 只看这一种支付方式（总览「花呗 19 笔 ¥…」点进来） */
+export async function openPendingManager(app: App, presetMethod?: string): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data);
@@ -834,7 +839,7 @@ export async function openPendingManager(app: App): Promise<void> {
   foot.appendChild(deductBtn);
   box.appendChild(foot);
 
-  const { close } = uiModal({ content: box, maxWidth: 480, className: 'bz-acc-pending-popup', head: true, title: '延迟扣款管理' });
+  const { close } = uiModal({ content: box, maxWidth: 480, className: 'bz-acc-pending-popup', head: true, title: presetMethod ? `延迟扣款 · ${presetMethod}` : '延迟扣款管理' });
 
   function syncBtnLabel(): void {
     const n = rows.filter((r) => r.selected).length;
@@ -845,6 +850,7 @@ export async function openPendingManager(app: App): Promise<void> {
   function render(): void {
     const pendings = data.pendingDeductions
       .filter((p) => p.status === 'pending')
+      .filter((p) => !presetMethod || p.paymentMethod === presetMethod)
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
     const kept = new Set(pendings.map((p) => p.id));
     rows = rows.filter((r) => kept.has(r.id));
