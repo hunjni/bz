@@ -259,7 +259,8 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
   // 年度汇总（2026-11-28 用户要求）：今年支出 / 今年结余（差额法投资口径与汇总页一致）
   const year = spendBreakdown(data, todayKey().slice(0, 4));
   const yearBalance = year.income - year.total;
-  const recent = recentRecords(data.records, 8);
+  // 流水卡：全部非撤销流水按月分组、卡内滚动（2026-11-28 用户要求，不再截 8 条）
+  const recent = recentRecords(data.records, 10000);
   const empty = data.records.length === 0 && Object.keys(data.accounts).length === 0;
 
   if (empty) return ''; // 空态走 DOM 分支（wireContent 里挂 uiEmpty），这里返回占位
@@ -303,17 +304,31 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
         .join('') + (month.groups.length > 6 ? `<div class="bz-acc-more">其余 ${month.groups.length - 6} 个账户 ${esc(money(month.groups.slice(6).reduce((s, g) => s + g.amount, 0)))}</div>` : '')
     : `<div class="bz-acc-none">本月还没有支出</div>`;
 
+  // 流水按月分组（发生日降序 → 月段头 + 段内行；卡内滚动）
+  const byMonthList = new Map<string, AccountingRecord[]>();
+  for (const r of recent) {
+    const m = (r.date ?? '').slice(0, 7) || '未知月份';
+    const list = byMonthList.get(m);
+    if (list) list.push(r);
+    else byMonthList.set(m, [r]);
+  }
   const recentHtml = recent.length
-    ? recent
-        .map((r) => {
-          const amt = recordAmount(r);
-          const sign = r.category === '收入' ? '+' : '−';
-          return `<button class="bz-acc-rrow${r.category === '收入' ? ' is-income' : ''}" data-acc-record-id="${esc(r.id)}">
+    ? [...byMonthList.entries()]
+        .map(([m, list]) => {
+          const head = `<div class="bz-acc-grouph">${esc(m)} · ${list.length} 笔</div>`;
+          const rows = list
+            .map((r) => {
+              const amt = recordAmount(r);
+              const sign = r.category === '收入' ? '+' : '−';
+              return `<button class="bz-acc-rrow${r.category === '收入' ? ' is-income' : ''}" data-acc-record-id="${esc(r.id)}">
             <span class="bz-acc-rdate">${esc((r.date ?? '').slice(5))}</span>
             <span class="bz-acc-rname">${esc(r.itemName ?? '')}</span>
             <span class="bz-acc-rcat">${esc(r.subCategory ?? r.category ?? '')}</span>
             <span class="bz-acc-ramt">${esc(sign + money(amt))}</span>
           </button>`;
+            })
+            .join('');
+          return head + rows;
         })
         .join('')
     : `<div class="bz-acc-none">还没有流水</div>`;
