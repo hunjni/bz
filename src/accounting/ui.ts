@@ -1722,7 +1722,6 @@ function openChangeCategoryModal(
     const data = await loadAccounting();
     const cats = data.categories.支出;
     let main = cats[0] ?? '';
-    let sub = '';
 
     const box = document.createElement('div');
     box.className = 'bz-acc-form';
@@ -1783,6 +1782,9 @@ function openChangeCategoryModal(
     buildCat();
 
     okBtn.addEventListener('click', () => {
+      // 子分类当场从输入框读——别用闭包变量（2026-11-28 实锤 bug：let sub 从未赋值，
+      // 手输的子分类永远为空，改类别只落了主分类）
+      const sub = subInp.value.trim();
       const subCategory = sub ? `${main} - ${sub}` : main;
       void (async () => {
         try {
