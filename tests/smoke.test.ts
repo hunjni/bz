@@ -59,10 +59,9 @@ const registeredCommands: any[] = [];
 /** 期望的命令 id 全集（spec「命令 id 全清单」第 9 轮：COMMANDS 表 + 日记本 bz-diary-open） */
 const EXPECTED_COMMAND_IDS = [
   'bz-home-open',
-  // 记账命令转发（ADR-0292）：运行时按名解析 QuickAdd 消费记录命令再转发（磁贴/命令面板同路）
-  'bz-home-accounting-run',
-  // 记账子功能直达（ADR-0292 补记）：右键四项同路——转发时带子功能标记，宏主入口读到即跳主菜单
-  'bz-home-accounting-record', 'bz-home-accounting-report', 'bz-home-accounting-assets', 'bz-home-accounting-clear',
+  // 记账（ADR-0304 迁域）：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 退役
+  'bz-accounting-open', 'bz-accounting-record', 'bz-accounting-transfer', 'bz-accounting-pending',
+
   // 今日回顾面板已退役（ADR-0157）：bz-recap-today 随批删除，「生成今日总结」迁 home 时间线卡
   'bz-memo-open', 'bz-memo-add',
   // 给当前笔记记一笔（2026-09-11 首页入口菜单）
@@ -274,7 +273,7 @@ describe('bz 骨架冒烟', () => {
     // 域入口命令 icon 全部来自 DOMAIN_ICONS（一处定义、两处引用：命令表 + 设置面板导航）
     const domainCommands: Array<[string, string]> = [
       ['bz-home-open', 'home'],
-      ['bz-home-accounting-run', 'accounting'],
+      ['bz-accounting-open', 'accounting'],
       ['bz-memo-open', 'memo'],
       ['bz-belongings-open', 'belongings'],
       ['bz-clipbook-open', 'clipping'],

@@ -27,6 +27,7 @@ const COUNT_BASELINE: Record<string, number> = {
   diary: 7, // 2026-11-06 ADR-0285：「隐私」组「日记隐私门」toggle（+1，自 bz ADR-0106 融合吸收）；2026-10-25 ADR-0258：「显示」组「每次翻开多少则」number 行（+1；一册只读一窗，翻到册尾续读）
   memo: 11, // 2026-11-11 ADR-0295：「默认显示已完成」toggle 随折叠条桌面退役（-1）；2026-11-05 日记同步 toggle +1
   belongings: 6,
+  accounting: 1, // ADR-0304 迁域：「数据位置」info 行（「导入旧总账」button 行不计）
   people: 11, // 2026-09-29 复评：聊天仓组新增「我的头像」text 行（+1，逐轮时间轴「我」那一侧的头像路径）。基线 10 的沿革：2026-09-27 回退 496 重复行（转写引擎统一在 AI 设置面板，issue 444）；2026-09-26 issue 470 聊天仓组「每批图片数」+1；issue 467+462 媒体组两行随 peopleMediaDir 退役（头像改走保库记录附件）。现口径：数据源 3 + 聊天仓 6 + 隐私 2（清空按钮不计）
   clipping: 12, // 2026-09-27 issue 497 / ADR-0209：数据源组新增「RSSHub 实例」text 行（+1）；issue 495 基线 11
   favorites: 5,

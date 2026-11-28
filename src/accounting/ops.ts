@@ -1,0 +1,522 @@
+/**
+ * 记账资金动作（ADR-0304；语义对照 QuickAdd 宏逐条移植，宏名 → 本域函数）：
+ *  - addRecord        ← addRecord（宏 记账.js:525）：延迟扣款判定 → 待扣款拆条（分期按期数），
+ *                       即时支付先验余额再扣款并写变动；
+ *  - transferFunds    ← transferAssets（宏 :1490）：验余额 → 双账户挪 → 'transfer' 变动；
+ *  - adjustBalance    ← quickSetCurrentAssets（宏 :1181）：调余额 + 'quick_adjust' 变动 + 对账记录条目；
+ *  - deductPendings   ← processSingleDeduction / processBatchDeductions（宏 :3197/:3361）：
+ *                       选账户扣余额 → 待扣与原流水回填 deducted → 'delayed_deduction'/'batch_delayed_deduction' 变动；
+ *  - cancelPending    ← cancelSingleDeduction（宏 :3713）：待扣标 cancelled，不动余额；
+ *  - deleteRecord     ← clearSingleRecord + reverseAssetBalance（宏 :915/:350）：
+ *                       删流水 + 回滚余额/持仓 + 清关联待扣。
+ *
+ * 纪律：每个动作整体进 mutateAccounting 串行段（读→改→写一气呵成）；支出侧余额不足在
+ * 动**任何数据之前**先抛（宏是先落记录再验余额、失败留下孤记录——bz 不抄这个 bug）。
+ */
+import { mutateAccounting } from './data';
+import { DELAYED_PAYMENT_METHODS } from './types';
+import type {
+  AccountMap,
+  AccountingData,
+  AccountingRecord,
+  PendingDeduction,
+  StockPosition,
+  TransferRecord,
+} from './types';
+
+/** 记录/变动/待扣共用的短 id（宏 generateId 同款形态：时间+随机 base36，20 字） */
+export function genId(now = Date.now()): string {
+  let s = now.toString(36);
+  const rnd = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  while (s.length < 20) s += rnd[Math.floor(Math.random() * rnd.length)];
+  return s;
+}
+
+/** 本地日 'YYYY-MM-DD' */
+export function todayKey(d = new Date()): string {
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 是否延迟扣款支付方式（与宏逐字对齐，见 types.DELAYED_PAYMENT_METHODS） */
+export function isDelayedMethod(method?: string): boolean {
+  return !!method && (DELAYED_PAYMENT_METHODS as readonly string[]).includes(method);
+}
+
+/* ---------- 录入 ---------- */
+
+export interface NewRecordInput {
+  date: string; // 'YYYY-MM-DD'（发生日，可补记）
+  category: '支出' | '收入';
+  itemName: string;
+  amount: number;
+  subCategory?: string;
+  unitPrice?: number;
+  totalPrice?: number;
+  place?: string;
+  paymentPlatform?: string;
+  paymentMethod?: string;
+  paymentChannel?: string;
+  spendingType?: string;
+  notes?: string;
+  /** 免息分期（仅分期付款）：录入即按期数拆成多条待扣款 */
+  installment?: { period: number; amountPerPeriod: number };
+  stockTransaction?: AccountingRecord['stockTransaction'];
+}
+
+/** 资金变动行构造（余额快照随写随记，与宏同形） */
+function transferOf(
+  data: AccountingData,
+  base: Omit<TransferRecord, 'fromAccountBalance' | 'toAccountBalance'>
+): TransferRecord {
+  const t: TransferRecord = { ...base };
+  if (t.fromAccount !== '外部') t.fromAccountBalance = data.accounts[t.fromAccount] ?? 0;
+  else t.fromAccountBalance = '外部';
+  if (t.toAccount !== '外部') t.toAccountBalance = data.accounts[t.toAccount] ?? 0;
+  else t.toAccountBalance = '外部';
+  return t;
+}
+
+function applyBalance(data: AccountingData, account: string, delta: number): void {
+  data.accounts[account] = (data.accounts[account] ?? 0) + delta;
+}
+
+/** 记一笔。余额不足（即时支出）抛 Error，任何数据不落。 */
+export async function addRecord(input: NewRecordInput): Promise<AccountingRecord> {
+  if (!input.date || !input.itemName || !input.category || !Number.isFinite(input.amount) || input.amount === 0) {
+    throw new Error('日期、物品名、收支与金额都是必填');
+  }
+  const delayed = isDelayedMethod(input.paymentMethod);
+  const ts = new Date().toISOString();
+  const id = genId();
+
+  return mutateAccounting((data) => {
+    // --- 先验后写：即时支出要求账户余额足够（收入/延迟扣款不验） ---
+    if (!delayed && input.category === '支出') {
+      const account = input.paymentChannel || input.paymentMethod || '';
+      if (account && !(data.accounts[account] !== undefined && data.accounts[account] >= input.amount)) {
+        const bal = data.accounts[account] ?? 0;
+        throw new Error(`资金账户「${account}」余额不足（当前 ${(bal).toFixed(2)}，需 ${input.amount.toFixed(2)}）`);
+      }
+    }
+
+    const record: AccountingRecord = {
+      id,
+      timestamp: ts,
+      date: input.date,
+      category: input.category,
+      itemName: input.itemName,
+      subCategory: input.subCategory,
+      unitPrice: input.unitPrice,
+      totalPrice: input.totalPrice,
+      amount: input.amount,
+      place: input.place,
+      paymentPlatform: input.paymentPlatform,
+      paymentMethod: input.paymentMethod,
+      paymentChannel: input.paymentChannel,
+      spendingType: input.spendingType ?? undefined,
+      notes: input.notes ?? '',
+      isDelayedPayment: delayed,
+      deducted: false,
+      deductedDate: null,
+      deductedAccount: null,
+      cancelled: false,
+      cancelledDate: null,
+      cancelReason: null,
+      installmentInfo: input.installment
+        ? { type: '免息分期', period: input.installment.period, amountPerPeriod: input.installment.amountPerPeriod }
+        : null,
+      stockTransaction: input.stockTransaction ?? null,
+    };
+    data.records.push(record);
+
+    // 股票交易：持仓表联动（宏 buyStock/sellStock 同式；现金侧走下面的即时扣/入账路径——
+    // 股票买卖的 paymentChannel 就是「股票」账户）。卖出按均价减仓，清仓删键。
+    if (record.stockTransaction) {
+      const tx = record.stockTransaction;
+      const key = `${tx.stockCode}-${tx.stockName}`;
+      const cur = data.stocks[key];
+      if (tx.type === 'buy') {
+        const qty = (cur?.totalQuantity ?? 0) + (tx.quantity ?? 0);
+        const cost = (cur?.totalCost ?? 0) + (tx.totalAmount ?? input.amount);
+        data.stocks[key] = {
+          stockCode: tx.stockCode,
+          stockName: tx.stockName,
+          totalQuantity: qty,
+          totalCost: cost,
+          averageCost: qty > 0 ? cost / qty : 0,
+          purchaseHistory: cur?.purchaseHistory ?? [],
+        };
+      } else {
+        const qty = (cur?.totalQuantity ?? 0) - (tx.quantity ?? 0);
+        if (qty <= 0) delete data.stocks[key];
+        else if (cur) {
+          const soldCost = cur.averageCost * (tx.quantity ?? 0);
+          data.stocks[key] = {
+            ...cur,
+            totalQuantity: qty,
+            totalCost: cur.totalCost - soldCost,
+          };
+        }
+      }
+    }
+
+    if (!delayed) {
+      // 即时支付：收入进账 / 支出扣款（方向与账户口径与宏一致），写 'record' 变动
+      const account =
+        input.category === '收入' ? input.place || input.paymentChannel || '' : input.paymentChannel || input.paymentMethod || '';
+      if (account) {
+        const delta = input.category === '收入' ? input.amount : -input.amount;
+        applyBalance(data, account, delta);
+        data.transferRecords.push(
+          transferOf(data, {
+            id: genId(),
+            timestamp: ts,
+            date: input.date,
+            fromAccount: input.category === '收入' ? '外部' : account,
+            toAccount: input.category === '收入' ? account : '外部',
+            amount: Math.abs(input.amount),
+            notes: `记账${input.category}: ${input.itemName}${input.subCategory ? ' - ' + input.subCategory : ''}`,
+            type: 'record',
+            recordId: record.id,
+          })
+        );
+      }
+    } else {
+      // 延迟扣款：进待扣列表（免息分期按期数拆条，宏同形）
+      const mkPending = (itemName: string, amount: number, inst?: PendingDeduction['installmentInfo']): PendingDeduction => ({
+        id: genId(),
+        recordId: record.id,
+        date: input.date,
+        itemName,
+        amount,
+        paymentMethod: input.paymentMethod ?? '未知',
+        category: input.category,
+        subCategory: input.subCategory,
+        place: input.place,
+        notes: input.notes,
+        spendingType: input.spendingType,
+        createdAt: ts,
+        status: 'pending',
+        deductedDate: null,
+        deductedAccount: null,
+        cancelledDate: null,
+        cancelReason: null,
+        installmentInfo: inst ?? null,
+      });
+      if (input.installment) {
+        const n = Math.max(1, Math.floor(input.installment.period));
+        for (let i = 1; i <= n; i++) {
+          data.pendingDeductions.push(
+            mkPending(`${input.itemName} (第${i}期/共${n}期)`, input.installment.amountPerPeriod, {
+              type: '免息分期',
+              period: n,
+              current: i,
+              total: n,
+              totalAmount: input.amount,
+            })
+          );
+        }
+      } else {
+        data.pendingDeductions.push(mkPending(input.itemName, input.amount));
+      }
+    }
+
+    // 智能默认（按收支分册记「上次用的值」）
+    const slot = input.category === '收入' ? 'income' : 'expense';
+    data.lastUsed = data.lastUsed ?? {};
+    data.lastUsed[slot] = {
+      subCategory: input.subCategory,
+      paymentMethod: input.paymentMethod,
+      paymentChannel: input.paymentChannel,
+      spendingType: input.spendingType,
+    };
+    return record;
+  });
+}
+
+/* ---------- 转账 / 调余额 ---------- */
+
+export interface TransferInput {
+  from: string;
+  to: string;
+  amount: number;
+  date?: string;
+  notes?: string;
+}
+
+/** 账户间转账。余额不足抛 Error。 */
+export async function transferFunds(input: TransferInput): Promise<TransferRecord> {
+  if (!input.from || !input.to || input.from === input.to) throw new Error('转出与转入必须是两个不同账户');
+  if (!Number.isFinite(input.amount) || input.amount <= 0) throw new Error('转账金额必须为正数');
+  const ts = new Date().toISOString();
+  const date = input.date || todayKey();
+  return mutateAccounting((data) => {
+    const bal = data.accounts[input.from] ?? 0;
+    if (bal < input.amount) {
+      throw new Error(`「${input.from}」余额不足（当前 ${bal.toFixed(2)}，需 ${input.amount.toFixed(2)}）`);
+    }
+    applyBalance(data, input.from, -input.amount);
+    applyBalance(data, input.to, input.amount);
+    const t = transferOf(data, {
+      id: genId(),
+      timestamp: ts,
+      date,
+      fromAccount: input.from,
+      toAccount: input.to,
+      amount: input.amount,
+      notes: input.notes || '',
+      type: 'transfer',
+    });
+    data.transferRecords.push(t);
+    return t;
+  });
+}
+
+export interface AdjustInput {
+  account: string;
+  /** 调整后的余额 */
+  newBalance: number;
+  itemName?: string;
+  notes?: string;
+  date?: string;
+}
+
+/** 调整余额（宏「快速设置资金」语义）：写 'quick_adjust' 变动 + 一条对账记录（收入负数=亏损） */
+export async function adjustBalance(input: AdjustInput): Promise<{ delta: number; record: AccountingRecord }> {
+  if (!input.account) throw new Error('缺少账户');
+  if (!Number.isFinite(input.newBalance)) throw new Error('余额必须是数字');
+  const ts = new Date().toISOString();
+  const date = input.date || todayKey();
+  return mutateAccounting((data) => {
+    const old = data.accounts[input.account] ?? 0;
+    const delta = input.newBalance - old;
+    if (delta === 0) throw new Error('余额没有变化');
+    applyBalance(data, input.account, delta);
+    const itemName = input.itemName || (delta > 0 ? `${input.account}增值` : `${input.account}亏损`);
+    const record: AccountingRecord = {
+      id: genId(),
+      timestamp: ts,
+      date,
+      category: '收入',
+      subCategory: '投资',
+      itemName,
+      amount: delta,
+      place: input.account,
+      paymentChannel: input.account,
+      paymentMethod: input.account,
+      notes: input.notes || `余额调整: ${input.account} 从 ${old.toFixed(2)} 调整为 ${input.newBalance.toFixed(2)}，${delta > 0 ? '增加' : '减少'} ${Math.abs(delta).toFixed(2)}`,
+      unitPrice: 0,
+      totalPrice: delta,
+      cancelled: false,
+    };
+    data.records.push(record);
+    const t = transferOf(data, {
+      id: genId(),
+      timestamp: ts,
+      date,
+      fromAccount: delta > 0 ? '外部' : input.account,
+      toAccount: delta > 0 ? input.account : '外部',
+      amount: Math.abs(delta),
+      notes: `余额调整: ${itemName}`,
+      type: 'quick_adjust',
+      recordId: record.id,
+    });
+    data.transferRecords.push(t);
+    return { delta, record };
+  });
+}
+
+/* ---------- 待扣款 ---------- */
+
+export interface DeductResult {
+  done: number;
+  total: number;
+  /** 扣款前的数据快照（notifyUndo 原样恢复） */
+  snapshot: DeleteSnapshot;
+}
+
+/** 扣款：把选中的待扣款从 account 扣掉（单笔与批量同走这里；type 按笔数区分，与宏一致） */
+export async function deductPendings(ids: string[], account: string, deductDate?: string): Promise<DeductResult> {
+  if (!ids.length) throw new Error('没有选中要扣的账');
+  if (!account) throw new Error('缺少扣款账户');
+  const ts = new Date().toISOString();
+  const date = deductDate || todayKey();
+  const batch = ids.length > 1;
+  return mutateAccounting((data) => {
+    const list = data.pendingDeductions.filter((p) => ids.includes(p.id));
+    if (!list.length) throw new Error('要扣的账已经不在待扣列表里');
+    // 深拷贝：后续动作会原地改条目（如扣款回填 deducted）——浅拷贝数组挡不住，撤销会恢复到已改对象
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    // 先整单验余额（跑一遍总额），再逐笔落——批内中途破产不会留半截
+    const need = list.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+    const bal = data.accounts[account] ?? 0;
+    if (bal < need) {
+      throw new Error(`「${account}」余额不足（当前 ${bal.toFixed(2)}，共需 ${need.toFixed(2)}）`);
+    }
+    let done = 0;
+    let total = 0;
+    for (const p of list) {
+      const amount = Number(p.amount) || 0;
+      total += amount;
+      applyBalance(data, account, -amount);
+      p.status = 'deducted';
+      p.deductedDate = date;
+      p.deductedAccount = account;
+      const origin = data.records.find((r) => r.id === p.recordId);
+      if (origin) {
+        origin.deducted = true;
+        origin.deductedDate = date;
+        origin.deductedAccount = account;
+      }
+      data.transferRecords.push(
+        transferOf(data, {
+          id: genId(),
+          timestamp: ts,
+          date,
+          fromAccount: account,
+          toAccount: '外部',
+          amount,
+          notes: `延迟扣款: ${p.itemName} (${p.paymentMethod})`,
+          type: batch ? 'batch_delayed_deduction' : 'delayed_deduction',
+          recordId: p.recordId,
+        })
+      );
+        done++;
+    }
+    return { done, total, snapshot };
+  });
+}
+
+/** 取消待扣款（不动余额；原流水保留——记了就是记了，只是不再扣） */
+export async function cancelPending(id: string, reason?: string): Promise<boolean> {
+  const today = todayKey();
+  return mutateAccounting((data) => {
+    const p = data.pendingDeductions.find((x) => x.id === id);
+    if (!p || p.status !== 'pending') return false;
+    p.status = 'cancelled';
+    p.cancelledDate = today;
+    p.cancelReason = reason || null;
+    return true;
+  });
+}
+
+/* ---------- 删除（单笔可逆） ---------- */
+
+export interface DeleteSnapshot {
+  records: AccountingRecord[];
+  transferRecords: TransferRecord[];
+  pendingDeductions: PendingDeduction[];
+  accounts: AccountMap;
+  stocks: Record<string, StockPosition>;
+}
+
+/** 删一笔流水：回滚余额/持仓、清关联待扣，返回快照供 notifyUndo 原样恢复 */
+export async function deleteRecord(id: string): Promise<{ snapshot: DeleteSnapshot; record: AccountingRecord } | null> {
+  const ts = new Date().toISOString();
+  const today = todayKey();
+  return mutateAccounting((data) => {
+    const idx = data.records.findIndex((r) => r.id === id);
+    if (idx < 0) return null;
+    const record = data.records[idx];
+    // 深拷贝：后续动作会原地改条目（如扣款回填 deducted）——浅拷贝数组挡不住，撤销会恢复到已改对象
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+
+    // --- 股票交易：先回滚持仓与股票账户现金（宏 reverseAssetBalance 同式） ---
+    if (record.stockTransaction) {
+      const tx = record.stockTransaction;
+      const key = `${tx.stockCode}-${tx.stockName}`;
+      const amount = Math.abs(Number(record.amount) || 0);
+      if (tx.type === 'buy') {
+        // 买入删除：现金加回、持仓减除（剩余重算均价）
+        applyBalance(data, '股票', amount);
+        const stock = data.stocks[key];
+        if (stock) {
+          const remainQty = stock.totalQuantity - (tx.quantity ?? 0);
+          if (remainQty <= 0) delete data.stocks[key];
+          else {
+            const remainCost = stock.totalCost - amount;
+            data.stocks[key] = { ...stock, totalQuantity: remainQty, totalCost: remainCost, averageCost: remainCost / remainQty };
+          }
+        }
+      } else {
+        // 卖出删除：按盈亏方向还原现金，持仓恢复
+        const amt = Number(record.amount) || 0;
+        applyBalance(data, '股票', amt >= 0 ? -amt : Math.abs(amt));
+        const restoredQty = (data.stocks[key]?.totalQuantity ?? 0) + (tx.quantity ?? 0);
+        const restoredCost = (data.stocks[key]?.totalCost ?? 0) + (tx.costAmount ?? tx.totalAmount ?? 0);
+        if (restoredQty > 0) {
+          data.stocks[key] = {
+            stockCode: tx.stockCode,
+            stockName: tx.stockName,
+            totalQuantity: restoredQty,
+            totalCost: restoredCost,
+            averageCost: restoredCost / restoredQty,
+            purchaseHistory: data.stocks[key]?.purchaseHistory ?? [],
+          };
+        }
+      }
+    } else if (record.category === '收入') {
+      // 收入删除：从入账账户扣回
+      const account = record.place || record.paymentChannel || '';
+      if (account && data.accounts[account] !== undefined) applyBalance(data, account, -(Number(record.amount) || 0));
+    } else if (!record.isDelayedPayment) {
+      // 即时支出删除：把扣掉的钱加回
+      const account = record.paymentChannel || record.paymentMethod || '';
+      if (account && data.accounts[account] !== undefined) applyBalance(data, account, Number(record.amount) || 0);
+    }
+
+    // --- 关联待扣款清理 ---
+    const linked = data.pendingDeductions.filter((p) => p.recordId === id);
+    for (const p of linked) {
+      if (p.status === 'deducted' && p.deductedAccount) {
+        // 已扣过的把扣掉的钱加回原账户
+        applyBalance(data, p.deductedAccount, Number(p.amount) || 0);
+      }
+    }
+    data.pendingDeductions = data.pendingDeductions.filter((p) => p.recordId !== id);
+    if (linked.some((p) => p.status === 'deducted')) {
+      const back = linked.filter((p) => p.status === 'deducted').reduce((s, p) => s + (Number(p.amount) || 0), 0);
+      data.transferRecords.push(
+        transferOf(data, {
+          id: genId(),
+          timestamp: ts,
+          date: today,
+          fromAccount: '外部',
+          toAccount: linked[0].deductedAccount ?? '外部',
+          amount: back,
+          notes: `删除记录回滚: ${record.itemName ?? ''}`,
+          type: 'undo_deduction',
+          recordId: id,
+        })
+      );
+    }
+
+    data.records.splice(idx, 1);
+    return { snapshot, record };
+  });
+}
+
+/** 删除撤销：把快照原样放回（notifyUndo 回调用） */
+export async function restoreDeleteSnapshot(snap: DeleteSnapshot): Promise<void> {
+  await mutateAccounting((data) => {
+    data.records = snap.records;
+    data.transferRecords = snap.transferRecords;
+    data.pendingDeductions = snap.pendingDeductions;
+    data.accounts = snap.accounts;
+    data.stocks = snap.stocks;
+    return true;
+  });
+}

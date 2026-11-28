@@ -23,7 +23,8 @@ import { pad2 } from '../core/ui/str';
 import { settingDir, fileIfExists, readJsonIfExists } from '../recap/aggregate';
 import { diaryMetaFromEntryPath } from '../core/diary-format';
 import { achRowFromText } from '../gameshelf/steam';
-import { readLedgerRecords, aggregateByActionDay } from './accounting';
+import { readAccountingIfExists } from '../accounting/data';
+import { aggregateByActionDay } from '../accounting/stats';
 import { COPY, clip } from './timeline-copy';
 import type { RiverEvent } from './shared';
 
@@ -449,12 +450,13 @@ async function collectPeople(ctx: Ctx): Promise<void> {
   }
 }
 
-/** 记账（QuickAdd 宏「消费记录」只读接入，ADR-0292）：**一天一条聚合**，落在当天最后一笔
+/** 记账（ADR-0304 迁域后读 bz 自己的 accounting.json；只读契约不变）：**一天一条聚合**，落在当天最后一笔
  *  记账的时刻（批量补记十几笔不刷屏，复习「一轮并一条」同款取舍）；金额是这天记下的账的
  *  支出/收入合计（动作口径——补记的历史消费归它发生那天的快照卡，见 ./accounting 口径分家）；
  *  文案里的金额由渲染层按揭示态打码（shared.maskAmounts，flowHtml 判域调用）。 */
 async function collectAccounting(ctx: Ctx): Promise<void> {
-  const records = await readLedgerRecords(ctx.app);
+  const ledger = await readAccountingIfExists(ctx.app);
+  const records = ledger ? ledger.records : null;
   if (!records) return;
   for (const agg of aggregateByActionDay(records).values()) {
     push(ctx, { domain: 'accounting', ts: agg.ts, text: COPY.accounting(agg.count, agg.spend, agg.income), kind: 'produce' });

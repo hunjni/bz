@@ -1,0 +1,982 @@
+/**
+ * 记账域 UI（ADR-0304）：总览面板（门面）+ 录入弹窗 + 转账/调余额/待扣款/账户明细弹窗。
+ *
+ * 形态与 memo 同范式：桌面遮罩面板（.bz-panel-overlay + .bz-panel-frame，bindMaskDismiss
+ * 点遮罩关）+ 移动 ≤768px 全屏（CSS 撑满 + --bz-vvh 软键盘适配）；子弹窗一律 uiModal 穿域皮
+ * （className `bz-acc-*`，确认框 openFlowDialog 传 `bz-acc-flow-dialog`——AGENTS 硬约束）。
+ * 单文件收纳全部弹窗，避免 ui↔entry 循环依赖（memo 同款做法）。
+ */
+import type { App } from 'obsidian';
+import { notice, notifyUndo } from '../core/notice';
+import { escapeHtml } from '../core/utils';
+import { topifyZ } from '../core/z-order';
+import { bindMaskDismiss } from '../core/mask-dismiss';
+import { trapPanelFocus } from '../core/ui/focus-trap';
+import { mountIcons } from '../core/ui/icons';
+import { uiModal, bindFormSubmit } from '../core/ui/modal';
+import { openFlowDialog } from '../core/flow-dialog';
+import { uiInput, uiField } from '../core/ui/field';
+import { uiSelect } from '../core/ui/select';
+import { uiChoice } from '../core/ui/choice';
+import { uiSuggest } from '../core/ui/suggest';
+import { uiEmpty } from '../core/ui/empty';
+import { fileIfExists } from '../recap/aggregate';
+import { initAccountingStore, loadAccounting } from './data';
+import { runLegacyImport, LEGACY_LEDGER_PATH } from './import';
+import {
+  addRecord,
+  adjustBalance,
+  transferFunds,
+  deductPendings,
+  cancelPending,
+  deleteRecord,
+  restoreDeleteSnapshot,
+  isDelayedMethod,
+  todayKey,
+} from './ops';
+import type { NewRecordInput } from './ops';
+import {
+  accountRows,
+  pendingGroups,
+  monthSpendByChannel,
+  recentRecords,
+  recordAmount,
+} from './stats';
+import { DELAYED_PAYMENT_METHODS } from './types';
+import type { AccountingData, AccountingRecord, LastUsedDefaults } from './types';
+
+/* ---------- 小工具 ---------- */
+
+function fmtMoney(n: number): string {
+  const v = Number(n) || 0;
+  return `¥${v.toFixed(2).replace(/\.?0+$/, (m) => (m.includes('.') ? '' : m))}`;
+}
+
+function money(n: number): string {
+  return `¥${(Number(n) || 0).toFixed(2)}`;
+}
+
+const TYPE_LABEL: Record<string, string> = {
+  record: '记账',
+  transfer: '转账',
+  quick_adjust: '余额调整',
+  delayed_deduction: '延迟扣款',
+  batch_delayed_deduction: '批量扣款',
+  undo_deduction: '扣款回滚',
+  stock_buy: '股票买入',
+  stock_sell: '股票卖出',
+};
+
+/* ---------- 面板状态 ---------- */
+
+let overlay: HTMLElement | null = null;
+let appRef: App | null = null;
+let focusRelease: (() => void) | null = null;
+
+/** 面板开着吗（index 的命令 toggle 语义用） */
+export function isAccountingOpen(): boolean {
+  return !!overlay;
+}
+
+/** 关闭面板（unload 收口也可无条件调用） */
+export function closeAccountingPanel(): void {
+  if (!overlay) return;
+  focusRelease?.();
+  focusRelease = null;
+  overlay.remove();
+  overlay = null;
+}
+
+/** 打开总览面板（命令 bz-accounting-open；toggle：开着再调 = 关闭） */
+export function openAccountingPanel(app: App): void {
+  if (overlay) {
+    closeAccountingPanel();
+    return;
+  }
+  appRef = app;
+  initAccountingStore();
+
+  const ov = document.createElement('div');
+  ov.className = 'bz-panel-overlay bz-acc-ovpre bz-acc-ovanim';
+  ov.innerHTML = panelHtml();
+  document.body.appendChild(ov);
+  topifyZ(ov);
+  overlay = ov;
+
+  bindMaskDismiss(ov, () => closeAccountingPanel());
+  const panel = ov.querySelector<HTMLElement>('.bz-acc-panel');
+  if (panel) {
+    panel.classList.add('bz-acc-anim', 'bz-acc-pre');
+    requestAnimationFrame(() => panel.classList.remove('bz-acc-pre'));
+    focusRelease = trapPanelFocus(panel);
+  }
+  ov.querySelector('[data-acc-close]')?.addEventListener('click', () => closeAccountingPanel());
+  ov.querySelector('[data-acc-record]')?.addEventListener('click', () => openRecordModal(app, { panel: true }));
+  ov.querySelector('[data-acc-transfer]')?.addEventListener('click', () => void openTransferDialog(app));
+  ov.querySelector('[data-acc-adjust]')?.addEventListener('click', () => void openAdjustDialog(app));
+  ov.querySelector('[data-acc-pending]')?.addEventListener('click', () => void openPendingManager(app));
+  ov.querySelector('[data-acc-import]')?.addEventListener('click', () => void doImport(app));
+
+  mountIcons(ov);
+  void refreshPanel();
+}
+
+/** 就地重渲染内容区（动作后刷新）；面板没开就 nothing */
+export async function refreshPanel(): Promise<void> {
+  if (!overlay || !appRef) return;
+  const app = appRef;
+  const host = overlay.querySelector('[data-acc-content]') as HTMLElement | null;
+  if (!host) return;
+  const data = await loadAccounting();
+  const legacyExists = !!(await fileIfExists(app, LEGACY_LEDGER_PATH));
+  host.innerHTML = contentHtml(data, legacyExists);
+  mountIcons(host);
+  wireContent(app, data);
+}
+
+function panelHtml(): string {
+  return `
+  <div class="bz-panel-frame bz-acc-panel bz-panel-mtop">
+    <div class="bz-panel-head">
+      <div class="bz-panel-brand"><i data-lucide="wallet" class="bz-ic bz-ic--sm"></i></div>
+      <div class="bz-panel-title">记账</div>
+      <div class="bz-panel-head-sp"></div>
+      <div class="bz-panel-head-btns">
+        <button class="bz-icon-btn bz-touch-target bz-touch-target--lg" data-acc-close title="关闭"><i data-lucide="x" class="bz-ic"></i></button>
+      </div>
+    </div>
+    <div class="bz-acc-body">
+      <div class="bz-acc-actions">
+        <button class="bz-btn bz-btn--primary bz-btn--md bz-acc-record-btn" data-acc-record><i data-lucide="pencil-line" class="bz-ic bz-ic--sm"></i> 记一笔</button>
+        <button class="bz-btn bz-btn--md" data-acc-transfer><i data-lucide="arrow-left-right" class="bz-ic bz-ic--sm"></i> 转账</button>
+        <button class="bz-btn bz-btn--md" data-acc-adjust><i data-lucide="scale" class="bz-ic bz-ic--sm"></i> 调余额</button>
+        <button class="bz-btn bz-btn--md" data-acc-pending><i data-lucide="credit-card" class="bz-ic bz-ic--sm"></i> 待扣款</button>
+      </div>
+      <div class="bz-acc-content" data-acc-content></div>
+    </div>
+  </div>`;
+}
+
+function contentHtml(data: AccountingData, legacyExists: boolean): string {
+  const { rows, total } = accountRows(data);
+  const pending = pendingGroups(data.pendingDeductions);
+  const ym = todayKey().slice(0, 7);
+  const month = monthSpendByChannel(data.records, ym);
+  const recent = recentRecords(data.records, 8);
+  const empty = data.records.length === 0 && Object.keys(data.accounts).length === 0;
+
+  if (empty) return ''; // 空态走 DOM 分支（wireContent 里挂 uiEmpty），这里返回占位
+
+  const esc = escapeHtml;
+  const rowsHtml = rows
+    .map((r) => {
+      const sub = r.stock
+        ? `<div class="bz-acc-accsub">${esc('现金')} ${esc(money(r.stock.cash))} · ${esc('持仓成本')} ${esc(money(r.stock.cost))}</div>`
+        : '';
+      return `<button class="bz-acc-accrow" data-acc-account="${esc(r.name)}">
+        <span class="bz-acc-accname">${esc(r.name)}</span>
+        <span class="bz-acc-accamt">${esc(money(r.amount))}</span>
+        ${sub}
+      </button>`;
+    })
+    .join('');
+
+  const pendingHtml = pending.groups.length
+    ? pending.groups
+        .map(
+          (g) => `<div class="bz-acc-prow">
+            <span class="bz-acc-pmethod">${esc(g.method)}</span>
+            <span class="bz-acc-pcount">${g.count} 笔</span>
+            <span class="bz-acc-pamt">${esc(money(g.amount))}</span>
+          </div>`
+        )
+        .join('') +
+      `<button class="bz-acc-manage" data-acc-pending-open>管理待扣款</button>`
+    : `<div class="bz-acc-none">没有待扣的账</div>`;
+
+  const monthHtml = month.groups.length
+    ? month.groups
+        .slice(0, 6)
+        .map(
+          (g) => `<div class="bz-acc-mrow">
+            <span class="bz-acc-mname">${esc(g.channel)}</span>
+            <span class="bz-acc-mamt">${esc(money(g.amount))}</span>
+          </div>`
+        )
+        .join('') + (month.groups.length > 6 ? `<div class="bz-acc-more">其余 ${month.groups.length - 6} 个账户 ${esc(money(month.groups.slice(6).reduce((s, g) => s + g.amount, 0)))}</div>` : '')
+    : `<div class="bz-acc-none">本月还没有支出</div>`;
+
+  const recentHtml = recent.length
+    ? recent
+        .map((r) => {
+          const amt = recordAmount(r);
+          const sign = r.category === '收入' ? '+' : '−';
+          return `<button class="bz-acc-rrow${r.category === '收入' ? ' is-income' : ''}" data-acc-record-id="${esc(r.id)}">
+            <span class="bz-acc-rdate">${esc((r.date ?? '').slice(5))}</span>
+            <span class="bz-acc-rname">${esc(r.itemName ?? '')}</span>
+            <span class="bz-acc-rcat">${esc(r.subCategory ?? r.category ?? '')}</span>
+            <span class="bz-acc-ramt">${esc(sign + money(amt))}</span>
+          </button>`;
+        })
+        .join('')
+    : `<div class="bz-acc-none">还没有流水</div>`;
+
+  return `
+  <div class="bz-acc-hero">
+    <div class="bz-acc-hero-main"><span class="bz-acc-hero-label">总资金</span><span class="bz-acc-hero-num">${esc(money(total))}</span></div>
+    <div class="bz-acc-hero-side">
+      <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">本月支出</span><span class="bz-acc-hero-num">${esc(money(month.total))}</span></div>
+      <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">待扣款</span><span class="bz-acc-hero-num">${pending.count ? esc(money(pending.total)) : '—'}</span></div>
+    </div>
+  </div>
+  <div class="bz-acc-grid">
+    <div class="bz-acc-card">
+      <div class="bz-acc-card-title">资金账户</div>
+      ${rowsHtml || '<div class="bz-acc-none">还没有资金账户</div>'}
+    </div>
+    <div class="bz-acc-card">
+      <div class="bz-acc-card-title">待扣款${pending.count ? `<span class="bz-acc-badge">${pending.count}</span>` : ''}</div>
+      ${pendingHtml}
+    </div>
+    <div class="bz-acc-card">
+      <div class="bz-acc-card-title">本月消费</div>
+      ${monthHtml}
+    </div>
+    <div class="bz-acc-card">
+      <div class="bz-acc-card-title">最近流水</div>
+      ${recentHtml}
+    </div>
+  </div>`;
+}
+
+function wireContent(app: App, data: AccountingData): void {
+  const host = overlay?.querySelector('[data-acc-content]');
+  if (!host) return;
+
+  // 空态（含导入引导）
+  const empty = data.records.length === 0 && Object.keys(data.accounts).length === 0;
+  if (empty) {
+    void (async () => {
+      const legacyExists = !!(await fileIfExists(app, LEGACY_LEDGER_PATH));
+      const el = uiEmpty({
+        icon: 'wallet',
+        title: legacyExists ? '记账数据还没搬进来' : '还没有账',
+        desc: legacyExists
+          ? '检测到 QuickAdd 旧总账（只读冻结中）：导入一次，流水、资金、待扣款全搬过来；导入可重复执行，不会重复。'
+          : '点「记一笔」开始记账；资金账户会随录入与转账自动建立。',
+      });
+      const btns = document.createElement('div');
+      btns.className = 'bz-btn-row';
+      if (legacyExists) {
+        const imp = document.createElement('button');
+        imp.className = 'bz-btn bz-btn--primary';
+        imp.textContent = '从 QuickAdd 总账导入';
+        imp.addEventListener('click', () => void doImport(app));
+        btns.appendChild(imp);
+      }
+      const rec = document.createElement('button');
+      rec.className = 'bz-btn';
+      rec.textContent = '记一笔';
+      rec.addEventListener('click', () => openRecordModal(app, { panel: true }));
+      btns.appendChild(rec);
+      el.appendChild(btns);
+      host.replaceChildren(el);
+    })();
+    return;
+  }
+
+  host.querySelectorAll('[data-acc-account]').forEach((el) => {
+    el.addEventListener('click', () => void openAccountDetail(app, (el as HTMLElement).dataset.accAccount ?? ''));
+  });
+  host.querySelector('[data-acc-pending-open]')?.addEventListener('click', () => void openPendingManager(app));
+  host.querySelectorAll('[data-acc-record-id]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const rec = data.records.find((r) => r.id === (el as HTMLElement).dataset.accRecordId);
+      if (rec) void confirmDeleteRecord(app, rec);
+    });
+  });
+}
+
+/* ---------- 导入 ---------- */
+
+async function doImport(app: App): Promise<void> {
+  const res = await runLegacyImport(app);
+  if (!res) {
+    notice(`没找到旧总账（${LEGACY_LEDGER_PATH}），无可导入`, 'warning');
+    return;
+  }
+  const parts: string[] = [];
+  if (res.firstImport) parts.push(`流水 ${res.addedRecords} 笔、资金变动 ${res.addedTransfers} 条、待扣款 ${res.addedPendings} 条、资金账户与持仓已搬入`);
+  else {
+    parts.push(`并入流水 ${res.addedRecords} 笔、变动 ${res.addedTransfers} 条、待扣款 ${res.addedPendings} 条`);
+    if (res.legacyHasNewer) parts.push('旧账里有上次导入之后新记的流水：余额没有跟着搬，缺了多少请在「调余额」里补');
+  }
+  notice(`导入完成：${parts.join('；')}`, 'info', 8000);
+  await refreshPanel();
+}
+
+/** 场所候选：历史支出记录里出现过的场所，频次降序（联想源） */
+function placeCandidates(data: AccountingData): string[] {
+  const seen = new Map<string, number>();
+  for (const r of data.records) {
+    if (r.category !== '支出') continue;
+    const p = (r.place ?? '').trim();
+    if (!p) continue;
+    seen.set(p, (seen.get(p) ?? 0) + 1);
+  }
+  return [...seen.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => p).slice(0, 20);
+}
+
+/** 账户名清单：accounts 键 + 「现金」兜底（还没有账户时也能记现金账） */
+function accountOptions(data: AccountingData): string[] {
+  const names = new Set<string>(['现金']);
+  for (const k of Object.keys(data.accounts ?? {})) names.add(k);
+  return [...names];
+}
+
+/* ---------- 录入弹窗 ---------- */
+
+interface RecordModalOpts {
+  /** 从面板打开：成功后刷新面板 */
+  panel?: boolean;
+  onDone?: () => void;
+}
+
+/** 主分类（subCategory '主 - 子' → 主） */
+function mainOf(sub?: string): string {
+  const s = sub ?? '';
+  const i = s.indexOf(' - ');
+  return i > 0 ? s.slice(0, i) : s;
+}
+
+/** 记一笔（命令 bz-accounting-record 直达入口）：单弹窗表单 + 智能默认。
+ *  收支切换重建分类控件（组件 options 是静态的）；收入侧不问支付方式（入账即渠道，
+ *  与宏的收入流水同形：place = paymentChannel = paymentMethod = 账户）。 */
+export function openRecordModal(app: App, opts: RecordModalOpts = {}): void {
+  initAccountingStore();
+  void buildRecordModal(app, opts);
+}
+
+async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> {
+  const data = await loadAccounting();
+  let curMode: '支出' | '收入' = '支出';
+  const vals = { cat: '', method: '', channel: '', spendingType: '' };
+  const today = todayKey();
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+
+  const modeChoice = uiChoice<'支出' | '收入'>({
+    options: [
+      { value: '支出', label: '支出' },
+      { value: '收入', label: '收入' },
+    ],
+    value: '支出',
+    className: 'bz-acc-mode',
+    label: '收入或支出',
+    onChange: (v) => {
+      curMode = v;
+      rebuildModeDependent();
+    },
+  });
+  box.appendChild(modeChoice.el);
+
+  const nameInp = uiInput({ placeholder: '记了什么 / 收了什么' });
+  box.appendChild(uiField({ label: '物品名', control: nameInp }));
+
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '金额', control: amountInp }));
+
+  const dateInp = uiInput({ type: 'date', value: today });
+  box.appendChild(uiField({ label: '日期（可补记）', control: dateInp }));
+
+  const catHost = document.createElement('div');
+  box.appendChild(uiField({ label: '分类', control: catHost }));
+
+  const subInp = uiInput({ placeholder: '可自定义' });
+  const subField = uiField({ label: '子分类', control: subInp });
+  box.appendChild(subField);
+  const subSuggest = uiSuggest({ anchor: subInp, source: () => (data.subcategories?.[vals.cat] ?? []).slice(), max: 30 });
+
+  const methodHost = document.createElement('div');
+  const methodField = uiField({ label: '支付方式', control: methodHost });
+  box.appendChild(methodField);
+  const delayedHint = document.createElement('div');
+  delayedHint.className = 'bz-acc-delayed-hint';
+  delayedHint.textContent = '延迟扣款：先记账进待扣列表，之后再从资金账户扣。';
+  box.appendChild(delayedHint);
+
+  const channelHost = document.createElement('div');
+  box.appendChild(uiField({ label: '资金账户', control: channelHost, desc: '支出的扣款账户 / 收入的入账账户；延迟扣款时是默认扣款账户' }));
+
+  // --- 高级区（分期 / 场所 / 平台 / 支出区分 / 备注） ---
+  const adv = document.createElement('details');
+  adv.className = 'bz-acc-adv';
+  const advSum = document.createElement('summary');
+  advSum.textContent = '更多（分期 · 场所 · 平台 · 支出区分 · 备注）';
+  adv.appendChild(advSum);
+  const advBody = document.createElement('div');
+  advBody.className = 'bz-acc-adv-body';
+  adv.appendChild(advBody);
+
+  const instInp = uiInput({ type: 'number', placeholder: '期数，如 3' });
+  const instField = uiField({ label: '免息分期期数', control: instInp, desc: '录入即拆成多条待扣款（每期一条）' });
+  advBody.appendChild(instField);
+
+  const placeInp = uiInput({ placeholder: '实体店 / 拼多多 / 京东…' });
+  advBody.appendChild(uiField({ label: '使用场所', control: placeInp }));
+  const placeSuggest = uiSuggest({ anchor: placeInp, source: () => placeCandidates(data), max: 20 });
+
+  const platformInp = uiInput({ placeholder: '支付宝 / 微信 / 京东…' });
+  advBody.appendChild(uiField({ label: '支付平台', control: platformInp }));
+
+  const spendTypeHost = document.createElement('div');
+  const spendTypeField = uiField({ label: '支出区分', control: spendTypeHost });
+  advBody.appendChild(spendTypeField);
+
+  const notesInp = document.createElement('textarea');
+  notesInp.className = 'bz-input bz-acc-notes';
+  notesInp.rows = 2;
+  notesInp.placeholder = '备注（可选）';
+  advBody.appendChild(uiField({ label: '备注', control: notesInp }));
+  box.appendChild(adv);
+
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const footer = document.createElement('div');
+  footer.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '记一笔';
+  footer.append(cancelBtn, okBtn);
+  box.appendChild(footer);
+
+  const { close, popup } = uiModal({
+    content: box,
+    maxWidth: 420,
+    className: 'bz-acc-entry-popup',
+    title: '记一笔',
+    onClose: () => {
+      subSuggest.close();
+      placeSuggest.close();
+    },
+  });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+
+  const fail = (msg: string): void => {
+    errLine.textContent = msg;
+  };
+
+  function lastUsed(): LastUsedDefaults | undefined {
+    return curMode === '收入' ? data.lastUsed?.income : data.lastUsed?.expense;
+  }
+
+  function buildCat(): void {
+    const cats = curMode === '收入' ? data.categories.收入 : data.categories.支出;
+    const lastMain = mainOf(lastUsed()?.subCategory ?? '');
+    const def = cats.includes(lastMain) ? lastMain : cats[0] ?? '';
+    const sel = uiSelect<string>({
+      options: cats.map((c) => ({ value: c, label: c })),
+      value: def,
+      placeholder: '选分类',
+      onChange: (v) => {
+        vals.cat = v;
+        subInp.value = '';
+        syncSub();
+      },
+    });
+    catHost.replaceChildren(sel.el);
+    vals.cat = def;
+  }
+
+  function buildMethod(): void {
+    const options = [...DELAYED_PAYMENT_METHODS, ...accountOptions(data)].map((m) => ({ value: m, label: m }));
+    const last = lastUsed()?.paymentMethod ?? '';
+    const def = last && options.some((o) => o.value === last) ? last : '现金';
+    const sel = uiSelect<string>({
+      options,
+      value: def,
+      placeholder: '选支付方式',
+      onChange: (v) => {
+        vals.method = v;
+        syncDelayed();
+      },
+    });
+    methodHost.replaceChildren(sel.el);
+    vals.method = def;
+    syncDelayed();
+  }
+
+  function buildChannel(): void {
+    const names = accountOptions(data);
+    const last = lastUsed()?.paymentChannel ?? '';
+    const def = names.includes(last) ? last : names[0] ?? '';
+    const sel = uiSelect<string>({
+      options: names.map((n) => ({ value: n, label: n })),
+      value: def,
+      placeholder: '选资金账户',
+      onChange: (v) => {
+        vals.channel = v;
+      },
+    });
+    channelHost.replaceChildren(sel.el);
+    vals.channel = def;
+  }
+
+  function buildSpendType(): void {
+    const types = data.spendingTypes ?? [];
+    const last = lastUsed()?.spendingType ?? '';
+    const def = types.includes(last) ? last : '';
+    const choice = uiChoice<string>({
+      options: types.map((t) => ({ value: t, label: t })),
+      value: def,
+      className: 'bz-acc-spendtype',
+      label: '支出区分',
+      onChange: (v) => {
+        vals.spendingType = v;
+      },
+    });
+    spendTypeHost.replaceChildren(choice.el);
+    vals.spendingType = def;
+  }
+
+  function syncSub(): void {
+    const subs = data.subcategories?.[vals.cat] ?? [];
+    subField.style.display = subs.length ? '' : 'none';
+  }
+
+  function syncDelayed(): void {
+    const delayed = isDelayedMethod(vals.method);
+    delayedHint.style.display = delayed ? '' : 'none';
+    instField.style.display = vals.method === '分期付款' ? '' : 'none';
+  }
+
+  function rebuildModeDependent(): void {
+    buildCat();
+    buildChannel();
+    const income = curMode === '收入';
+    methodField.style.display = income ? 'none' : '';
+    if (!income) buildMethod();
+    spendTypeField.style.display = income ? 'none' : '';
+    if (!income) buildSpendType();
+    delayedHint.style.display = 'none';
+    syncSub();
+  }
+
+  okBtn.addEventListener('click', () => {
+    const name = nameInp.value.trim();
+    const amount = Number(amountInp.value);
+    if (!name) return fail('写一下物品名');
+    if (!Number.isFinite(amount) || amount <= 0) return fail('金额要大于 0');
+    const date = dateInp.value || today;
+    const channel = vals.channel || undefined;
+    const income = curMode === '收入';
+    const sub = subInp.value.trim();
+    const subCategory = vals.cat ? (sub ? `${vals.cat} - ${sub}` : vals.cat) : undefined;
+    const period = Number(instInp.value);
+    const input: NewRecordInput = {
+      date,
+      category: curMode,
+      itemName: name,
+      amount,
+      subCategory,
+      unitPrice: amount,
+      totalPrice: amount,
+      // 宏的收入流水同形：入账账户也写进 place（删除回滚按 place || paymentChannel 找账户）
+      place: income ? channel : placeInp.value.trim() || undefined,
+      paymentPlatform: platformInp.value.trim() || undefined,
+      paymentMethod: income ? channel : vals.method || undefined,
+      paymentChannel: channel,
+      spendingType: income ? undefined : vals.spendingType || undefined,
+      notes: notesInp.value.trim() || undefined,
+      installment:
+        !income && vals.method === '分期付款' && Number.isFinite(period) && period >= 2
+          ? { period: Math.floor(period), amountPerPeriod: Math.round((amount / Math.floor(period)) * 100) / 100 }
+          : undefined,
+    };
+    void (async () => {
+      try {
+        const rec = await addRecord(input);
+        close();
+        notice(
+          rec.isDelayedPayment
+            ? `已记账（延迟扣款·${rec.paymentMethod}）：${rec.itemName} ${money(recordAmount(rec))}`
+            : `已记账：${rec.itemName} ${money(recordAmount(rec))}`,
+          'success'
+        );
+        if (opts.panel) await refreshPanel();
+        opts.onDone?.();
+      } catch (e) {
+        fail(e instanceof Error ? e.message : String(e));
+      }
+    })();
+  });
+
+  rebuildModeDependent();
+  requestAnimationFrame(() => nameInp.focus());
+}
+
+/* ---------- 转账 / 调余额 ---------- */
+
+/** 账户间转账（命令 bz-accounting-transfer / 面板「转账」钮） */
+export async function openTransferDialog(app: App): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const names = accountOptions(data);
+  if (names.length < 2) {
+    notice('还没有两个可转账的账户（先记几笔账或调一次余额）', 'info');
+    return;
+  }
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  let from = names[0];
+  let to = names[1] ?? names[0];
+
+  const fromSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: from, placeholder: '转出账户', onChange: (v) => { from = v; } });
+  box.appendChild(uiField({ label: '转出账户', control: fromSel.el }));
+  const toSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: to, placeholder: '转入账户', onChange: (v) => { to = v; } });
+  box.appendChild(uiField({ label: '转入账户', control: toSel.el }));
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '金额', control: amountInp }));
+  const dateInp = uiInput({ type: 'date', value: todayKey() });
+  box.appendChild(uiField({ label: '日期', control: dateInp }));
+  const notesInp = uiInput({ placeholder: '备注（可选）' });
+  box.appendChild(uiField({ label: '备注', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '转账';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 380, className: 'bz-acc-transfer-popup', title: '账户转账' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const amount = Number(amountInp.value);
+    if (from === to) { errLine.textContent = '转出与转入必须是两个不同账户'; return; }
+    if (!Number.isFinite(amount) || amount <= 0) { errLine.textContent = '转账金额必须为正数'; return; }
+    void (async () => {
+      try {
+        await transferFunds({ from, to, amount, date: dateInp.value || undefined, notes: notesInp.value.trim() || undefined });
+        close();
+        notice(`已转账：${from} → ${to} ${money(amount)}`, 'success');
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+}
+
+/** 调整余额（面板「调余额」钮；导入重跑后的余额缺口也走这里补） */
+export async function openAdjustDialog(app: App, presetAccount?: string): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const names = accountOptions(data);
+  const account = presetAccount && names.includes(presetAccount) ? presetAccount : names[0] ?? '';
+  if (!account) {
+    notice('还没有资金账户', 'info');
+    return;
+  }
+  let cur = account;
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+
+  const accSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: cur, placeholder: '账户', onChange: (v) => { cur = v; void syncBalance(); } });
+  box.appendChild(uiField({ label: '账户', control: accSel.el }));
+  const balanceInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '调整后余额', control: balanceInp }));
+  const notesInp = uiInput({ placeholder: '为什么调（可选）' });
+  box.appendChild(uiField({ label: '说明', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '调整';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 380, className: 'bz-acc-adjust-popup', title: '调整余额' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+
+  async function syncBalance(): Promise<void> {
+    const d = await loadAccounting();
+    balanceInp.value = String(d.accounts[cur] ?? 0);
+  }
+  void syncBalance();
+
+  okBtn.addEventListener('click', () => {
+    const nb = Number(balanceInp.value);
+    if (!Number.isFinite(nb)) { errLine.textContent = '余额必须是数字'; return; }
+    void (async () => {
+      try {
+        const { delta } = await adjustBalance({ account: cur, newBalance: nb, notes: notesInp.value.trim() || undefined });
+        close();
+        notice(`已调整「${cur}」余额：${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`, 'success');
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+}
+
+/* ---------- 待扣款管理 ---------- */
+
+interface PendingRow {
+  id: string;
+  selected: boolean;
+}
+
+/** 待扣款管理（命令 bz-accounting-pending / 面板「待扣款」钮）：勾选批量扣款 / 单笔取消 */
+export async function openPendingManager(app: App): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const names = accountOptions(data);
+  let deductAccount = names[0] ?? '';
+  let rows: PendingRow[] = [];
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-pending';
+
+  const listEl = document.createElement('div');
+  listEl.className = 'bz-acc-pending-list';
+  box.appendChild(listEl);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-pending-foot';
+  const accSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: deductAccount, placeholder: '扣款账户', onChange: (v) => { deductAccount = v; } });
+  foot.appendChild(accSel.el);
+  const dateInp = uiInput({ type: 'date', value: todayKey() });
+  foot.appendChild(dateInp);
+  const deductBtn = document.createElement('button');
+  deductBtn.className = 'bz-btn bz-btn--primary';
+  foot.appendChild(deductBtn);
+  box.appendChild(foot);
+
+  const { close } = uiModal({ content: box, maxWidth: 480, className: 'bz-acc-pending-popup', head: true, title: '延迟扣款管理' });
+
+  function syncBtnLabel(): void {
+    const n = rows.filter((r) => r.selected).length;
+    deductBtn.textContent = n > 0 ? `扣款选中 ${n} 笔` : '勾选要扣的账';
+    deductBtn.disabled = n === 0;
+  }
+
+  function render(): void {
+    const pendings = data.pendingDeductions
+      .filter((p) => p.status === 'pending')
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    const kept = new Set(pendings.map((p) => p.id));
+    rows = rows.filter((r) => kept.has(r.id));
+    for (const p of pendings) {
+      if (!rows.some((r) => r.id === p.id)) rows.push({ id: p.id, selected: false });
+    }
+    listEl.replaceChildren();
+    if (!pendings.length) {
+      const empty = uiEmpty({ icon: 'credit-card', title: '没有待扣的账', desc: '用花呗 / 先用后付 / 分期 / 白条记账时，账会先进这里等扣款。' });
+      listEl.appendChild(empty);
+      foot.style.display = 'none';
+      return;
+    }
+    foot.style.display = '';
+    for (const row of rows) {
+      const p = data.pendingDeductions.find((x) => x.id === row.id);
+      if (!p) continue;
+      const el = document.createElement('div');
+      el.className = 'bz-acc-pending-row';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = row.selected;
+      cb.addEventListener('change', () => {
+        row.selected = cb.checked;
+        syncBtnLabel();
+      });
+      const label = document.createElement('div');
+      label.className = 'bz-acc-pending-main';
+      const itemName = document.createElement('span');
+      itemName.className = 'bz-acc-pending-item';
+      itemName.textContent = p.itemName;
+      const meta = document.createElement('span');
+      meta.className = 'bz-acc-pending-meta';
+      meta.textContent = `${p.date} · ${p.paymentMethod}`;
+      const amt = document.createElement('span');
+      amt.className = 'bz-acc-pending-amt';
+      amt.textContent = money(p.amount);
+      label.append(itemName, meta, amt);
+      const cancelB = document.createElement('button');
+      cancelB.className = 'bz-icon-btn bz-touch-target';
+      cancelB.title = '不再扣这笔';
+      cancelB.textContent = '✕';
+      cancelB.addEventListener('click', () => {
+        void (async () => {
+          const ok = await openFlowDialog({
+            title: '不再扣这笔？',
+            message: `${p.itemName} ${money(p.amount)}（${p.paymentMethod}）\n只取消待扣，原流水保留；余额不动。`,
+            actions: [
+              { label: '保留', value: 'keep' },
+              { label: '不再扣', value: 'cancel', danger: true },
+            ],
+            className: 'bz-acc-flow-dialog',
+          });
+          if (ok !== 'cancel') return;
+          await cancelPending(p.id, '手动取消');
+          notice(`已取消待扣：${p.itemName}`, 'info');
+          await reloadAndRender();
+        })();
+      });
+      el.append(cb, label, cancelB);
+      listEl.appendChild(el);
+    }
+    syncBtnLabel();
+  }
+
+  async function reloadAndRender(): Promise<void> {
+    const fresh = await loadAccounting();
+    data.pendingDeductions = fresh.pendingDeductions;
+    data.accounts = fresh.accounts;
+    rows = [];
+    render();
+    await refreshPanel();
+  }
+
+  deductBtn.addEventListener('click', () => {
+    const ids = rows.filter((r) => r.selected).map((r) => r.id);
+    if (!ids.length) return;
+    void (async () => {
+      try {
+        const { done, total, snapshot } = await deductPendings(ids, deductAccount, dateInp.value || undefined);
+        close();
+        notifyUndo(
+          `已扣款 ${done} 笔 共 ${money(total)}（${deductAccount}）`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(snapshot);
+              notice('已撤销这笔扣款', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await refreshPanel();
+      } catch (e) {
+        notice(e instanceof Error ? e.message : String(e), 'warning');
+      }
+    })();
+  });
+
+  render();
+}
+
+/* ---------- 账户明细 / 删除流水 ---------- */
+
+/** 账户变动明细（总览点账户行弹出；只读） */
+export async function openAccountDetail(app: App, account: string): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const transfers = data.transferRecords
+    .filter((t) => t.fromAccount === account || t.toAccount === account)
+    .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
+    .slice(0, 60);
+
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const balance = document.createElement('div');
+  balance.className = 'bz-acc-detail-balance';
+  const bLabel = document.createElement('span');
+  bLabel.textContent = '当前余额';
+  const bVal = document.createElement('b');
+  bVal.textContent = money(data.accounts[account] ?? 0);
+  balance.append(bLabel, bVal);
+  box.appendChild(balance);
+
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  if (!transfers.length) {
+    list.appendChild(uiEmpty({ icon: 'arrow-left-right', title: '这个账户还没有变动' }));
+  } else {
+    for (const t of transfers) {
+      const isIn = t.toAccount === account && t.fromAccount !== account;
+      const row = document.createElement('div');
+      row.className = 'bz-acc-detail-row' + (isIn ? ' is-in' : '');
+      const d = document.createElement('span');
+      d.className = 'bz-acc-detail-date';
+      d.textContent = t.date;
+      const w = document.createElement('span');
+      w.className = 'bz-acc-detail-what';
+      w.textContent = `${TYPE_LABEL[t.type] ?? t.type}${t.notes ? ' · ' + t.notes : ''}`;
+      const a = document.createElement('span');
+      a.className = 'bz-acc-detail-amt';
+      a.textContent = `${isIn ? '+' : '−'}${money(t.amount)}`;
+      row.append(d, w, a);
+      list.appendChild(row);
+    }
+  }
+  box.appendChild(list);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const adjustBtn = document.createElement('button');
+  adjustBtn.className = 'bz-btn';
+  adjustBtn.textContent = '调整余额';
+  adjustBtn.addEventListener('click', () => {
+    close();
+    void openAdjustDialog(app, account);
+  });
+  foot.appendChild(adjustBtn);
+  box.appendChild(foot);
+
+  const { close } = uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: `${account} · 资金变动` });
+}
+
+/** 删除一笔流水（可逆）：确认 → 回滚 → notifyUndo */
+async function confirmDeleteRecord(app: App, rec: AccountingRecord): Promise<void> {
+  const res = await openFlowDialog({
+    title: '删除这笔流水？',
+    message: `${rec.date ?? ''} ${rec.itemName ?? ''} ${money(recordAmount(rec))}\n关联的余额变动与待扣款一并回滚，删错可以撤销。`,
+    actions: [
+      { label: '保留', value: 'keep' },
+      { label: '删除', value: 'delete', danger: true },
+    ],
+    className: 'bz-acc-flow-dialog',
+  });
+  if (res !== 'delete') return;
+  const out = await deleteRecord(rec.id);
+  if (!out) return;
+  notifyUndo(
+    `已删除「${rec.itemName ?? ''}」`,
+    () => {
+      void (async () => {
+        await restoreDeleteSnapshot(out.snapshot);
+        notice('已恢复这笔流水', 'info');
+        await refreshPanel();
+      })();
+    },
+    { type: 'restore' }
+  );
+  await refreshPanel();
+}

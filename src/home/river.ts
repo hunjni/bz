@@ -43,7 +43,8 @@ import { getPomodoroFilePath } from '../pomodoro/data';
 import { EMPTY_COUNTS, EMPTY_SUMMARY, dateStrOf, timelineRangeDays } from './shared';
 import type { AccountingSnapshot, CollectRecentItem, RiverData, RiverDay, RiverCounts, RiverStreak, RiverSummary, RiverWeekDay } from './shared';
 import { parsePlanCheckins, planDailyNotePath } from '../core/plan-note';
-import { readLedgerRecords, countActionDay, sumSpendOnDay, sumSpendInMonth, recentRecords, recordAmount } from './accounting';
+import { readAccountingIfExists } from '../accounting/data';
+import { countActionDay, sumSpendOnDay, sumSpendInMonth, recentRecords, recordAmount } from '../accounting/stats';
 import { getApp } from '../core/app';
 
 // 兼容再出口：类型与规则纯函数单源在 ./shared（旧引用 `from './river'` 零改）
@@ -289,13 +290,14 @@ async function collectCollect(app: App, counts: RiverCounts): Promise<CollectRec
   }
 }
 
-/** 记账计数 + 快照卡数据（ADR-0292）：只读总账（QuickAdd 宏是唯一写者，本层零写零建）。
+/** 记账计数 + 快照卡数据（ADR-0304 迁域后读 bz 自己的 accounting.json；只读契约不变：缺失不建文件）。
  *  磁贴「今日 N 笔」按**记账动作日**（timestamp，记了就是记了——补记也点亮）；
  *  快照金额按**消费发生日**（date，可补记）；cancelled 不计；
  *  总账缺失/坏数据 → seen=false（磁贴回落副题、卡片整卡不出、时间线零事件）。 */
 async function collectAccountingData(app: App, now: number, c: RiverCounts): Promise<AccountingSnapshot | undefined> {
   try {
-    const records = await readLedgerRecords(app);
+        const ledger = await readAccountingIfExists(app);
+    const records = ledger ? ledger.records : null;
     if (!records) return undefined;
     const today = dateStrOf(now);
     c.accountingSeen = true;

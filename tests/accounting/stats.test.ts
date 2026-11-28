@@ -1,0 +1,137 @@
+// @vitest-environment node
+/**
+ * 记账统计纯函数（ADR-0304）：总资金含持仓、待扣按支付方式分、本月消费按资金账户分、
+ * 动作日/发生日口径分家。node 可测（stats.ts 零 obsidian 依赖）。
+ */
+import { describe, it, expect } from 'vitest';
+import {
+  accountRows,
+  pendingGroups,
+  monthSpendByChannel,
+  sumSpendOnDay,
+  sumSpendInMonth,
+  countActionDay,
+  aggregateByActionDay,
+  recentRecords,
+  recordAmount,
+  stockCostTotal,
+  stockAccountOf,
+} from '../../src/accounting/stats';
+import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
+
+function rec(partial: Partial<AccountingRecord>): AccountingRecord {
+  return { id: Math.random().toString(36).slice(2), ...partial } as AccountingRecord;
+}
+
+function pend(partial: Partial<PendingDeduction>): PendingDeduction {
+  return {
+    id: Math.random().toString(36).slice(2),
+    recordId: 'r',
+    date: '2026-11-01',
+    itemName: 'x',
+    amount: 1,
+    paymentMethod: '花呗',
+    createdAt: '2026-11-01T00:00:00Z',
+    status: 'pending',
+    ...partial,
+  } as PendingDeduction;
+}
+
+describe('资金面（accountRows / 股票账户）', () => {
+  it('总资金 = Σ 账户余额 + Σ 持仓成本；股票账户行拆现金/持仓，价值 = 现金+成本', () => {
+    const stocks: Record<string, StockPosition> = {
+      '601899-紫金矿业': { stockCode: '601899', stockName: '紫金矿业', totalQuantity: 100, totalCost: 3690, averageCost: 36.9 },
+      '600000-浦发银行': { stockCode: '600000', stockName: '浦发银行', totalQuantity: 200, totalCost: 1000, averageCost: 5 },
+    };
+    const data = { accounts: { 余额宝: 146.27, 现金: 0, 股票: 40448.4 }, stocks } as unknown as AccountingData;
+    const { rows, total } = accountRows(data);
+    expect(stockCostTotal(stocks)).toBe(4690);
+    expect(stockAccountOf(data.accounts, stocks).value).toBe(40448.4 + 4690);
+    expect(total).toBe(146.27 + 40448.4 + 4690);
+    // 零余额账户不出现；金额降序；股票行带拆分
+    expect(rows.map((r) => r.name)).toEqual(['股票', '余额宝']);
+    const stockRow = rows.find((r) => r.name === '股票')!;
+    expect(stockRow.amount).toBe(40448.4 + 4690);
+    expect(stockRow.stock).toEqual({ cash: 40448.4, cost: 4690 });
+  });
+
+  it('不读宏的派生缓存（totalValue 分叉也不影响：现算口径）', () => {
+    // 实测分叉：currentAssets.股票=340051.59 而 stockPositions.totalValue=40448.4——bz 只信前者+持仓
+    const data = { accounts: { 股票: 340051.59 }, stocks: {} } as unknown as AccountingData;
+    expect(accountRows(data).total).toBe(340051.59);
+  });
+});
+
+describe('待扣款面（pendingGroups）', () => {
+  it('只计 pending 未取消；按支付方式分组；附总分与总数', () => {
+    const list = [
+      pend({ amount: 300, paymentMethod: '花呗' }),
+      pend({ amount: 49.09, paymentMethod: '花呗' }),
+      pend({ amount: 100, paymentMethod: '京东白条' }),
+      pend({ amount: 999, paymentMethod: '花呗', status: 'deducted' }),
+      pend({ amount: 888, paymentMethod: '花呗', status: 'cancelled', cancelledDate: '2026-11-02' }),
+    ];
+    const { groups, total, count } = pendingGroups(list);
+    expect(count).toBe(3);
+    expect(total).toBeCloseTo(449.09);
+    expect(groups[0].method).toBe('花呗');
+    expect(groups[0].count).toBe(2);
+    expect(groups[0].amount).toBeCloseTo(349.09);
+    expect(groups[1]).toEqual({ method: '京东白条', count: 1, amount: 100 });
+  });
+});
+
+describe('消费面（发生日口径）', () => {
+  const records = [
+    rec({ category: '支出', date: '2026-11-01', amount: 10, paymentChannel: '余额宝', cancelled: false }),
+    rec({ category: '支出', date: '2026-11-01', amount: 2.5, paymentChannel: '余额宝' }),
+    rec({ category: '支出', date: '2026-11-02', amount: 7, paymentChannel: '建行活期存款' }),
+    rec({ category: '支出', date: '2026-11-02', amount: 5, paymentChannel: undefined }), // 归「未记账户」
+    rec({ category: '支出', date: '2026-10-31', amount: 100, paymentChannel: '余额宝' }), // 上月
+    rec({ category: '收入', date: '2026-11-01', amount: 50, paymentChannel: '余额宝' }), // 收入不算支出
+    rec({ category: '支出', date: '2026-11-01', amount: 66, paymentChannel: '余额宝', cancelled: true }), // 撤销不计
+  ];
+
+  it('sumSpendOnDay / sumSpendInMonth（cancelled 不计）', () => {
+    expect(sumSpendOnDay(records, '2026-11-01')).toBeCloseTo(12.5);
+    expect(sumSpendInMonth(records, '2026-11')).toBeCloseTo(24.5);
+    expect(sumSpendInMonth(records, '2026-10')).toBeCloseTo(100);
+  });
+
+  it('本月消费按资金账户分；缺渠道归「未记账户」；降序', () => {
+    const { groups, total } = monthSpendByChannel(records, '2026-11');
+    expect(total).toBeCloseTo(24.5);
+    expect(groups[0]).toEqual({ channel: '余额宝', amount: 12.5 });
+    expect(groups[1]).toEqual({ channel: '建行活期存款', amount: 7 });
+    expect(groups[2]).toEqual({ channel: '未记账户', amount: 5 });
+  });
+});
+
+describe('动作面（动作日口径）', () => {
+  it('countActionDay / aggregateByActionDay 按 timestamp 本地日聚合（补记历史也点亮）', () => {
+    const records = [
+      rec({ category: '支出', timestamp: '2026-11-17T18:00:00+08:00', date: '2026-11-15', amount: 7.57 }), // 补记：动作 17 日、发生 15 日
+      rec({ category: '收入', timestamp: '2026-11-17T19:00:00+08:00', date: '2026-11-17', amount: 100 }),
+      rec({ category: '支出', timestamp: '2026-11-17T20:00:00+08:00', date: '2026-11-17', amount: 3, cancelled: true }),
+    ];
+    expect(countActionDay(records, '2026-11-17')).toBe(2); // cancelled 不计
+    const agg = aggregateByActionDay(records);
+    expect(agg.size).toBe(1);
+    const day = agg.get('2026-11-17')!;
+    expect(day.count).toBe(2);
+    expect(day.spend).toBeCloseTo(7.57);
+    expect(day.income).toBeCloseTo(100);
+  });
+
+  it('recentRecords 按动作时刻降序；cancelled 与无时刻不进', () => {
+    const records = [
+      rec({ itemName: '旧', timestamp: '2026-11-01T10:00:00Z', amount: 1 }),
+      rec({ itemName: '新', timestamp: '2026-11-18T10:00:00Z', amount: 2 }),
+      rec({ itemName: '撤', timestamp: '2026-11-18T11:00:00Z', amount: 3, cancelled: true }),
+      rec({ itemName: '无时刻', amount: 4 }),
+    ];
+    const list = recentRecords(records, 5);
+    expect(list.map((r) => r.itemName)).toEqual(['新', '旧']);
+    expect(recordAmount(list[0])).toBe(2);
+  });
+});

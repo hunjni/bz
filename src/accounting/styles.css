@@ -1,0 +1,236 @@
+/* ==================== 记账域样式（src/accounting/styles.css，ADR-0304） ==================== */
+/* 基线全部消费组件库 .bz-* 类与 --bz-* token（src/core/ui/），本文件只保留记账独有布局
+   （面板几何 / hero / 卡片网格 / 行条目 / 录入表单 / 弹窗域皮），取值一律取自 tokens.css。
+   弹窗穿域皮（AGENTS 硬约束）：uiModal 传 className `bz-acc-*`；确认框 `#__shared_confirm_popup__.bz-acc-flow-dialog`
+   起手（壳的居中/宽度挂在 id 上，单靠类压不住）。 */
+
+/* ---- 主面板几何（遮罩/壳骨架走共享 .bz-panel-overlay/.bz-panel-frame/.bz-panel-head） ---- */
+.bz-acc-panel {
+  width: 760px; max-width: calc(100vw - 32px); height: 600px; max-height: 92vh;
+}
+
+/* 开合过渡（memo 同款「从桌面抽起来」，只挂动画类，常驻无 transition） */
+.bz-acc-anim {
+  transition: transform 420ms var(--bz-ease-out), opacity 300ms var(--bz-ease-out),
+    filter 420ms var(--bz-ease-out), box-shadow 420ms var(--bz-ease-out);
+}
+.bz-acc-panel.bz-acc-pre {
+  transform: perspective(1300px) rotateX(8deg) translateY(30px) scale(0.93);
+  opacity: 0;
+  filter: blur(8px);
+  box-shadow: 0 46px 96px rgba(0, 0, 0, 0.5);
+}
+
+.bz-acc-body {
+  display: flex; flex-direction: column; gap: 12px;
+  padding: 14px 16px 16px;
+  height: calc(100% - var(--bz-head-h, 52px));
+  overflow: hidden;
+}
+
+/* ---- 动作行（记一笔 主按钮恒在第一眼位置） ---- */
+.bz-acc-actions {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  flex: 0 0 auto;
+}
+.bz-acc-record-btn { min-width: 112px; }
+
+/* ---- 内容滚动区 ---- */
+.bz-acc-content {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+/* ---- hero（总资金 / 本月支出 / 待扣款） ---- */
+.bz-acc-hero {
+  display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+  padding: 14px 18px;
+  border: 1px solid var(--bz-border);
+  border-radius: 14px;
+  background: var(--bz-surface-raised, var(--bz-surface));
+}
+.bz-acc-hero-main { display: flex; flex-direction: column; gap: 2px; }
+.bz-acc-hero-side { display: flex; gap: 24px; margin-left: auto; }
+.bz-acc-hero-item { display: flex; flex-direction: column; gap: 2px; }
+.bz-acc-hero-label { font-size: 12px; color: var(--bz-text-muted); }
+.bz-acc-hero-num { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bz-acc-hero-main .bz-acc-hero-num { font-size: 28px; }
+
+/* ---- 卡片网格（资金 / 待扣款 / 本月消费 / 最近流水） ---- */
+.bz-acc-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.bz-acc-card {
+  border: 1px solid var(--bz-border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--bz-surface);
+  min-width: 0;
+}
+.bz-acc-card-title {
+  font-size: 13px; font-weight: 600; color: var(--bz-text-muted);
+  margin-bottom: 8px;
+  display: flex; align-items: center; gap: 6px;
+}
+.bz-acc-badge {
+  min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bz-warning, #c98a2e);
+  color: #fff;
+  font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+
+/* 账户行（点开明细） */
+.bz-acc-accrow {
+  display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto;
+  align-items: baseline; column-gap: 8px;
+  width: 100%; text-align: left;
+  background: none; border: none; padding: 6px 4px; border-radius: 8px;
+  cursor: pointer; color: inherit; font: inherit;
+}
+@media (hover: hover) {
+.bz-acc-accrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
+.bz-acc-accname { grid-column: 1; font-weight: 500; }
+.bz-acc-accamt { grid-column: 2; font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-accsub {
+  grid-column: 1 / -1;
+  font-size: 11px; color: var(--bz-text-muted);
+}
+
+/* 待扣款行 */
+.bz-acc-prow, .bz-acc-mrow {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px;
+  align-items: baseline; padding: 5px 4px; font-size: 13px;
+}
+.bz-acc-mrow { grid-template-columns: 1fr auto; }
+.bz-acc-pcount, .bz-acc-mname { color: var(--bz-text-muted); }
+.bz-acc-pamt, .bz-acc-mamt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-more { font-size: 12px; color: var(--bz-text-muted); padding: 4px; }
+.bz-acc-none { font-size: 13px; color: var(--bz-text-muted); padding: 6px 4px; }
+.bz-acc-manage {
+  margin-top: 6px; background: none; border: none; color: var(--bz-interactive-accent);
+  cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px; text-align: left;
+}
+@media (hover: hover) {
+.bz-acc-manage:hover { text-decoration: underline; }
+}
+
+/* 最近流水行 */
+.bz-acc-rrow {
+  display: grid; grid-template-columns: 42px 1fr auto auto; gap: 8px;
+  align-items: baseline;
+  width: 100%; text-align: left;
+  background: none; border: none; padding: 6px 4px; border-radius: 8px;
+  cursor: pointer; color: inherit; font: inherit; font-size: 13px;
+}
+@media (hover: hover) {
+.bz-acc-rrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
+.bz-acc-rdate { color: var(--bz-text-muted); font-variant-numeric: tabular-nums; }
+.bz-acc-rname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-acc-rcat { color: var(--bz-text-muted); font-size: 12px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-acc-ramt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-rrow.is-income .bz-acc-ramt { color: var(--bz-success, #3aa657); }
+
+/* ---- 录入表单（录入/转账/调余额共用 .bz-acc-form） ---- */
+.bz-acc-form { display: flex; flex-direction: column; gap: 10px; }
+.bz-acc-mode { margin-bottom: 2px; }
+.bz-acc-delayed-hint {
+  font-size: 12px; color: var(--bz-warning, #c98a2e);
+  margin-top: -4px;
+}
+.bz-acc-adv { border: 1px dashed var(--bz-border); border-radius: 10px; padding: 8px 10px; }
+.bz-acc-adv summary { cursor: pointer; font-size: 12px; color: var(--bz-text-muted); user-select: none; }
+.bz-acc-adv-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+.bz-acc-notes { resize: vertical; min-height: 44px; }
+.bz-acc-form-err { color: var(--bz-error, #d05a5a); font-size: 12px; min-height: 0; }
+.bz-acc-form-err:empty { display: none; }
+.bz-acc-form-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---- 弹窗域皮（uiModal className = bz-acc-*；消费 token，不另起配色） ---- */
+.bz-overlay-popup.bz-acc-entry-popup,
+.bz-overlay-popup.bz-acc-transfer-popup,
+.bz-overlay-popup.bz-acc-adjust-popup,
+.bz-overlay-popup.bz-acc-pending-popup,
+.bz-overlay-popup.bz-acc-detail-popup {
+  background: var(--bz-surface);
+  border: 1px solid var(--bz-border);
+}
+.bz-overlay-popup.bz-acc-entry-popup .bz-dialog-body,
+.bz-overlay-popup.bz-acc-transfer-popup .bz-dialog-body,
+.bz-overlay-popup.bz-acc-adjust-popup .bz-dialog-body { padding-top: 12px; }
+
+/* ---- 待扣款管理 ---- */
+.bz-acc-pending { display: flex; flex-direction: column; gap: 10px; }
+.bz-acc-pending-list { max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.bz-acc-pending-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+  padding: 7px 6px; border-radius: 8px;
+}
+@media (hover: hover) {
+.bz-acc-pending-row:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
+}
+.bz-acc-pending-main {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: baseline;
+  min-width: 0; font-size: 13px;
+}
+.bz-acc-pending-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.bz-acc-pending-meta { color: var(--bz-text-muted); font-size: 12px; }
+.bz-acc-pending-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-pending-foot { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bz-acc-pending-foot .bz-select { min-width: 140px; }
+
+/* ---- 账户明细 ---- */
+.bz-acc-detail { display: flex; flex-direction: column; gap: 10px; }
+.bz-acc-detail-balance {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 8px 12px; border-radius: 10px;
+  background: var(--bz-surface-raised, var(--bz-surface));
+  border: 1px solid var(--bz-border);
+}
+.bz-acc-detail-balance span { color: var(--bz-text-muted); font-size: 12px; }
+.bz-acc-detail-balance b { font-size: 18px; font-variant-numeric: tabular-nums; }
+.bz-acc-detail-list { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; }
+.bz-acc-detail-row {
+  display: grid; grid-template-columns: 76px 1fr auto; gap: 8px; align-items: baseline;
+  padding: 6px 4px; font-size: 13px; border-bottom: 1px solid var(--bz-border);
+}
+.bz-acc-detail-row:last-child { border-bottom: none; }
+.bz-acc-detail-date { color: var(--bz-text-muted); font-variant-numeric: tabular-nums; }
+.bz-acc-detail-what { color: var(--bz-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-acc-detail-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
+.bz-acc-detail-row.is-in .bz-acc-detail-amt { color: var(--bz-success, #3aa657); }
+
+/* ---- 确认框域皮（flow-dialog；id 起手压壳的居中/宽度规范） ---- */
+#__shared_confirm_popup__.bz-acc-flow-dialog {
+  background: var(--bz-surface);
+  border: 1px solid var(--bz-border);
+}
+
+/* ---- 移动端全屏（≤768px；高度用 --bz-vvh 软键盘适配，memo 同款） ---- */
+@media (max-width: 768px) {
+  .bz-acc-panel {
+    width: 100vw; max-width: 100vw;
+    height: calc(100vh - max(44px, env(safe-area-inset-top)));
+    max-height: none;
+    border-radius: 0;
+  }
+  .bz-acc-grid { grid-template-columns: 1fr; }
+  .bz-acc-hero { gap: 14px; padding: 12px 14px; }
+  .bz-acc-hero-side { margin-left: 0; gap: 18px; }
+  .bz-acc-hero-num { font-size: 19px; }
+  .bz-acc-hero-main .bz-acc-hero-num { font-size: 24px; }
+  .bz-acc-rcat { display: none; }
+  .bz-overlay-popup.bz-acc-entry-popup,
+  .bz-overlay-popup.bz-acc-transfer-popup,
+  .bz-overlay-popup.bz-acc-adjust-popup,
+  .bz-overlay-popup.bz-acc-pending-popup {
+    max-width: calc(100vw - 16px);
+  }
+}

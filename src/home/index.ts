@@ -6,8 +6,6 @@ import type { App } from 'obsidian';
 import { H, resetHomeState } from './state';
 import { createOverlay, showOverlay, closeOverlay, registerEscapeHandler, unregisterEscapeHandler, unmountPanelResize } from './ui';
 
-// 记账命令转发器（ADR-0292）：main.ts 命令表消费（与 openHome 同一出口，磁贴/命令面板同路）
-export { runAccounting } from './accounting';
 
 let initialized = false;
 

@@ -1,0 +1,236 @@
+// @vitest-environment node
+/**
+ * 记账资金动作（ADR-0304，语义对照宏）：即时支出验余额后扣款+写变动；延迟扣款进待扣不动余额；
+ * 分期拆条；转账/调余额；扣款回填双方；删除回滚（即时/延迟已扣/股票买卖）。
+ * mutateAccounting 走 jsonFileStore + MockVault（默认数据根 .obsidian/plugins/bz/storage）。
+ */
+import { describe, it, expect, beforeEach } from 'vitest';
+import { setApp } from '../../src/core/app';
+import { MockVault } from '../mock-vault';
+import { initAccountingStore, loadAccounting } from '../../src/accounting/data';
+import {
+  addRecord,
+  transferFunds,
+  adjustBalance,
+  deductPendings,
+  cancelPending,
+  deleteRecord,
+  restoreDeleteSnapshot,
+  todayKey,
+} from '../../src/accounting/ops';
+import { emptyAccountingData } from '../../src/accounting/types';
+import type { AccountingData } from '../../src/accounting/types';
+
+const DATA_PATH = '.obsidian/plugins/bz/storage/accounting.json';
+
+function seed(vault: MockVault, data: Partial<AccountingData>): void {
+  vault.files.set(DATA_PATH, JSON.stringify({ ...emptyAccountingData(), ...data }));
+}
+
+async function makeApp(vault: MockVault) {
+  const app = { vault } as never;
+  setApp(app);
+  initAccountingStore();
+  return app;
+}
+
+describe('addRecord（录入与扣款联动）', () => {
+  beforeEach(() => {
+    initAccountingStore('.obsidian/plugins/bz/storage/accounting.json');
+  });
+
+  it('即时支出：先验余额再扣款 + 写 record 变动；余额不足抛错且零写入', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 10 } });
+    await expect(addRecord({ date: todayKey(), category: '支出', itemName: '太贵', amount: 20, paymentChannel: '余额宝' }))
+      .rejects.toThrow('余额不足');
+    const afterFail = await loadAccounting();
+    expect(afterFail.records.length).toBe(0);
+    expect(afterFail.accounts['余额宝']).toBe(10);
+
+    await addRecord({ date: todayKey(), category: '支出', itemName: '硅胶铲', amount: 7.57, paymentChannel: '余额宝', subCategory: '日常用品 - 厨房' });
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBeCloseTo(2.43);
+    expect(d.transferRecords).toHaveLength(1);
+    expect(d.transferRecords[0].type).toBe('record');
+    expect(d.transferRecords[0].fromAccount).toBe('余额宝');
+    // 智能默认按支出册记录
+    expect(d.lastUsed?.expense?.paymentChannel).toBe('余额宝');
+    expect(d.lastUsed?.expense?.subCategory).toBe('日常用品 - 厨房');
+  });
+
+  it('延迟扣款（花呗）：不扣余额，进待扣列表 status=pending', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 5 } });
+    const rec = await addRecord({ date: todayKey(), category: '支出', itemName: '面粉', amount: 10.89, paymentMethod: '花呗', paymentChannel: '余额宝' });
+    expect(rec.isDelayedPayment).toBe(true);
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBe(5); // 没动
+    expect(d.transferRecords).toHaveLength(0);
+    expect(d.pendingDeductions).toHaveLength(1);
+    expect(d.pendingDeductions[0].status).toBe('pending');
+    expect(d.pendingDeductions[0].paymentMethod).toBe('花呗');
+  });
+
+  it('免息分期：按期数拆成多条待扣款（第i期/共N期）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, {});
+    await addRecord({ date: todayKey(), category: '支出', itemName: '物业费', amount: 1184, paymentMethod: '分期付款', installment: { period: 3, amountPerPeriod: 394.67 } });
+    const d = await loadAccounting();
+    expect(d.pendingDeductions).toHaveLength(3);
+    expect(d.pendingDeductions[0].itemName).toContain('第1期/共3期');
+    expect(d.pendingDeductions[1].installmentInfo?.current).toBe(2);
+  });
+
+  it('收入：入账账户加钱（place=渠道=账户，宏收入同形）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 建行活期存款: 100 } });
+    await addRecord({ date: todayKey(), category: '收入', itemName: '工资', amount: 5000, place: '建行活期存款', paymentChannel: '建行活期存款', paymentMethod: '建行活期存款' });
+    const d = await loadAccounting();
+    expect(d.accounts['建行活期存款']).toBe(5100);
+    expect(d.transferRecords[0].type).toBe('record');
+    expect(d.transferRecords[0].toAccount).toBe('建行活期存款');
+  });
+});
+
+describe('transferFunds / adjustBalance', () => {
+  beforeEach(() => {
+    initAccountingStore('.obsidian/plugins/bz/storage/accounting.json');
+  });
+
+  it('转账：验余额、双边挪、写 transfer 变动', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 200, 现金: 0 } });
+    await transferFunds({ from: '余额宝', to: '现金', amount: 50 });
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBe(150);
+    expect(d.accounts['现金']).toBe(50);
+    expect(d.transferRecords[0].type).toBe('transfer');
+    await expect(transferFunds({ from: '余额宝', to: '现金', amount: 9999 })).rejects.toThrow('余额不足');
+  });
+
+  it('调余额：写 quick_adjust 变动 + 对账记录条目（delta 可负）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    const { delta } = await adjustBalance({ account: '余额宝', newBalance: 146.27, notes: '对账' });
+    expect(delta).toBeCloseTo(46.27);
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBeCloseTo(146.27);
+    expect(d.transferRecords[0].type).toBe('quick_adjust');
+    expect(d.records).toHaveLength(1);
+    expect(d.records[0].category).toBe('收入');
+  });
+});
+
+describe('deductPendings / cancelPending', () => {
+  beforeEach(() => {
+    initAccountingStore('.obsidian/plugins/bz/storage/accounting.json');
+  });
+
+  it('单笔扣款：扣余额 + 待扣与原流水回填 + delayed_deduction 变动 + 快照', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 50 } });
+    const rec = await addRecord({ date: todayKey(), category: '支出', itemName: '面粉', amount: 10.89, paymentMethod: '花呗', paymentChannel: '余额宝' });
+    const pid = (await loadAccounting()).pendingDeductions[0].id;
+    const { done, total, snapshot } = await deductPendings([pid], '余额宝', '2026-11-20');
+    expect(done).toBe(1);
+    expect(total).toBeCloseTo(10.89);
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBeCloseTo(39.11);
+    expect(d.pendingDeductions[0].status).toBe('deducted');
+    expect(d.pendingDeductions[0].deductedAccount).toBe('余额宝');
+    const origin = d.records.find((r) => r.id === rec.id)!;
+    expect(origin.deducted).toBe(true);
+    expect(d.transferRecords.some((t) => t.type === 'delayed_deduction')).toBe(true);
+    // 撤销扣款：快照原样恢复
+    await restoreDeleteSnapshot(snapshot);
+    const undone = await loadAccounting();
+    expect(undone.accounts['余额宝']).toBe(50);
+    expect(undone.pendingDeductions[0].status).toBe('pending');
+  });
+
+  it('批量扣款余额不足整单拒绝；取消待扣不动余额', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 15 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'a', amount: 10, paymentMethod: '花呗' });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'b', amount: 10, paymentMethod: '花呗' });
+    const ids = (await loadAccounting()).pendingDeductions.map((p) => p.id);
+    await expect(deductPendings(ids, '余额宝')).rejects.toThrow('余额不足');
+    expect((await loadAccounting()).accounts['余额宝']).toBe(15);
+    expect(await cancelPending(ids[0], 'test')).toBe(true);
+    const d = await loadAccounting();
+    expect(d.pendingDeductions[0].status).toBe('cancelled');
+    expect(d.accounts['余额宝']).toBe(15);
+  });
+});
+
+describe('deleteRecord（删除回滚）', () => {
+  beforeEach(() => {
+    initAccountingStore('.obsidian/plugins/bz/storage/accounting.json');
+  });
+
+  it('即时支出删除：钱加回 + 流水消失', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    const rec = await addRecord({ date: todayKey(), category: '支出', itemName: '记错', amount: 30, paymentChannel: '余额宝' });
+    const out = await deleteRecord(rec.id);
+    expect(out).toBeTruthy();
+    const d = await loadAccounting();
+    expect(d.records.length).toBe(0);
+    expect(d.accounts['余额宝']).toBe(100); // 70（扣后）+30（加回）
+    // 撤销删除恢复原状
+    await restoreDeleteSnapshot(out!.snapshot);
+    const undone = await loadAccounting();
+    expect(undone.records.length).toBe(1);
+    expect(undone.accounts['余额宝']).toBe(70);
+  });
+
+  it('延迟已扣记录删除：关联待扣清掉 + 扣掉的钱加回', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 50 } });
+    const rec = await addRecord({ date: todayKey(), category: '支出', itemName: '花呗账', amount: 10, paymentMethod: '花呗', paymentChannel: '余额宝' });
+    const pid = (await loadAccounting()).pendingDeductions[0].id;
+    await deductPendings([pid], '余额宝');
+    expect((await loadAccounting()).accounts['余额宝']).toBe(40);
+    await deleteRecord(rec.id);
+    const d = await loadAccounting();
+    expect(d.records.length).toBe(0);
+    expect(d.pendingDeductions.length).toBe(0);
+    expect(d.accounts['余额宝']).toBe(50);
+    expect(d.transferRecords.some((t) => t.type === 'undo_deduction')).toBe(true);
+  });
+
+  it('股票买入删除：现金加回股票账户、持仓减除（清仓删键）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, {
+      accounts: { 股票: 5000 },
+      stocks: { '601899-紫金矿业': { stockCode: '601899', stockName: '紫金矿业', totalQuantity: 100, totalCost: 3690, averageCost: 36.9 } },
+    });
+    const rec = await addRecord({
+      date: todayKey(), category: '支出', itemName: '买入紫金矿业(601899)', amount: 3690,
+      place: '股票市场', paymentChannel: '股票', paymentMethod: '股票', subCategory: '投资',
+      stockTransaction: { type: 'buy', stockCode: '601899', stockName: '紫金矿业', quantity: 100, price: 36.9, totalAmount: 3690, buyMode: 'new' },
+    });
+    // 买入：现金侧扣「股票」账户（即时支出路径），持仓侧并仓（100+100，成本 3690+3690）
+    let d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(5000 - 3690);
+    expect(d.stocks['601899-紫金矿业'].totalQuantity).toBe(200);
+    expect(d.stocks['601899-紫金矿业'].averageCost).toBeCloseTo(36.9);
+    await deleteRecord(rec.id);
+    const after = await loadAccounting();
+    expect(after.accounts['股票']).toBe(5000); // 删除回滚现金
+    expect(after.stocks['601899-紫金矿业'].totalQuantity).toBe(100);
+    expect(after.stocks['601899-紫金矿业'].totalCost).toBeCloseTo(3690);
+  });
+});

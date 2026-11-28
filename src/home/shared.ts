@@ -73,11 +73,9 @@ export const DOMAINS: HomeDomain[] = [
   // 计划（外部插件 PlanFlow 只读接入，ADR-0132/票 304）：DOMAINS 首张外部插件卡——
   // 命令 id 是 planflow 插件的既有命令（无 bz- 前缀），planflow 未启用时走 runCommand 失败提示
   { id: 'plan', commandId: 'planflow:open-planboard', name: '计划', sub: '计划打卡与目标追踪（PlanFlow）', icon: iconOf('plan') },
-  // 记账（QuickAdd 宏「消费记录」只读接入，ADR-0292）：第二张外部程序卡（计划卡同范式）——
-  // 命令是 bz 侧转发器（bz-home-accounting-run 运行时按选择器名解析 quickadd:choice:*），
-  // 功能全在宏里（记账/数据报告/现有资金/清除），数据只读 记账总账.json（QuickAdd 唯一写者）；
-  // 声明在「设置」之前——与计划同属外部入口，落位跟在计划之后（ADR-0165 声明位前驱）
-  { id: 'accounting', commandId: 'bz-home-accounting-run', name: '记账', sub: '消费记录与资金管理（QuickAdd）', icon: iconOf('accounting') },
+  // 记账（ADR-0304 迁域：bz 唯一写者，总览面板为门面）。原 ADR-0292 外部程序卡
+  // （转发 QuickAdd 命令）随迁域退役；声明位仍在计划之后、设置之前（ADR-0165 落位不变）
+  { id: 'accounting', commandId: 'bz-accounting-open', name: '记账', sub: '记账与资金管理', icon: iconOf('accounting') },
   { id: 'settings', commandId: 'bz-settings-panel-open', name: '设置', sub: '全域设置', icon: iconOf('settings') },
 ];
 
@@ -398,14 +396,11 @@ const DOMAIN_MENU_RAW: Record<string, DomainMenuAction[]> = {
   plan: [
     { label: '打开计划总览', commandId: 'planflow:open-planboard', icon: 'target' },
   ],
-  // 记账（ADR-0292 补记）：宏主菜单四项右键直达——每项一条 bz 转发命令（运行时设直达标记
-  // 再拉起 QuickAdd 命令，见 ./accounting runAccounting；未打补丁的旧脚本回落主菜单）。
-  // 「清除历史数据」宏内有双重确认，菜单标 danger；四项文案与宏主菜单同字（脚本按字认领）。
+  // 记账（ADR-0304 迁域）：右键两项——记账直达录入弹窗、现有资金开总览。
+  // 原「数据报告」随 bz 风格报告页（P1）再加；「清除历史数据」退役（域内只留单笔可逆删除）。
   accounting: [
-    { label: '记账', commandId: 'bz-home-accounting-record', icon: 'pencil-line' },
-    { label: '数据报告', commandId: 'bz-home-accounting-report', icon: 'chart-bar' },
-    { label: '现有资金', commandId: 'bz-home-accounting-assets', icon: 'wallet' },
-    { label: '清除历史数据', commandId: 'bz-home-accounting-clear', icon: 'trash-2', kind: 'danger' },
+    { label: '记账', commandId: 'bz-accounting-record', icon: 'pencil-line' },
+    { label: '现有资金', commandId: 'bz-accounting-open', icon: 'wallet' },
   ],
     encrypt: [
     { label: '锁定保险库', commandId: 'bz-encrypt-lock-vault', icon: 'lock', keepHome: true },
@@ -442,13 +437,13 @@ export function settingsMenuAction(id: string): DomainMenuAction {
   };
 }
 
-/** 消费表 = DOMAIN_MENU_RAW 每域动作 + 末尾统一「设置」直达（15 域全追加）；
+/** 消费表 = DOMAIN_MENU_RAW 每域动作 + 末尾统一「设置」直达（全域追加）；
  *  settings/attach 本就不在 RAW 表内 = 维持不挂浮层，形状契约测试锁死。
- *  **唯一例外 = accounting**（ADR-0292 补记）：它的设置面在 QuickAdd 宏里，bz 没有设置页，
- *  「设置」直达会落到不存在的页——不追加尾项。 */
+ *  原「唯一例外 = accounting」（ADR-0292 补记：设置面在宏里）已随 ADR-0304 迁域消失——
+ *  accounting 有了自己的设置页（导入对账面），照常追加尾项。 */
 export const DOMAIN_MENU: Record<string, DomainMenuAction[]> = Object.fromEntries(
   Object.entries(DOMAIN_MENU_RAW).map(([id, actions]) =>
-    [id, id === 'accounting' ? [...actions] : [...actions, settingsMenuAction(id)]]),
+    [id, [...actions, settingsMenuAction(id)]]),
 );
 
 /** 域色（入口行 / 移动瓦片 / 抽屉盒头共用单一口径；未登记的域回落中性灰） */

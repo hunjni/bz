@@ -1,0 +1,255 @@
+/**
+ * 记账统计纯函数（node 可测，不 import obsidian）——总览面板与首页挂点共用的唯一口径。
+ *
+ * 与宏「资金总览」对齐（ADR-0304 决策 3）：
+ *  - 总资金 = Σ 账户余额 + Σ 持仓成本；股票账户价值 = currentAssets['股票'] + Σ 持仓成本；
+ *    宏的 stockPositions.totalValue/cashBalance 是派生缓存（实测已分叉），bz 永远现算、不读缓存。
+ *  - 待扣款 = status==='pending' 且未取消，按支付方式分（挂在支付方式上，不挂资金账户）。
+ *  - 本月消费按资金账户（paymentChannel）分；两个时间口径分家（动作日/发生日，ADR-0292）。
+ */
+import type {
+  AccountMap,
+  AccountingData,
+  AccountingRecord,
+  PendingDeduction,
+  StockPosition,
+} from './types';
+
+/* ---------- 基础判定 ---------- */
+
+/** 计入任何统计：未撤销（cancelled = 已撤销，钱的任何口径都不算） */
+export function isCountable(r: AccountingRecord): boolean {
+  return !!r && typeof r === 'object' && r.cancelled !== true;
+}
+
+/** 实付金额：amount 优先、缺了退 totalPrice；非有限数 → 0 */
+export function recordAmount(r: AccountingRecord): number {
+  const n = Number(r?.amount ?? r?.totalPrice);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** 记账动作时刻（毫秒；timestamp 缺失/不可解析 → null，宁缺勿假） */
+export function actionTsOf(r: AccountingRecord): number | null {
+  const raw = r?.timestamp;
+  const t = typeof raw === 'number' ? raw : typeof raw === 'string' ? Date.parse(raw) : NaN;
+  return Number.isFinite(t) && t > 0 ? t : null;
+}
+
+/** 本地日键 'YYYY-MM-DD'（毫秒 → 本地日） */
+export function localDayKey(ts: number): string {
+  const d = new Date(ts);
+  const p = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/** 记账动作日 'YYYY-MM-DD'（拿不到 → null） */
+export function actionDayOf(r: AccountingRecord): string | null {
+  const t = actionTsOf(r);
+  return t === null ? null : localDayKey(t);
+}
+
+/** 消费发生日 'YYYY-MM-DD'（date 须是合法日串） */
+export function spendDayOf(r: AccountingRecord): string | null {
+  const s = typeof r?.date === 'string' ? r.date.trim() : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+}
+
+/* ---------- 资金面（总览：总资金 / 子账户） ---------- */
+
+export interface StockAccountValue {
+  /** 股票账户现金余额（currentAssets['股票']） */
+  cash: number;
+  /** Σ 持仓成本 */
+  cost: number;
+  /** 现金 + 持仓成本 = 股票账户价值 */
+  value: number;
+}
+
+/** Σ 持仓成本（stocks 表的 totalCost 合计；空表 = 0） */
+export function stockCostTotal(stocks: Record<string, StockPosition>): number {
+  let sum = 0;
+  for (const key of Object.keys(stocks ?? {})) {
+    const c = Number(stocks[key]?.totalCost);
+    if (Number.isFinite(c)) sum += c;
+  }
+  return sum;
+}
+
+/** 股票账户价值 = 现金余额 + Σ 持仓成本（现算，不读宏的缓存字段） */
+export function stockAccountOf(accounts: AccountMap, stocks: Record<string, StockPosition>): StockAccountValue {
+  const cash = Number(accounts?.['股票']) || 0;
+  const cost = stockCostTotal(stocks);
+  return { cash, cost, value: cash + cost };
+}
+
+export interface AccountRow {
+  name: string;
+  amount: number;
+  /** 仅股票账户行：现金/持仓成本拆开显示 */
+  stock?: { cash: number; cost: number };
+}
+
+/** 总览的账户行：只列有资金的（余额非 0），金额降序；股票账户行带持仓拆分。
+ *  总资金含持仓（用户拍板 ADR-0304）：total = Σ 全部账户余额 + Σ 持仓成本。 */
+export function accountRows(data: Pick<AccountingData, 'accounts' | 'stocks'>): {
+  rows: AccountRow[];
+  total: number;
+} {
+  const accounts = data?.accounts ?? {};
+  const stock = stockAccountOf(accounts, data?.stocks ?? {});
+  const rows: AccountRow[] = [];
+  let total = 0;
+  for (const name of Object.keys(accounts)) {
+    const amount = Number(accounts[name]);
+    if (!Number.isFinite(amount) || amount === 0) continue;
+    if (name === '股票') {
+      if (stock.value !== 0) rows.push({ name, amount: stock.value, stock: { cash: stock.cash, cost: stock.cost } });
+      total += stock.value;
+    } else {
+      rows.push({ name, amount });
+      total += amount;
+    }
+  }
+  rows.sort((a, b) => b.amount - a.amount);
+  return { rows, total };
+}
+
+/* ---------- 待扣款面（总览：按支付方式分） ---------- */
+
+export interface PendingGroup {
+  method: string;
+  count: number;
+  amount: number;
+}
+
+/** 未扣的待扣款（status==='pending' 且未取消），按支付方式分组，金额降序 */
+export function pendingGroups(pendings: PendingDeduction[]): { groups: PendingGroup[]; total: number; count: number } {
+  const byMethod = new Map<string, PendingGroup>();
+  let total = 0;
+  let count = 0;
+  for (const p of pendings ?? []) {
+    if (!p || p.status !== 'pending' || p.cancelledDate) continue;
+    const method = String(p.paymentMethod ?? '未知');
+    const amount = Number(p.amount) || 0;
+    const cur = byMethod.get(method);
+    if (cur) {
+      cur.count += 1;
+      cur.amount += amount;
+    } else {
+      byMethod.set(method, { method, count: 1, amount });
+    }
+    total += amount;
+    count += 1;
+  }
+  const groups = [...byMethod.values()].sort((a, b) => b.amount - a.amount);
+  return { groups, total, count };
+}
+
+/* ---------- 消费面（总览/快照卡：本月消费按资金账户分） ---------- */
+
+/** 某消费日的支出合计（category==='支出'；cancelled 不计） */
+export function sumSpendOnDay(records: AccountingRecord[], day: string): number {
+  let sum = 0;
+  for (const r of records ?? []) {
+    if (isCountable(r) && r.category === '支出' && spendDayOf(r) === day) sum += recordAmount(r);
+  }
+  return sum;
+}
+
+/** 某消费月（'YYYY-MM'）的支出合计 */
+export function sumSpendInMonth(records: AccountingRecord[], yearMonth: string): number {
+  let sum = 0;
+  for (const r of records ?? []) {
+    const day = spendDayOf(r);
+    if (isCountable(r) && r.category === '支出' && day !== null && day.slice(0, 7) === yearMonth) {
+      sum += recordAmount(r);
+    }
+  }
+  return sum;
+}
+
+export interface ChannelSpend {
+  channel: string;
+  amount: number;
+}
+
+/** 某消费月的支出按资金账户（paymentChannel）分组，金额降序；缺渠道的归「未记账户」 */
+export function monthSpendByChannel(records: AccountingRecord[], yearMonth: string): {
+  groups: ChannelSpend[];
+  total: number;
+} {
+  const byChannel = new Map<string, number>();
+  let total = 0;
+  for (const r of records ?? []) {
+    const day = spendDayOf(r);
+    if (!isCountable(r) || r.category !== '支出' || day === null || day.slice(0, 7) !== yearMonth) continue;
+    const channel = String(r.paymentChannel ?? '').trim() || '未记账户';
+    const amount = recordAmount(r);
+    byChannel.set(channel, (byChannel.get(channel) ?? 0) + amount);
+    total += amount;
+  }
+  const groups = [...byChannel.entries()]
+    .map(([channel, amount]) => ({ channel, amount }))
+    .sort((a, b) => b.amount - a.amount);
+  return { groups, total };
+}
+
+/* ---------- 动作面（磁贴笔数 / 时间线 / 自动打卡） ---------- */
+
+/** 某动作日的记账笔数（cancelled 不计） */
+export function countActionDay(records: AccountingRecord[], day: string): number {
+  let n = 0;
+  for (const r of records ?? []) {
+    if (isCountable(r) && actionDayOf(r) === day) n++;
+  }
+  return n;
+}
+
+/** 最近 n 笔（按动作时刻降序；cancelled 不计；无时刻的不进） */
+export function recentRecords(records: AccountingRecord[], n: number): AccountingRecord[] {
+  return (records ?? [])
+    .filter((r) => isCountable(r) && actionTsOf(r) !== null)
+    .sort((a, b) => actionTsOf(b)! - actionTsOf(a)!)
+    .slice(0, Math.max(0, n));
+}
+
+export interface ActionDayAgg {
+  ts: number;
+  count: number;
+  spend: number;
+  income: number;
+}
+
+/** 按记账动作日聚合（时间线一天一条用）：
+ *  天键 → { ts: 当天最后一笔时刻, count, spend, income }。
+ *  时间线报的是「这天记了什么」（动作口径）——补记的历史消费归它发生那天的快照卡，两边不混。 */
+export function aggregateByActionDay(records: AccountingRecord[]): Map<string, ActionDayAgg> {
+  const perDay = new Map<string, ActionDayAgg>();
+  for (const r of records ?? []) {
+    if (!isCountable(r)) continue;
+    const ts = actionTsOf(r);
+    if (ts === null) continue;
+    const day = localDayKey(ts);
+    const cur = perDay.get(day);
+    const amount = recordAmount(r);
+    if (cur) {
+      cur.count += 1;
+      if (ts > cur.ts) cur.ts = ts;
+      if (r.category === '支出') cur.spend += amount;
+      else if (r.category === '收入') cur.income += amount;
+    } else {
+      perDay.set(day, {
+        ts,
+        count: 1,
+        spend: r.category === '支出' ? amount : 0,
+        income: r.category === '收入' ? amount : 0,
+      });
+    }
+  }
+  return perDay;
+}
+
+/** 今天有没有记账（日记自动打卡判据：动作日口径） */
+export function hasActionOnDay(records: AccountingRecord[], day: string): boolean {
+  return countActionDay(records, day) > 0;
+}
