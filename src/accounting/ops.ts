@@ -786,6 +786,8 @@ export interface ConsolidateResult {
   removedRecords: number;
   /** 结转净转入（= 清理前的累计净转入，锁定差额法总盈亏不变） */
   netIn: number;
+  /** 结转时的总盈亏（汇总 − 净转入，作为收益明细留存的那条锚定流水金额） */
+  pnl: number;
   snapshot: DeleteSnapshot;
 }
 
@@ -824,7 +826,10 @@ export async function consolidateStockHistory(): Promise<ConsolidateResult> {
       if (touch) removedRecords++;
       return !touch;
     });
-    // 4) 一条「期初结转」锁定净转入
+    // 4) 两条「期初结转」（2026-11-28 用户要求：收益明细里留下那个总盈亏当明细）：
+    //    转款侧锁净转入；收益侧留一条总盈亏流水（差额法口径不受它影响——只看汇总−净转入，
+    //    它的作用是收益明细不再是空表 + 流水口径参考值与总盈亏对齐）。重复执行幂等：
+    //    上一轮的期初流水会被本轮步骤 2/3 删掉重写。
     if (netIn !== 0) {
       data.transferRecords.push({
         id: genId(),
@@ -837,8 +842,37 @@ export async function consolidateStockHistory(): Promise<ConsolidateResult> {
         type: 'transfer',
       });
     }
-    return { removedTransfers, removedRecords, netIn, snapshot };
+    const worth = (Number(data.accounts['股票']) || 0) + stockManualHoldingCost(data);
+    const pnl = worth - netIn;
+    if (pnl !== 0) {
+      data.records.push({
+        id: genId(),
+        timestamp: ts,
+        date: todayKey(),
+        category: '收入',
+        subCategory: '投资',
+        itemName: '期初结转 · 总盈亏',
+        amount: pnl,
+        place: '股票',
+        paymentChannel: '股票',
+        paymentMethod: '股票',
+        notes: `期初结转: 汇总 ${worth.toFixed(2)} − 净转入 ${netIn.toFixed(2)} = ${pnl.toFixed(2)}（锚定流水，请勿删除）`,
+        unitPrice: 0,
+        totalPrice: pnl,
+        cancelled: false,
+      });
+    }
+    return { removedTransfers, removedRecords, netIn, pnl, snapshot };
   });
+}
+
+/** 手工持仓的成本合计（结转用；stocks 表内 MANUAL 键 + 所有持仓成本） */
+function stockManualHoldingCost(data: AccountingData): number {
+  let sum = 0;
+  for (const key of Object.keys(data.stocks ?? {})) {
+    sum += Number(data.stocks[key]?.totalCost) || 0;
+  }
+  return sum;
 }
 /* ---------- 删除（单笔可逆） ---------- */
 

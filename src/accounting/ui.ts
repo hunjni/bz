@@ -2169,16 +2169,15 @@ export async function openStockDetail(app: App): Promise<void> {
     s3.textContent = `流水口径（参考）：盈利 ${money(profit)} · 亏损 ${money(loss)}`;
     st2.append(s3);
     statsBox.appendChild(st2);
-    // 买卖现金流（买入出手/卖出回款）也在收益 tab 逐笔可见
-    const mergeIdx = new Map<string, HTMLElement>();
-    const rowsData: { date: string; text: string; amount: number }[] = [];
+    // 买卖现金流（买入出手/卖出回款）也在收益 tab 逐笔可见；期初结转锚定流水只读
+    const rowsData: { date: string; text: string; amount: number; anchor: boolean }[] = [];
     for (const r of pnl) {
       const amount = recordAmount(r);
-      rowsData.push({ date: r.date ?? '', text: r.itemName ?? '', amount });
+      rowsData.push({ date: r.date ?? '', text: r.itemName ?? '', amount, anchor: (r.itemName ?? '').includes('期初结转') });
     }
     for (const tr of stockFlows) {
       const buy = tr.type === 'stock_buy';
-      rowsData.push({ date: tr.date, text: buy ? `买入出手（${tr.notes ?? ''}）` : `卖出回款（${tr.notes ?? ''}）`, amount: buy ? -Number(tr.amount) : Number(tr.amount) });
+      rowsData.push({ date: tr.date, text: buy ? `买入出手（${tr.notes ?? ''}）` : `卖出回款（${tr.notes ?? ''}）`, amount: buy ? -Number(tr.amount) : Number(tr.amount), anchor: true });
     }
     rowsData.sort((x, y) => (x.date < y.date ? 1 : -1));
     if (!rowsData.length) {
@@ -2198,8 +2197,8 @@ export async function openStockDetail(app: App): Promise<void> {
       a.className = 'bz-acc-detail-amt';
       a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
       row.append(d, w, a);
-      // 收入类流水行挂既有改金额/删除记账；买卖变动行只读（走明细修订在转款外无入口，删除在记录级）
-      const pnlRec = pnl.find((r) => r.date === item.date && (r.itemName ?? '') === item.text);
+      // 收入类流水行挂既有改金额/删除记账；买卖变动行与期初结转锚只读
+      const pnlRec = item.anchor ? undefined : pnl.find((r) => r.date === item.date && (r.itemName ?? '') === item.text);
       if (pnlRec) {
         attachItemActions(row, [
           { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, pnlRec, render) },
@@ -2587,7 +2586,7 @@ async function confirmConsolidateStock(app: App, onDone: () => Promise<void>): P
   const out = await consolidateStockHistory();
   closeAllStockModals();
   notifyUndo(
-    `已清理 ${out.removedTransfers} 条转款、${out.removedRecords} 条流水；期初结转净转入 ${money(out.netIn)}，总盈亏不变`,
+    `已清理 ${out.removedTransfers} 条转款、${out.removedRecords} 条流水；期初结转已留存：净转入 ${money(out.netIn)}、总盈亏 ${money(out.pnl)}`,
     () => {
       void (async () => {
         await restoreDeleteSnapshot(out.snapshot);
