@@ -466,7 +466,24 @@ export function investPnlRecordsOf(
     .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
 }
 
-/** 某期间的股票盈亏流水（收入类 + 股票账户 + 投资类，含增值/亏损调整与卖出盈亏；日期降序） */
+/** 股票总盈亏（差额法，2026-11-28 用户纠错后的权威口径）：
+ *  总盈亏 = 当前汇总（现金+持仓） − 累计净转入（transfer 类真转款，含补录）。
+ *  流水口径（盈利−亏损）会被历史「快速设置资金」对市值的调整污染——那些是对账
+ *  操作不是真实盈亏；差额法直接回答「投进去的钱现在剩多少」。 */
+export function stockTotalPnl(
+  data: Pick<AccountingData, 'accounts' | 'stocks' | 'transferRecords'>
+): { invested: number; worth: number; pnl: number } {
+  const stock = stockAccountOf(data.accounts, data.stocks);
+  let netIn = 0;
+  for (const tr of data.transferRecords ?? []) {
+    if (tr.type !== 'transfer') continue;
+    const amount = Number(tr.amount) || 0;
+    if (tr.toAccount === '股票' && tr.fromAccount !== '股票') netIn += amount;
+    else if (tr.fromAccount === '股票' && tr.toAccount !== '股票') netIn -= amount;
+  }
+  return { invested: netIn, worth: stock.value, pnl: stock.value - netIn };
+}
+
 export function stockPnlRecords(records: AccountingRecord[], year?: string, month?: string): AccountingRecord[] {
   return (records ?? [])
     .filter((r) => {

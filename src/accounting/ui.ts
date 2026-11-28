@@ -60,6 +60,7 @@ import {
   spendYears,
   spendCategoryRecords,
   spendIncomeCategoryRecords,
+  stockTotalPnl,
   investPnlStats,
   investPnlRecordsOf,
   stockPnlRecords,
@@ -1500,22 +1501,24 @@ export async function openSpendReport(app: App): Promise<void> {
     return row;
   }
 
-  /** 投资净额行（「亏损记支出、盈余记收入」按期间净额，点开投资盈亏·账户汇总）。
-   *  只出现在自己的 tab 里（支出 tab 见净亏损行、收入 tab 见净盈余行）。 */
+  /** 投资净额行（「亏损记支出、盈余记收入」）。
+   *  数字 = 差额法总盈亏（汇总 − 累计净转入，全量口径不随年/月筛选变——流水口径
+   *  被历史对市值的调整污染，用户 2026-11-28 纠错）；下钻 = 账户汇总。 */
   function investRow(bd: { investExpense: number; investIncome: number }, kind: '支出' | '收入', yearMonth: string | undefined): HTMLElement | null {
-    const loss = bd.investExpense > 0;
+    const tot = stockTotalPnl(data);
+    const loss = tot.pnl < 0;
     if (kind === '支出' && !loss) return null;
     if (kind === '收入' && loss) return null;
-    if (!loss && bd.investIncome <= 0) return null;
+    if (tot.pnl === 0) return null;
     const row = document.createElement('button');
     row.className = 'bz-acc-report-row';
     row.title = '查看各账户盈亏汇总';
     const name = document.createElement('span');
     name.className = 'bz-acc-report-name';
-    name.textContent = loss ? '投资盈亏（净亏损）' : '投资盈亏（净盈余）';
+    name.textContent = loss ? '投资盈亏（累计亏损）' : '投资盈亏（累计盈余）';
     const amt = document.createElement('span');
     amt.className = 'bz-acc-report-amt' + (loss ? '' : ' is-income');
-    amt.textContent = money(loss ? bd.investExpense : bd.investIncome);
+    amt.textContent = money(Math.abs(tot.pnl));
     row.append(name, amt);
     row.addEventListener('click', () => void openInvestPnlDetail(app, year, yearMonth));
     return row;
@@ -2113,7 +2116,9 @@ export async function openStockDetail(app: App): Promise<void> {
       return;
     }
 
-    // 股票收益 tab
+    // 股票收益 tab：总盈亏用差额法（汇总 − 累计净转入）——流水口径（盈利−亏损）
+    // 会被历史「快速设置资金」对市值的调整污染，只作参考行
+    const tot = stockTotalPnl(data);
     let profit = 0;
     let loss = 0;
     for (const r of pnl) {
@@ -2121,17 +2126,23 @@ export async function openStockDetail(app: App): Promise<void> {
       if (amount >= 0) profit += amount;
       else loss += Math.abs(amount);
     }
-    const net = profit - loss;
     statsBox.replaceChildren();
+    const st0 = document.createElement('div');
+    st0.className = 'bz-acc-report-row';
+    const s0 = document.createElement('span');
+    s0.className = 'bz-acc-report-name';
+    s0.textContent = `总盈亏 = 汇总 ${money(tot.worth)} − 累计净转入 ${money(tot.invested)}`;
+    const s0v = document.createElement('span');
+    s0v.className = 'bz-acc-report-amt' + (tot.pnl >= 0 ? ' is-income' : '');
+    s0v.textContent = `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`;
+    st0.append(s0, s0v);
+    statsBox.appendChild(st0);
     const st2 = document.createElement('div');
     st2.className = 'bz-acc-report-row';
     const s3 = document.createElement('span');
     s3.className = 'bz-acc-report-name';
-    s3.textContent = `盈利 ${money(profit)} · 亏损 ${money(loss)}`;
-    const s4 = document.createElement('span');
-    s4.className = 'bz-acc-report-amt' + (net >= 0 ? ' is-income' : '');
-    s4.textContent = `${net >= 0 ? '盈利 +' : '亏损 −'}${money(Math.abs(net))}`;
-    st2.append(s3, s4);
+    s3.textContent = `流水口径（参考）：盈利 ${money(profit)} · 亏损 ${money(loss)}`;
+    st2.append(s3);
     statsBox.appendChild(st2);
     // 买卖现金流（买入出手/卖出回款）也在收益 tab 逐笔可见
     const mergeIdx = new Map<string, HTMLElement>();
