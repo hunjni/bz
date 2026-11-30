@@ -25,6 +25,8 @@ import {
   hasOpenPending,
   stockFeeRecords,
   stockPnlBreakdown,
+  stockPnlLedger,
+  stockTotalPnl,
 } from '../../src/accounting/stats';
 import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition, TransferRecord } from '../../src/accounting/types';
 
@@ -181,6 +183,63 @@ describe('手续费汇总与流水口径拆分（stockFeeRecords / stockPnlBreak
     expect(stockFeeRecords(data).map((r) => r.id)).toEqual(['fee-y']);
     expect(stockPnlBreakdown(data)).toEqual({ profit: 0, loss: 4, feeTotal: 4, feeCount: 1 });
     expect(stockPnlBreakdown({ records: [], transferRecords: [] } as unknown as AccountingData)).toEqual({ profit: 0, loss: 0, feeTotal: 0, feeCount: 0 });
+  });
+});
+
+/* 2026-11-30 用户要求：盈亏明细自期初锚起累加，末行累计与总盈亏对平 */
+describe('盈亏账本（stockPnlLedger：期初起累加 + 与总盈亏对账）', () => {
+  const pnlRec = (id: string, itemName: string, amount: number, date: string, ts?: string) =>
+    rec({ id, category: '收入', subCategory: '投资', itemName, amount, place: '股票', paymentChannel: '股票', date, timestamp: ts });
+
+  it('期初锚当基准，逐行累计；末行累计 = 差额法总盈亏 → reconciles（用 2026-11-30 真实账本数字）', () => {
+    const data = {
+      accounts: { 股票: 292006.77 },
+      stocks: { 'MANUAL-手工持仓': { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 51241, averageCost: 0 } },
+      records: [
+        pnlRec('a', '期初结转 · 总盈亏', -17401.11, '2026-11-28', '2026-11-28T10:05:00.000Z'),
+        pnlRec('b', '股票亏损', -41.47, '2026-11-30', '2026-11-30T04:22:43.412Z'),
+        pnlRec('d', '股票亏损', -19.85, '2026-11-30', '2026-11-30T05:18:00.000Z'),
+        pnlRec('c', '股票持仓增值', 12310.2, '2026-11-30', '2026-11-30T07:16:00.000Z'),
+      ],
+      transferRecords: [
+        { id: 't1', timestamp: '', date: '2026-11-28', fromAccount: '外部', toAccount: '股票', amount: 348400, type: 'transfer' },
+        { id: 't2', timestamp: '', date: '2026-11-30', fromAccount: '股票', toAccount: '外部', amount: 41.47, type: 'quick_adjust', recordId: 'b' },
+        { id: 't3', timestamp: '', date: '2026-11-30', fromAccount: '股票', toAccount: '外部', amount: 19.85, type: 'quick_adjust', recordId: 'd' },
+      ],
+    } as unknown as AccountingData;
+    const l = stockPnlLedger(data);
+    // 期初不是 0——明细从那一万七起加减，不从 0 起
+    expect(l.opening).toBeCloseTo(-17401.11);
+    expect(l.rows.map((r) => r.rec.id)).toEqual(['a', 'b', 'd', 'c']); // 日期升序，同日按时间
+    expect(l.rows.map((r) => Math.round(r.running * 100) / 100)).toEqual([-17401.11, -17442.58, -17462.43, -5152.23]);
+    expect(l.detailSum).toBeCloseTo(-41.47 - 19.85 + 12310.2);
+    expect(l.final).toBeCloseTo(-5152.23);
+    const t = stockTotalPnl(data);
+    expect(t.pnl).toBeCloseTo(343247.77 - 348400); // 差额法：汇总 − 净转入
+    expect(l.total).toBeCloseTo(t.pnl);
+    expect(l.reconciles).toBe(true);
+    // 两笔手续费都归手续费汇总
+    expect(l.opening).toBeLessThan(0);
+  });
+
+  it('明细缺账（总盈亏里含未记流水的变化）→ reconciles 为 false，差额可读', () => {
+    const data = {
+      accounts: { 股票: 1000 },
+      stocks: { 'MANUAL-手工持仓': { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 500, averageCost: 0 } },
+      records: [pnlRec('a', '股票持仓增值', 100, '2026-11-30')],
+      transferRecords: [{ id: 't1', timestamp: '', date: '2026-11-28', fromAccount: '外部', toAccount: '股票', amount: 1000, type: 'transfer' }],
+    } as unknown as AccountingData;
+    const l = stockPnlLedger(data);
+    expect(l.opening).toBe(0);
+    expect(l.rows.map((r) => r.running)).toEqual([100]);
+    expect(l.total).toBeCloseTo(500); // 1500 − 1000
+    expect(l.reconciles).toBe(false);
+    expect(l.final - l.total).toBeCloseTo(-400);
+  });
+
+  it('空账本：期初 0、无行、累计 0', () => {
+    const l = stockPnlLedger({ accounts: {}, stocks: {}, records: [], transferRecords: [] } as unknown as AccountingData);
+    expect(l).toMatchObject({ opening: 0, detailSum: 0, final: 0, rows: [] });
   });
 });
 

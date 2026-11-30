@@ -569,6 +569,59 @@ export function stockPnlBreakdown(data: AccountingData): StockPnlBreakdown {
   return { profit, loss: loss + feeTotal, feeTotal, feeCount: fees.length };
 }
 
+export interface StockPnlLedgerRow {
+  rec: AccountingRecord;
+  amount: number;
+  /** 含期初在内的累计（这一行为止） */
+  running: number;
+  /** 是否期初基准行（itemName 含「期初结转」） */
+  opening: boolean;
+}
+
+export interface StockPnlLedger {
+  /** 期初基准合计（默认 0；账本里有「期初结转 · 总盈亏」锚定流水时即那笔） */
+  opening: number;
+  /** 全部盈亏流水（含期初），按日期升序 */
+  rows: StockPnlLedgerRow[];
+  /** 期初之后各笔的净增减 */
+  detailSum: number;
+  /** 全部累计 = opening + detailSum */
+  final: number;
+  /** 差额法总盈亏（权威口径） */
+  total: number;
+  /** 累计与总盈亏是否对平（差不足一分） */
+  reconciles: boolean;
+}
+
+/**
+ * 股票盈亏账本（2026-11-30 用户要求）：明细**以账本里的期初锚为起点**向上累加，不做「从 0 开始」——
+ * 从 0 起增看不出期初那笔历史亏损，对不上总盈亏也就无从判断。期初 = itemName 含「期初结转」的
+ * 流水合计；逐行给出累计，末行累计应与差额法总盈亏相等（reconciles 即这件事的判定）。
+ * 手续费是现金调整的差额，属于盈亏明细的一行，照常计入累计。
+ */
+export function stockPnlLedger(data: AccountingData): StockPnlLedger {
+  const recs = stockPnlRecords(data.records).slice().sort((a, b) => {
+    const da = spendDayOf(a) ?? '';
+    const db = spendDayOf(b) ?? '';
+    if (da !== db) return da < db ? -1 : 1;
+    return String(a.timestamp ?? '').localeCompare(String(b.timestamp ?? ''));
+  });
+  let opening = 0;
+  let detailSum = 0;
+  let running = 0;
+  const rows: StockPnlLedgerRow[] = [];
+  for (const rec of recs) {
+    const amount = recordAmount(rec);
+    const isOpening = (rec.itemName ?? '').includes('期初结转');
+    if (isOpening) opening += amount;
+    else detailSum += amount;
+    running += amount;
+    rows.push({ rec, amount, running, opening: isOpening });
+  }
+  const total = stockTotalPnl(data).pnl;
+  return { opening, rows, detailSum, final: running, total, reconciles: Math.abs(running - total) < 0.01 };
+}
+
 export function stockPnlRecords(records: AccountingRecord[], year?: string, month?: string): AccountingRecord[] {
   return (records ?? [])
     .filter((r) => {

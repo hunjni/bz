@@ -41,11 +41,17 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
     expect(ui).toContain('将记手续费 ${money(fee)}（计入亏损）');
   });
 
-  it('收益页：手续费汇总单列、亏损含手续费、口径来自纯函数；买卖划转可撤销', () => {
+  it('收益页：手续费汇总单列、亏损含手续费、盈亏与买卖分段、盈亏自期初累加并对账', () => {
     expect(ui).toContain('const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data)');
+    expect(ui).toContain('const ledger = stockPnlLedger(data)');
     expect(ui).toContain('手续费汇总：${feeCount} 笔');
     expect(ui).toContain('（含手续费 ${money(feeTotal)}）');
-    expect(ui).toContain('买入出手 / 卖出回款是现金与持仓之间的划转，不计盈亏');
+    // 买卖明细单独成段，不与盈亏混排
+    expect(ui).toContain('买卖明细（现金 ⇄ 持仓的划转，不计盈亏');
+    expect(ui).toContain('盈亏明细（自期初 ${money(ledger.opening)} 起累加）');
+    // 盈亏明细逐行带累计，并与总盈亏对账
+    expect(ui).toContain('bz-acc-pnl-run');
+    expect(ui).toContain('＝ 总盈亏 ✓');
     expect(ui).toContain('await reverseStockFlow(flow.id)');
     expect(callbacks("label: buy ? '撤销这笔买入' : '撤销这笔卖出'")).toBe(1);
   });
