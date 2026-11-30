@@ -21,6 +21,7 @@ import { uiChoice } from '../core/ui/choice';
 import { uiSuggest } from '../core/ui/suggest';
 import { uiEmpty } from '../core/ui/empty';
 import { attachItemActions } from '../core/item-actions';
+import type { ItemAction } from '../core/item-actions';
 import { fileIfExists } from '../recap/aggregate';
 import { accountingFilePath, initAccountingStore, loadAccounting } from './data';
 import { runLegacyImport, LEGACY_LEDGER_PATH } from './import';
@@ -63,6 +64,8 @@ import {
   spendYears,
   spendCategoryRecords,
   spendIncomeCategoryRecords,
+  channelMonthRecords,
+  hasOpenPending,
   stockTotalPnl,
   investPnlStats,
   investPnlRecordsOf,
@@ -302,10 +305,10 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
     ? month.groups
         .slice(0, 6)
         .map(
-          (g) => `<div class="bz-acc-mrow">
+          (g) => `<button class="bz-acc-mrow" data-acc-mrow="${esc(g.channel)}" title="查看明细">
             <span class="bz-acc-mname">${esc(g.channel)}</span>
             <span class="bz-acc-mamt">${esc(money(g.amount))}</span>
-          </div>`
+          </button>`
         )
         .join('') + (month.groups.length > 6 ? `<div class="bz-acc-more">其余 ${month.groups.length - 6} 个账户 ${esc(money(month.groups.slice(6).reduce((s, g) => s + g.amount, 0)))}</div>` : '')
     : `<div class="bz-acc-none">本月还没有支出</div>`;
@@ -427,6 +430,13 @@ function wireContent(app: App, data: AccountingData): void {
   // 待扣款分组行（花呗 19 笔 ¥…）点击 = 打开按该支付方式筛好的扣款管理（2026-11-28 用户要求）
   host.querySelectorAll('[data-acc-pmethod]').forEach((el) => {
     el.addEventListener('click', () => void openPendingManager(app, (el as HTMLElement).dataset.accPmethod));
+  });
+  // 本月消费分组行（余额宝 ¥…）点击 = 该账户当月的支出明细（2026-11-28 用户要求：对账要看构成，
+  // 「本月消费」与「待扣款」本来就不该相等——差在哪些笔还没扣，明细里一眼能看到）
+  host.querySelectorAll<HTMLElement>('[data-acc-mrow]').forEach((el) => {
+    el.addEventListener('click', () => {
+      void openChannelMonthDetail(app, el.dataset.accMrow ?? '', todayKey().slice(0, 7));
+    });
   });
   host.querySelectorAll<HTMLElement>('[data-acc-record-id]').forEach((el) => {
     const id = (el as HTMLElement).dataset.accRecordId ?? '';
@@ -1452,9 +1462,53 @@ export async function openAccountDetail(app: App, account: string): Promise<void
   const { close } = uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: `${account} · 资金变动` });
 }
 
+/** 某月某资金账户的支出明细（总览「本月消费」分组行点开，2026-11-28 用户要求）。
+ *  每行标出这笔是否还没扣（花呗/先用后付等延迟扣款）——「本月消费」含未扣的、待扣款只含未扣的，
+ *  两边差多少由哪些笔构成，在这里一眼可见。 */
+async function openChannelMonthDetail(app: App, channel: string, yearMonth: string): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const records = channelMonthRecords(data.records, channel, yearMonth);
+  const box = document.createElement('div');
+  box.className = 'bz-acc-detail';
+  const balance = document.createElement('div');
+  balance.className = 'bz-acc-detail-balance';
+  const label = document.createElement('span');
+  label.textContent = `${records.length} 笔 · 合计`;
+  const total = document.createElement('b');
+  total.textContent = money(records.reduce((s, r) => s + recordAmount(r), 0));
+  balance.replaceChildren(label, total);
+  box.appendChild(balance);
+  const list = document.createElement('div');
+  list.className = 'bz-acc-detail-list';
+  if (!records.length) {
+    list.appendChild(uiEmpty({ icon: 'wallet', title: '这个账户本月没有支出' }));
+  } else {
+    for (const r of records) {
+      const row = document.createElement('div');
+      row.className = 'bz-acc-detail-row';
+      const d = document.createElement('span');
+      d.className = 'bz-acc-detail-date';
+      d.textContent = r.date ?? '';
+      const w = document.createElement('span');
+      w.className = 'bz-acc-detail-what';
+      const pending = hasOpenPending(r.id, data.pendingDeductions);
+      w.textContent =
+        `${r.itemName ?? ''}${r.subCategory ? ' · ' + r.subCategory : ''}` +
+        (pending ? `（${r.paymentMethod ?? '延迟扣款'} · 未扣）` : '');
+      const a = document.createElement('span');
+      a.className = 'bz-acc-detail-amt';
+      a.textContent = '−' + money(recordAmount(r));
+      row.append(d, w, a);
+      list.appendChild(row);
+    }
+  }
+  box.appendChild(list);
+  uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: `${channel} · ${yearMonth} 支出` });
+}
+
 /** 删除一笔流水（可逆）：确认 → 回滚 → notifyUndo */
-async function confirmDeleteRecord(app: App, rec: AccountingRecord): Promise<void> {
-  const res = await openFlowDialog({
+async function confirmDeleteRecord(app: App, rec: AccountingRecord): Promise<void> {  const res = await openFlowDialog({
     title: '删除这笔流水？',
     message: `${rec.date ?? ''} ${rec.itemName ?? ''} ${money(recordAmount(rec))}\n关联的余额变动与待扣款一并回滚，删错可以撤销。`,
     actions: [
@@ -1836,10 +1890,26 @@ export async function openSpendCategoryDetail(
       a.className = 'bz-acc-detail-amt';
       a.textContent = (kind === '收入' ? '+' : '−') + money(recordAmount(r));
       row.append(cb, d, w, a);
-      // 行右键/长按（2026-11-28 用户要求）：改金额 / 删除明细（只删记录不动余额，统计即时归零）
-      attachItemActions(row, [
+      // 行右键/长按（2026-11-28 用户要求）：改金额 / 删除。
+      // 未扣的延迟扣款流水**只能全链路删**（2026-11-28 对账事故）：只删明细会把待扣留成孤儿，
+      // 统计与待扣两边永久对不上——那正是当时「余额宝 ≠ 花呗待扣」的残渣来源。
+      const openPending = hasOpenPending(r.id, data.pendingDeductions);
+      const actions: ItemAction[] = [
         { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, r, render) },
-        {
+      ];
+      if (openPending) {
+        actions.push({
+          icon: 'trash-2', label: '删除记账（含未扣待扣）', kind: 'danger',
+          onClick: () => {
+            void (async () => {
+              await confirmDeleteRecord(app, r);
+              await render();
+              onChanged?.();
+            })();
+          },
+        });
+      } else {
+        actions.push({
           icon: 'trash-2', label: '删除明细（不动余额）', kind: 'danger',
           onClick: () => {
             void (async () => {
@@ -1872,8 +1942,9 @@ export async function openSpendCategoryDetail(
               onChanged?.();
             })();
           },
-        },
-      ], { sheetTitle: r.itemName ?? '', sheetSub: `${r.date ?? ''} · ${money(recordAmount(r))}` });
+        });
+      }
+      attachItemActions(row, actions, { sheetTitle: r.itemName ?? '', sheetSub: `${r.date ?? ''} · ${money(recordAmount(r))}` });
       list.appendChild(row);
     }
     syncBtn();

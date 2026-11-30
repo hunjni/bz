@@ -21,6 +21,8 @@ import {
   spendMonths,
   spendYears,
   spendCategoryRecords,
+  channelMonthRecords,
+  hasOpenPending,
 } from '../../src/accounting/stats';
 import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
 
@@ -111,6 +113,28 @@ describe('消费面（发生日口径）', () => {
     expect(groups[0]).toEqual({ channel: '余额宝', amount: 12.5 });
     expect(groups[1]).toEqual({ channel: '建行活期存款', amount: 7 });
     expect(groups[2]).toEqual({ channel: '未记账户', amount: 5 });
+  });
+
+  it('channelMonthRecords：分组行点开的明细与分组金额同源（同月同渠道，收入/撤销/投资/跨月都不混）', () => {
+    const rows = channelMonthRecords(records, '余额宝', '2026-11');
+    expect(rows.map((r) => r.amount)).toEqual([10, 2.5]);
+    expect(channelMonthRecords(records, '余额宝', '2026-11').reduce((s, r) => s + recordAmount(r), 0)).toBeCloseTo(12.5);
+    expect(channelMonthRecords(records, '未记账户', '2026-11').map((r) => r.amount)).toEqual([5]);
+    expect(channelMonthRecords(records, '余额宝', '2026-10').map((r) => r.amount)).toEqual([100]);
+  });
+});
+
+describe('未扣待扣守卫（hasOpenPending）', () => {
+  it('只认 pending：已扣/已取消都不算未扣；别的流水的待扣不串', () => {
+    const list = [
+      pend({ recordId: 'a', status: 'pending' }),
+      pend({ recordId: 'b', status: 'deducted' }),
+      pend({ recordId: 'c', status: 'cancelled', cancelledDate: '2026-11-02' }),
+    ];
+    expect(hasOpenPending('a', list)).toBe(true);
+    expect(hasOpenPending('b', list)).toBe(false);
+    expect(hasOpenPending('c', list)).toBe(false);
+    expect(hasOpenPending('d', list)).toBe(false);
   });
 });
 

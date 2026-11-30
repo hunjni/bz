@@ -247,6 +247,29 @@ export function monthSpendByChannel(records: AccountingRecord[], yearMonth: stri
   return { groups, total };
 }
 
+/**
+ * 某月某支付渠道的支出流水（总览「本月消费」分组行点开看明细；口径与 monthSpendByChannel 同源）。
+ * 用途是让人自己核对「本月消费」与「待扣款」为什么对不上：同一行里能看出哪些还没扣。
+ */
+export function channelMonthRecords(
+  records: AccountingRecord[],
+  channel: string,
+  yearMonth: string
+): AccountingRecord[] {
+  return (records ?? []).filter((r) => {
+    const day = spendDayOf(r);
+    if (!isCountable(r) || r.category !== '支出' || isInvestmentRecord(r) || day === null) return false;
+    if (day.slice(0, 7) !== yearMonth) return false;
+    return (String(r.paymentChannel ?? '').trim() || '未记账户') === channel;
+  });
+}
+
+/** 这笔流水还有没有「没扣」的延迟扣款（未扣的花呗之类）。
+ *  只删明细会把待扣留成孤儿（2026-11-28 对账事故的残渣就是这样来的），UI 据此只给全链路删除。 */
+export function hasOpenPending(recordId: string, pendings: PendingDeduction[]): boolean {
+  return (pendings ?? []).some((p) => p.recordId === recordId && p.status === 'pending');
+}
+
 /* ---------- 消费汇总（年报/月报：总额 + 主分类明细；2026-11-28 用户要求） ---------- */
 
 export interface CategorySpend {
