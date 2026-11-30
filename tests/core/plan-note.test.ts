@@ -413,6 +413,9 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
       '- [x] 今天到期的叶 #计划/阅读 🛫 2026-11-21 📅 2026-11-21 ⏰ 2026-11-21 10:00',
     ].join('\n'));
     expect(done[0].completedAt).toBe('2026-11-21');
+    // 展示文本剥干净（含 ⏰ 与时分）——定点回写按它匹配，残留一段就翻不动
+    expect(done[0].text).toBe('今天勾的逾期叶');
+    expect(done[0].raw).toBe('今天勾的逾期叶 #计划/阅读 🛫 2026-11-20 📅 2026-11-20 ⏰ 2026-11-21 15:56');
     expect(isPoolRowVisible(done[0], '2026-11-21')).toBe(true);
     expect(isPoolRowVisible(done[1], '2026-11-21')).toBe(false);
     expect(isPoolRowVisible(done[2], '2026-11-21')).toBe(true);
@@ -434,6 +437,18 @@ describe('任务池解析与定点回写（ADR-0297 补记）', () => {
     expect(setPoolCheckState(overdue, '2026-11-11', '重读', true).flipped).toBe(true);
     const doneOld = '- [x] 重读 #计划/阅读 🛫 2026-11-10 📅 2026-11-10';
     expect(setPoolCheckState(doneOld, '2026-11-11', '重读', false).flipped).toBe(false);
+  });
+
+  it('setPoolCheckState：当天勾掉的叶（⏰=当天、到期日不是今天）能取消勾选——可见性看完成时刻，回写也要看（ADR-0301 补记）', () => {
+    const doneToday = '- [x] 提前做完的叶 #计划/阅读 🛫 2026-11-25 📅 2026-11-25 ⏰ 2026-11-21 09:30';
+    // 今天 11-21：到期日在未来，只因今天勾掉才出现在今日叶子里——界面上看得见，就得能取消
+    expect(isPoolRowVisible(parsePoolTasksAll(doneToday)[0], '2026-11-21')).toBe(true);
+    const r = setPoolCheckState(doneToday, '2026-11-21', '提前做完的叶', false);
+    expect(r.flipped).toBe(true);
+    expect(r.content).toBe('- [ ] 提前做完的叶 #计划/阅读 🛫 2026-11-25 📅 2026-11-25 ⏰ 2026-11-21 09:30');
+    // 昨天勾掉的不在今日叶子里，照旧不碰
+    const doneYesterday = doneToday.replace('2026-11-21 09:30', '2026-11-20 09:30');
+    expect(setPoolCheckState(doneYesterday, '2026-11-21', '提前做完的叶', false).flipped).toBe(false);
   });
 
   it('setPoolCheckState：文本不在今日任务里 → 原样', () => {

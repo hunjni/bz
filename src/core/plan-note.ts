@@ -49,7 +49,10 @@ export interface PlanCheckRow {
 }
 
 /** 行尾元数据：`#标签`、`🛫/⏳/⛔/📅 日期`（Tasks 风格，PlanFlow 只写 🛫/📅；u 旗标让星平面 emoji 在字符类里整字匹配） */
-const META_TAIL_RE = /(\s+#\S+|\s+[🛫⏳⛔📅]\s*\d{4}-\d{2}-\d{2})+$/u;
+// 行尾元数据：`#标签` 与 🛫/⏳/⛔/📅 日期，⏰ 完成时刻另带可选时分（`⏰ 2026-11-21 15:56`）。
+// ⏰ 必须在列表里：2026-11-22 加「完成当日可见」时只补了提取、漏了剥离，已勾行的展示文本
+// 会整段残留标签与日期，定点回写按展示文本匹配就永远对不上（看得见、翻不动）。
+const META_TAIL_RE = /(\s+#\S+|\s+[🛫⏳⛔📅⏰]\s*\d{4}-\d{2}-\d{2}(?:\s*\d{2}:\d{2})?)+$/u;
 
 /**
  * 结构化解析打卡小节（node 可测）：小节内复选框行逐条收（`- [x]`/`* [X]`，缩进保留判定交给
@@ -154,9 +157,9 @@ export function isPoolRowVisible(
 }
 
 /**
- * 任务池定点回写（纯函数，node 可测）：把**今日叶子**（到期=date 或顺延未勾）且展示文本等于
- * text 的行翻成 checked——只动勾选括号，其余字节不动；不增删行。语义与 setPlanCheckState 一致，
- * 只是范围过滤多一道「今日叶子」判定（任务.md 是全量任务池，只准碰今天的活）。
+ * 任务池定点回写（纯函数，node 可测）：把**今日叶子**（到期=date、顺延未勾，或当天勾掉的）且
+ * 展示文本等于 text 的行翻成 checked——只动勾选括号，其余字节不动；不增删行。语义与
+ * setPlanCheckState 一致，只是范围过滤多一道「今日叶子」判定（任务.md 是全量任务池，只准碰今天的活）。
  */
 export function setPoolCheckState(
   tasksMd: string,
@@ -175,6 +178,9 @@ export function setPoolCheckState(
       checked: cb.checked,
       start: cb.tail.match(POOL_START_RE)?.[1] ?? null,
       due: cb.tail.match(POOL_DUE_RE)?.[1] ?? null,
+      // 与 parsePoolTasksAll 同口径：当天勾掉的叶靠它留在今日叶子里——可见性认它，回写就得一样认，
+      // 否则这类叶子看得见却翻不动（勾错了个到期日不在今天的任务，就再也取消不了）
+      completedAt: cb.tail.match(POOL_DONE_RE)?.[1] ?? null,
     };
     if (!isPoolRowVisible(row, date)) continue;
     if (cb.checked === checked) return { content: tasksMd, flipped: false };
