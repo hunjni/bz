@@ -141,6 +141,19 @@ describe('openTermNote（bz-knowledge-note-term 命令：MarkdownView 类右值 
     expect((document.getElementById('lit-term-input') as HTMLInputElement).value).toBe('');
     expect(noteGen.generateTermDraft).not.toHaveBeenCalled();
   });
+
+  it('空名词 + summary（ADR-0304）：不读视图——选区不回落成名词、当前笔记不作来源候选，正文照常终稿预填', async () => {
+    const app = setupApp({ editor: { getSelection: () => '编辑器里碰巧选中的一段话' }, file: { path: '笔记/别的.md', extension: 'md' } });
+
+    openTermNote(app, '', { summary: '外部终稿正文' });
+
+    await vi.waitFor(() => expect(document.getElementById('knowledge-term-popup')!.style.display).toBe('flex'));
+    expect(app.workspace.getActiveViewOfType).not.toHaveBeenCalled(); // summary 在手，连视图都不读
+    expect((document.getElementById('lit-term-input') as HTMLInputElement).value).toBe(''); // 名词保持空，待手填
+    await vi.waitFor(() => expect(document.getElementById('lit-term-preview')!.style.display).toBe('flex'));
+    expect(document.getElementById('lit-term-content')!.textContent).toBe('外部终稿正文'); // 正文照常终稿成立
+    expect(noteGen.generateTermDraft).not.toHaveBeenCalled();
+  });
 });
 
 describe('openPassageNote / openImageNote（bz-knowledge-note-passage / -image 命令，issue 326）', () => {

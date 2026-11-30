@@ -99,6 +99,8 @@ export function openKnowledgeAddTask(app: App, prefill?: { url: string; title?: 
  * 以该笔记为可选「来源」（内部笔记方向），可一键清除；主窗「名词」按钮入口不带上下文、不预填。
  * opts（issue 329 预填扩展）：显式 opts.source 优先于「当前笔记」候选；既有调用（无 opts）零变化。
  * opts.summary（ADR-0286 weave 查词写入）：名词态正文预填——视为已生成终稿，预览直接成立，不跑生成 AI。
+ *   ADR-0304：带 summary 的交接是纯程序化终稿通道——名词空就空着待手填（weave AI 拟题失败的回落形态），
+ *   不回落读编辑器选区、也不取「当前笔记」作来源候选；确认写入仍强制名词非空（ADR-0143 口径不动）。
  */
 export function openTermNote(app: App, term?: string, opts?: KnowledgeEntryPrefill): void {
   ensureKnowledge(app);
@@ -109,7 +111,8 @@ export function openTermNote(app: App, term?: string, opts?: KnowledgeEntryPrefi
   // ticket 138 §1.1：getActiveViewOfType 内部做 view instanceof type，右值必须是类（MarkdownView），
   // 传字符串会在真实 Obsidian 抛 TypeError（测试 mock 掩盖）；选区空则 undefined → 空输入框手填。
   // 显式 term（程序化入口）不读视图；命令入口（无参）才取「当前笔记」作来源预填候选（ADR-0116）。
-  if (!t) {
+  // ADR-0304：summary 在手时连视图都不读——空名词保持空（待手填），来源只认显式 opts.source。
+  if (!t && !opts?.summary?.trim()) {
     const view = app.workspace.getActiveViewOfType(MarkdownView);
     t = view?.editor?.getSelection()?.trim() || undefined;
     if (!src) {
