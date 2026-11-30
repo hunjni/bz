@@ -20,8 +20,9 @@ import { uiSelect } from '../core/ui/select';
 import { uiChoice } from '../core/ui/choice';
 import { uiSuggest } from '../core/ui/suggest';
 import { uiEmpty } from '../core/ui/empty';
-import { attachItemActions } from '../core/item-actions';
+import { attachItemActions, openItemSheet } from '../core/item-actions';
 import type { ItemAction } from '../core/item-actions';
+import { isMobileEnv } from '../core/mobile';
 import { fileIfExists } from '../recap/aggregate';
 import { accountingFilePath, initAccountingStore, loadAccounting } from './data';
 import { runLegacyImport, LEGACY_LEDGER_PATH } from './import';
@@ -1096,9 +1097,7 @@ export async function openAdjustDialog(app: App, presetAccount?: string, onDone?
     const d = await loadAccounting();
     curBalance = Number(d.accounts[cur] ?? 0) || 0;
     balanceInp.value = String(d.accounts[cur] ?? 0);
-    hint.textContent = cur === '股票'
-      ? '股票账户的金额调整记为手续费：现金少于账面的差额进「手续费汇总」并计入亏损；现金调增记为手续费退回'
-      : '';
+    hint.textContent = cur === '股票' ? '差额记为手续费（计入亏损）；调增记为退回' : '';
     syncPreview();
   }
   void syncBalance();
@@ -2363,12 +2362,15 @@ export async function openStockDetail(app: App): Promise<void> {
     bVal.textContent = money(stock.value);
     head.replaceChildren(bLabel, bVal);
 
-    // 现金 / 持仓 两桶（右键菜单挂桶上）
+    // 现金 / 持仓 两桶（桌面：左键主操作 + 右键菜单；手机：点一下直接弹操作抽屉——
+    // 手机上既没有右键、长按也是隐形的，2026-11-30 用户要求手机端好操作）
     buckets.replaceChildren();
     const mkBucket = (kind: '现金' | '持仓', amount: number, onClick: () => void): HTMLElement => {
       const row = document.createElement('button');
       row.className = 'bz-acc-statcard';
-      row.title = '点击快捷操作，右键更多操作';
+      const actions = stockMenu(kind).actions;
+      const sheetOpts = { sheetTitle: kind, sheetSub: money(amount), sheetClass: 'bz-acc-sheet' };
+      row.title = isMobileEnv() ? '点一下看全部操作' : '点击快捷操作，右键更多操作';
       const t = document.createElement('div');
       t.className = 'bz-acc-statcard-title';
       t.textContent = kind;
@@ -2376,8 +2378,11 @@ export async function openStockDetail(app: App): Promise<void> {
       v.className = 'bz-acc-report-hero-num';
       v.textContent = money(amount);
       row.append(t, v);
-      row.addEventListener('click', onClick);
-      attachItemActions(row, stockMenu(kind).actions, { sheetTitle: kind, sheetSub: money(amount), sheetClass: 'bz-acc-sheet' });
+      row.addEventListener('click', () => {
+        if (isMobileEnv()) { openItemSheet(actions, sheetOpts); return; }
+        onClick();
+      });
+      attachItemActions(row, actions, sheetOpts);
       return row;
     };
     buckets.append(
@@ -2517,23 +2522,26 @@ export async function openStockDetail(app: App): Promise<void> {
       }
       statsBox.appendChild(el);
     };
-    statRow(`总盈亏 = 汇总 ${money(tot.worth)} − 累计净转入 ${money(tot.invested)}`, `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0);
-    statRow(`手续费汇总：${feeCount} 笔（计入亏损）`, `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`, feeTotal < 0);
-    // 明细汇总 vs 总盈亏：两条路算同一件事，对不上就是有账没记进明细（或明细里多算了）
+    // 统计行压短：手机上标签过长会折成两三行（2026-11-30 用户要求「简洁明了」）——
+    // 口径算式留在括号里，主数值靠右，一眼可比
+    statRow(`总盈亏（汇总 − 净转入）`, `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0);
+    statRow(`汇总 ${money(tot.worth)} − 净转入 ${money(tot.invested)}`);
+    statRow(`手续费 ${feeCount} 笔（计入亏损）`, `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`, feeTotal < 0);
+    // 明细累计 vs 总盈亏：两条路算同一件事，对不上就是有账没记进明细（或明细里多算了）
     statRow(
-      `盈亏明细累计 = 期初 ${money(ledger.opening)} + 增减 ${money(ledger.detailSum)}`,
-      `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))}${ledger.reconciles ? ' ＝ 总盈亏 ✓' : ` ≠ 总盈亏（差 ${money(ledger.final - ledger.total)}）`}`,
+      `明细累计（期初 ${money(ledger.opening)}）`,
+      `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))}${ledger.reconciles ? ' ✓ 与总盈亏一致' : ` ✗ 差 ${money(ledger.final - ledger.total)}`}`,
       ledger.final >= 0
     );
-    statRow(`流水口径：盈利 ${money(profit)} · 亏损 ${money(loss)}（含手续费 ${money(feeTotal)}）`);
+    statRow(`流水口径：盈利 ${money(profit)} · 亏损 ${money(loss)}（含手续费）`);
     const sectionHead = (title: string): void => {
       const h = document.createElement('div');
       h.className = 'bz-acc-grouph';
       h.textContent = title;
       list.appendChild(h);
     };
-    // ---- 段一：盈亏明细（自期初起累加，每行带累计，末行累计 = 总盈亏）----
-    sectionHead(`盈亏明细（自期初 ${money(ledger.opening)} 起累加）`);
+    // ---- 段一：盈亏明细（自期初起累加；累计做成名称下的小字，手机窄屏不挤列）----
+    sectionHead(`盈亏明细 · 自期初 ${money(ledger.opening)} 累加`);
     if (!ledger.rows.length) {
       const tip = document.createElement('div');
       tip.className = 'bz-acc-none';
@@ -2547,20 +2555,23 @@ export async function openStockDetail(app: App): Promise<void> {
           ? `期初结转（${rec.date ?? ''}）`
           : isFee ? (item.amount < 0 ? '手续费' : '手续费退回') : rec.itemName ?? '';
         const row = document.createElement('div');
-        row.className = 'bz-acc-detail-row bz-acc-pnl-row' + (item.amount >= 0 ? ' is-in' : '');
+        row.className = 'bz-acc-detail-row' + (item.amount >= 0 ? ' is-in' : '');
         const d = document.createElement('span');
         d.className = 'bz-acc-detail-date';
         d.textContent = rec.date ?? '';
+        // 名称 + 累计同在一格：窄屏也不多占一列，读时「金额 → 累计」顺着看下去
+        const mid = document.createElement('div');
         const w = document.createElement('span');
         w.className = 'bz-acc-detail-what';
         w.textContent = text;
-        const a = document.createElement('span');
-        a.className = 'bz-acc-detail-amt';
-        a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
         const run = document.createElement('span');
         run.className = 'bz-acc-pnl-run';
         run.textContent = item.running >= 0 ? `累计 +${money(item.running)}` : `累计 −${money(-item.running)}`;
-        row.append(d, w, a, run);
+        mid.append(w, run);
+        const a = document.createElement('span');
+        a.className = 'bz-acc-detail-amt';
+        a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
+        row.append(d, mid, a);
         // 期初锚只读（它是基准，删掉整个对账就塌了）；其余盈亏行挂改金额/删除记账
         if (!item.opening) {
           attachItemActions(row, [
@@ -2605,7 +2616,7 @@ export async function openStockDetail(app: App): Promise<void> {
     const buys = stockFlows.filter((t) => t.type === 'stock_buy');
     const sells = stockFlows.filter((t) => t.type === 'stock_sell');
     const flowSum = (arr: TransferRecord[]) => arr.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    sectionHead(`买卖明细（现金 ⇄ 持仓的划转，不计盈亏：买入 ${buys.length} 笔 ${money(flowSum(buys))} · 卖出 ${sells.length} 笔 ${money(flowSum(sells))}）`);
+    sectionHead(`买卖明细 · 不计盈亏（买 ${buys.length} 笔 ${money(flowSum(buys))} / 卖 ${sells.length} 笔 ${money(flowSum(sells))}）`);
     if (!stockFlows.length) {
       const tip = document.createElement('div');
       tip.className = 'bz-acc-none';
@@ -2685,7 +2696,7 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
   box.className = 'bz-acc-form';
   const head = document.createElement('div');
   head.className = 'bz-acc-pending-meta';
-  head.textContent = '输入调整后的持仓总额；差额自动记股票收入（增值）或股票支出（减值）';
+  head.textContent = '填调整后的持仓总额，差额自动记盈亏';
   box.appendChild(head);
   const totalInp = uiInput({ type: 'number', value: cur.toFixed(2), placeholder: '调整后的持仓总额' });
   box.appendChild(uiField({ label: '调整后持仓金额', control: totalInp, desc: `当前持仓 ${money(cur)}` }));
@@ -2773,8 +2784,8 @@ export async function openStockSellDialog(app: App, onDone?: () => void | Promis
     const cut = Math.min(nb, stock.cost);
     preview.textContent =
       `现金 ${money(stock.cash)} → ${money(stock.cash + nb)}；持仓 ${money(stock.cost)} → ${money(stock.cost - cut)}` +
-      (cut < nb ? `（持仓只有 ${money(stock.cost)}，超出部分只进现金）` : '') +
-      '；汇总不变，不计盈亏';
+      (cut < nb ? '（超出只进现金）' : '') +
+      '；汇总不变';
   };
   amountInp.addEventListener('input', syncPreview);
   const notesInp = uiInput({ placeholder: '说明（可选）' });
@@ -2837,7 +2848,7 @@ export async function openStockBuyDialog(app: App, onDone?: () => void | Promise
   box.className = 'bz-acc-form';
   const head = document.createElement('div');
   head.className = 'bz-acc-pending-meta';
-  head.textContent = '买入金额从股票现金扣除、持仓等额增加；这是现金与持仓之间的划转，不计盈亏（盈亏只在「持仓 → 更改金额」里记）';
+  head.textContent = '现金扣、持仓加；不计盈亏';
   box.appendChild(head);
   const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
   box.appendChild(uiField({ label: '买入金额（从股票现金扣除）', control: amountInp, desc: `当前现金 ${money(cash)}` }));

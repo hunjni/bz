@@ -37,23 +37,47 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
 
   it('现金桶「更改金额」标明记手续费，走 adjustBalance（股票账户的差额在 ops 里记成手续费）', () => {
     expect(callbacks("label: '更改金额（记手续费）', onClick: () => void openAdjustDialog(app, '股票', render)")).toBe(1);
-    expect(ui).toContain('股票账户的金额调整记为手续费');
+    expect(ui).toContain('差额记为手续费（计入亏损）');
     expect(ui).toContain('将记手续费 ${money(fee)}（计入亏损）');
   });
 
-  it('收益页：手续费汇总单列、亏损含手续费、盈亏与买卖分段、盈亏自期初累加并对账', () => {
+  it('收益页：手续费单列、亏损含手续费、盈亏与买卖分段、盈亏自期初累加并对账', () => {
     expect(ui).toContain('const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data)');
     expect(ui).toContain('const ledger = stockPnlLedger(data)');
-    expect(ui).toContain('手续费汇总：${feeCount} 笔');
-    expect(ui).toContain('（含手续费 ${money(feeTotal)}）');
+    expect(ui).toContain('手续费 ${feeCount} 笔（计入亏损）');
+    expect(ui).toContain('（含手续费）');
     // 买卖明细单独成段，不与盈亏混排
-    expect(ui).toContain('买卖明细（现金 ⇄ 持仓的划转，不计盈亏');
-    expect(ui).toContain('盈亏明细（自期初 ${money(ledger.opening)} 起累加）');
+    expect(ui).toContain('买卖明细 · 不计盈亏（买 ');
+    expect(ui).toContain('盈亏明细 · 自期初 ${money(ledger.opening)} 累加');
     // 盈亏明细逐行带累计，并与总盈亏对账
     expect(ui).toContain('bz-acc-pnl-run');
-    expect(ui).toContain('＝ 总盈亏 ✓');
+    expect(ui).toContain('✓ 与总盈亏一致');
     expect(ui).toContain('await reverseStockFlow(flow.id)');
     expect(callbacks("label: buy ? '撤销这笔买入' : '撤销这笔卖出'")).toBe(1);
+  });
+});
+
+/* 2026-11-30 用户要求：手机端也要好用——点击即出操作、窄屏不挤列、文案短 */
+describe('手机端可用性（简洁 + 点击可达）', () => {
+  it('手机点桶直接弹操作抽屉（不靠右键/长按这种隐形的入口），桌面仍保留单击主操作', () => {
+    expect(ui).toContain('if (isMobileEnv()) { openItemSheet(actions, sheetOpts); return; }');
+    expect(ui).toContain("row.title = isMobileEnv() ? '点一下看全部操作'");
+    expect(ui).toMatch(/import \{ attachItemActions, openItemSheet \} from '\.\.\/core\/item-actions'/);
+    expect(ui).toMatch(/import \{ isMobileEnv \} from '\.\.\/core\/mobile'/);
+  });
+
+  it('累计做成名称下的小字，不再多占一列（手机 343px 宽四列会把金额挤换行）', () => {
+    expect(ui).not.toContain('bz-acc-pnl-row');
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).not.toContain('.bz-acc-pnl-row');
+    expect(css).toMatch(/\.bz-acc-pnl-run \{ display: block;/);
+  });
+
+  it('新增文案都短（弹窗说明不超过一句短话，便于手机上不折成多行）', () => {
+    expect(ui).toContain("head.textContent = '现金扣、持仓加；不计盈亏';");
+    expect(ui).toContain("head.textContent = '填调整后的持仓总额，差额自动记盈亏';");
+    expect(ui).toContain("? '差额记为手续费（计入亏损）；调增记为退回'");
+    expect(ui).toContain("'；汇总不变';");
   });
 });
 
