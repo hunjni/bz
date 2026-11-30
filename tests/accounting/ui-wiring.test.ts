@@ -1,0 +1,44 @@
+// @vitest-environment node
+/**
+ * 记账 UI 的「弹窗自身回刷」接线（读源码文本断言）。
+ *
+ * 2026-11-30 用户报障「股票卖出之后持仓金额没有变化」：数据其实扣了持仓（292,223.90 →
+ * 143,645.80），但股票明细弹窗里的数字停在卖出前——`refreshPanel()` 只重画背后的总览面板，
+ * 不会重画这个弹窗。修法是给四个改动弹窗一个 `onDone` 回调，股票明细把自己的 `render` 传进去。
+ *
+ * 这类弹窗没有 DOM 级测试，按仓库惯例用源码文本守卫把接线钉死：改签名/漏传回调会直接红。
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ui = readFileSync(join(process.cwd(), 'src/accounting/ui.ts'), 'utf8');
+
+const callbacks = (name: string): number => ui.split(name).length - 1;
+
+describe('股票明细弹窗（openStockDetail）的改动入口', () => {
+  it('四个改动弹窗都接受 onDone，且成功后回调（失败/取消不回调）', () => {
+    for (const fn of [
+      'openTransferDialog',
+      'openAdjustDialog',
+      'openManualTransferDialog',
+      'openStockHoldingAdjustDialog',
+      'openStockSellDialog',
+    ]) {
+      const at = ui.indexOf(`export async function ${fn}(`);
+      expect(at, `${fn} 找不到声明`).toBeGreaterThanOrEqual(0);
+      const line = ui.slice(at, ui.indexOf('\n', at));
+      expect(line, `${fn} 缺 onDone 参数`).toContain('onDone?: () => void | Promise<void>');
+    }
+    // 转账/调余额/补录各 1 处；持仓调整与卖出各 2 处（成功 + 撤销恢复）
+    expect(callbacks('await onDone?.()')).toBeGreaterThanOrEqual(7);
+  });
+
+  it('股票明细里的每个入口都把 render 传进去（卖出后持仓/现金/汇总立刻重算）', () => {
+    expect(callbacks('openStockSellDialog(app, render)')).toBeGreaterThanOrEqual(2); // 持仓右键 + 底部卖出钮
+    expect(callbacks('openStockHoldingAdjustDialog(app, render)')).toBeGreaterThanOrEqual(2); // 右键 + 持仓桶点击
+    expect(callbacks("openTransferDialog(app, { from: '股票' }, render)")).toBeGreaterThanOrEqual(3); // 底部钮 + 现金右键 + 现金桶
+    expect(callbacks("openAdjustDialog(app, '股票', render)")).toBeGreaterThanOrEqual(1); // 现金右键「更改金额」
+    expect(callbacks('openManualTransferDialog(app, render)')).toBeGreaterThanOrEqual(1); // 补录转款
+  });
+});

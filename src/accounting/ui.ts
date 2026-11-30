@@ -966,7 +966,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
 /* ---------- 转账 / 调余额 ---------- */
 
 /** 账户间转账（命令 bz-accounting-transfer / 面板「转账」钮 / 账户行右键「从这里转出」） */
-export async function openTransferDialog(app: App, presets?: { from?: string; to?: string }): Promise<void> {
+export async function openTransferDialog(app: App, presets?: { from?: string; to?: string }, onDone?: () => void | Promise<void>): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data);
@@ -1018,6 +1018,7 @@ export async function openTransferDialog(app: App, presets?: { from?: string; to
         close();
         notice(`已转账：${from} → ${to} ${money(amount)}`, 'success');
         await refreshPanel();
+        await onDone?.();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);
       }
@@ -1026,7 +1027,7 @@ export async function openTransferDialog(app: App, presets?: { from?: string; to
 }
 
 /** 调整余额（面板「调余额」钮；导入重跑后的余额缺口也走这里补） */
-export async function openAdjustDialog(app: App, presetAccount?: string): Promise<void> {
+export async function openAdjustDialog(app: App, presetAccount?: string, onDone?: () => void | Promise<void>): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data);
@@ -1080,6 +1081,7 @@ export async function openAdjustDialog(app: App, presetAccount?: string): Promis
         close();
         notice(`已调整「${cur}」余额：${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`, 'success');
         await refreshPanel();
+        await onDone?.();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);
       }
@@ -2253,7 +2255,7 @@ export async function openStockDetail(app: App): Promise<void> {
   const transferBtn = document.createElement('button');
   transferBtn.className = 'bz-btn bz-btn--primary';
   transferBtn.textContent = '转出';
-  transferBtn.addEventListener('click', () => void openTransferDialog(app, { from: '股票' }));
+  transferBtn.addEventListener('click', () => void openTransferDialog(app, { from: '股票' }, render));
   const cleanBtn = document.createElement('button');
   cleanBtn.className = 'bz-btn';
   cleanBtn.textContent = '清理结转';
@@ -2267,14 +2269,14 @@ export async function openStockDetail(app: App): Promise<void> {
     return kind === '现金'
       ? {
           actions: [
-            { icon: 'arrow-left-right', label: '转出', onClick: () => void openTransferDialog(app, { from: '股票' }) },
-            { icon: 'scale', label: '更改金额', onClick: () => void openAdjustDialog(app, '股票') },
+            { icon: 'arrow-left-right', label: '转出', onClick: () => void openTransferDialog(app, { from: '股票' }, render) },
+            { icon: 'scale', label: '更改金额', onClick: () => void openAdjustDialog(app, '股票', render) },
           ],
         }
       : {
           actions: [
-            { icon: 'scale', label: '更改金额', onClick: () => void openStockHoldingAdjustDialog(app) },
-            { icon: 'coins', label: '卖出股票', onClick: () => void openStockSellDialog(app) },
+            { icon: 'scale', label: '更改金额', onClick: () => void openStockHoldingAdjustDialog(app, render) },
+            { icon: 'coins', label: '卖出股票', onClick: () => void openStockSellDialog(app, render) },
           ],
         };
   }
@@ -2308,8 +2310,8 @@ export async function openStockDetail(app: App): Promise<void> {
       return row;
     };
     buckets.append(
-      mkBucket('现金', stock.cash, () => void openTransferDialog(app, { from: '股票' })),
-      mkBucket('持仓', stock.cost, () => void openStockHoldingAdjustDialog(app))
+      mkBucket('现金', stock.cash, () => void openTransferDialog(app, { from: '股票' }, render)),
+      mkBucket('持仓', stock.cost, () => void openStockHoldingAdjustDialog(app, render))
     );
 
     // tab 控件
@@ -2360,7 +2362,7 @@ export async function openStockDetail(app: App): Promise<void> {
       const addBtn = document.createElement('button');
       addBtn.className = 'bz-acc-manage';
       addBtn.textContent = '＋ 补录转款';
-      addBtn.addEventListener('click', () => void openManualTransferDialog(app));
+      addBtn.addEventListener('click', () => void openManualTransferDialog(app, render));
       st.appendChild(addBtn);
       statsBox.appendChild(st);
       if (!transfers.length) {
@@ -2520,12 +2522,12 @@ export async function openStockDetail(app: App): Promise<void> {
     }
   }
 
-  sellBtn.addEventListener('click', () => void openStockSellDialog(app));
+  sellBtn.addEventListener('click', () => void openStockSellDialog(app, render));
   void render();
 }
 
 /** 持仓金额调整弹窗（输入变动额：正记股票收入 / 负记股票支出） */
-export async function openStockHoldingAdjustDialog(app: App): Promise<void> {
+export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
   const head = document.createElement('div');
@@ -2568,11 +2570,13 @@ export async function openStockHoldingAdjustDialog(app: App): Promise<void> {
               await restoreDeleteSnapshot(out.snapshot);
               notice('已恢复原持仓', 'info');
               await refreshPanel();
+              await onDone?.();
             })();
           },
           { type: 'restore' }
         );
         await refreshPanel();
+        await onDone?.();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);
       }
@@ -2582,7 +2586,7 @@ export async function openStockHoldingAdjustDialog(app: App): Promise<void> {
 }
 
 /** 卖出股票弹窗（卖出金额进股票现金，持仓等额减） */
-export async function openStockSellDialog(app: App): Promise<void> {
+export async function openStockSellDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
   const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
@@ -2622,11 +2626,13 @@ export async function openStockSellDialog(app: App): Promise<void> {
               await restoreDeleteSnapshot(out.snapshot);
               notice('已撤销卖出', 'info');
               await refreshPanel();
+              await onDone?.();
             })();
           },
           { type: 'restore' }
         );
         await refreshPanel();
+        await onDone?.();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);
       }
@@ -2705,7 +2711,7 @@ export async function openTransferEditModal(
 }
 
 /** 补录转款（只记明细不动余额）：方向 + 对手账户 + 金额 + 日期 */
-export async function openManualTransferDialog(app: App): Promise<void> {
+export async function openManualTransferDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
   const names = accountOptions(data).filter((n) => n !== '股票');
@@ -2781,6 +2787,7 @@ export async function openManualTransferDialog(app: App): Promise<void> {
         close();
         notice(`已补录转款：${direction} ${money(amount)}（${account}）——余额不动`, 'success');
         await refreshPanel();
+        await onDone?.();
       } catch (e) {
         errLine.textContent = e instanceof Error ? e.message : String(e);
       }
