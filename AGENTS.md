@@ -21,6 +21,7 @@ Obsidian 插件。域 = `src/<域>/`，`core` 是共享层。中文输出。
 - **新增弹窗必须穿本域的皮。** `uiModal` / `openFlowDialog` 只给中性壳（400px 窄卡、居中正文、灰底胶囊按钮），直接裸用就是「另一个插件弹出来的框」——2026-10-31 引导页的关闭确认就这么翻车过。做法：`uiModal` 传 `className`、`openFlowDialog` 传 `className`，皮肤规则写进该域的 `styles.css`（`#__shared_confirm_popup__.<皮肤类> …` 起手，因为壳的居中/宽度挂在 id 上，两个类压不住）；本域已有弹窗体就复用，不要另起一套。
 - **遮罩之上不许再压一层可点的铺满层。** 点遮罩关闭的判据是「click 的 target 是遮罩本体」，再叠一层 `position: fixed; inset: 0` 的可点容器，target 就永远落在那层上，遮罩点了没反应（2026-10-31 日记兜底纸：没设文件夹时整张桌被 `.bz-diary-fallback` 盖住，只剩右上角 X 能关）。两种正确做法：那层 `pointer-events: none`，或把它的节点一起写进遮罩的命中判据（日记取的是后者，见 ADR-0230 补记）。全屏面板（本身就铺满、没有遮罩空白）不受这条约束。
 - 改动走 worktree（仓库外，从最新 master 分叉）；**worktree 内不构建**——产物直出本机 vault（`esbuild.config.mjs` 硬编码，`BZ_VAULT_DIR` 可覆盖落点）与仓库根。
+- **真库只跑 master 的正式构建；要在真库用，先合进主干。**（2026-11-30：记账迁域 38 条提交只活在 worktree 里，被「出临时目录 + 手工拷贝」放进真库；另一个会话照规矩从 master 构建了一次，就把它整个盖掉。）守卫 `scripts/deploy-guard.mjs` 机械强制，不靠自觉：每次落真库前读真库 `main.js` 首行的构建指纹，指纹里的提交不是主干祖先就拒绝覆盖——合进主干后自动放行，不用清标记；非 `production` 构建落真库一律拒绝（开发构建带 `BZ_VAULT_DIR` 指测试库）；`BZ_VAULT_DIR` 显式指到真库同样设防。任何 checkout、任何模式出的产物都带指纹，所以手工拷进去也逃不掉。越过只有 `BZ_DEPLOY_ANYWAY=1`，用了必须在会话里明说。**没有「验收后再合」**：要拿真库数据或手机端验收，顺序是先合回主干、再从主干构建。
 
 ## 开发工作流（测试库直出，ADR-0276）
 
@@ -39,7 +40,7 @@ Conventional Commits。**提交信息即更新日志正文**，只有 `feat` / `
 
 同一版里修自己刚加、还没发出去的东西，**并回那条 `feat`**（squash 进主句，主题句写修复后的最终态），别让日志出现「新功能 + 修复它」两条——日志是给用户看的（[docs/changelog.md](docs/changelog.md)）。只有修上一版已发布行为、或升版后引入的回归，才单独留 `fix`。
 
-流程：worktree → `git merge master` → 门禁全绿（`test-affected --since master` + `tsc --noEmit` + 自审 + diff 审查）→ 合回主仓 → 推送。
+流程：worktree → `git merge master` → 门禁全绿（`test-affected --since master` + `tsc --noEmit` + 自审 + diff 审查）→ 合回主仓 → 推送。**合回主干是「做完」的一部分**：没合回的分支不算做完，也不许进真库（见硬约束里的真库守卫）。
 
 **升级提示的数据内置在 `src/core/changelog-data.ts`**（2026-11-02）：小窗不下载远端日志，只认这一份。发版前把本版那条插到数组最前面，`version` 必须与 `manifest.json` 完全一致——`tests/core/changelog-data.test.ts` 会拿 manifest 对账，漏加必红（否则这版静默不弹提示）。文案与 `downloads/bz-changelog.html` 保持一致，别在这里另写一版。
 
