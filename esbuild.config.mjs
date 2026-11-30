@@ -30,11 +30,26 @@ const GEN_PATH = /^(main\.js|styles\.css|tools\/dock-watch\/)/;
 function git(args, encoding = "utf8") {
   return execSync(`git ${args}`, { cwd: process.cwd(), encoding, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 256 * 1024 * 1024 });
 }
-/** 当前 checkout 的分支 / 提交 / 非生成物改动；git 不可用 → branch = null（守卫据此拒绝） */
+/**
+ * 最后一次动过**非生成物**的提交。走参数数组不经 shell——pathspec 里的括号会被 cmd.exe 吃掉。
+ * 指纹记它而不是 HEAD：产物自己也要提交，记 HEAD 的话提交完再构建一次只差首行这一行，
+ * 仓库平白多一处差异。生成物提交不算源码变更，所以同一份源码永远出同一份产物；
+ * 它必然是 HEAD 的祖先，守卫的祖先判定照常成立。
+ */
+function lastSourceCommit() {
+  const r = spawnSync(
+    "git",
+    ["log", "-n", "1", "--format=%H", "--", ".", ":(exclude)main.js", ":(exclude)styles.css", ":(exclude)tools/dock-watch"],
+    { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+  );
+  return r.status === 0 ? r.stdout.trim() : "";
+}
+/** 当前 checkout 的分支 / 源码提交 / 非生成物改动；git 不可用 → branch = null（守卫据此拒绝） */
 function probeTree() {
   try {
     const branch = git("rev-parse --abbrev-ref HEAD").trim();
-    const commit = git("rev-parse HEAD").trim();
+    const commit = lastSourceCommit();
+    if (!commit) throw new Error("no source commit");
     const dirty = git("status --porcelain")
       .split("\n")
       .filter(Boolean)

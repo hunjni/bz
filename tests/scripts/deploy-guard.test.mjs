@@ -179,5 +179,7 @@ describe('接线（读源码文本断言：守卫在不在岗）', () => {
     expect(cfg).toMatch(/process\.exit\(1\)/);
     // 真库目录名只认一处：BZ_VAULT_DIR 显式指到真库也按真库设防
     expect(cfg).toMatch(/sameDir\(VAULT_PLUGIN_DIR,\s*REAL_VAULT_PLUGIN_DIR\)/);
+    // 指纹记「最后一次动过源码的提交」而非 HEAD：产物自己提交后再构建必须是空操作
+    expect(cfg).toMatch(/"log", "-n", "1", "--format=%H", "--", "\.", ":\(exclude\)main\.js", ":\(exclude\)styles\.css", ":\(exclude\)tools\/dock-watch"/);
   });
 });
