@@ -1164,6 +1164,32 @@ describe('知识盒 UI（ADR-0112 三部）', () => {
     expect(document.getElementById('lit-term-meta-domain')!.textContent).toBe('心理');
   });
 
+  it('空名词 + summary 预填（ADR-0304）：名词空框待手填、正文照常终稿成立，手填后即可确认写入', async () => {
+    ui.showTermEntry('', null, { summary: '外部终稿正文' });
+    await vi.waitFor(() => expect(document.getElementById('knowledge-term-popup')!.style.display).toBe('flex'));
+    await vi.waitFor(() => expect(document.getElementById('lit-term-preview')!.style.display).toBe('flex'));
+    expect(noteGen.generateTermDraft).not.toHaveBeenCalled(); // 空名词也不回落生成流
+    expect((document.getElementById('lit-term-input') as HTMLInputElement).value).toBe('');
+    expect(document.getElementById('lit-term-content')!.textContent).toBe('外部终稿正文');
+    expect(document.getElementById('lit-term-meta-term')!.textContent).toBe('—'); // 名词待手填
+    expect((document.getElementById('lit-term-save') as HTMLButtonElement).disabled).toBe(false);
+    // 手填名词 → 确认写入照常（所见即所得，ADR-0152）
+    (document.getElementById('lit-term-input') as HTMLInputElement).value = '量子纠缠';
+    (document.getElementById('lit-term-save') as HTMLButtonElement).click();
+    await vi.waitFor(() => expect(noteGen.generateTermNote).toHaveBeenCalled());
+    expect(noteGen.generateTermNote).toHaveBeenCalledWith(
+      expect.objectContaining({ term: '量子纠缠', summary: '外部终稿正文', domain: '' }),
+    );
+  });
+
+  it('空名词 + summary 不手填直接写入：仍被「请输入名词」拦（ADR-0143 口径不动，不落盘）', async () => {
+    ui.showTermEntry(undefined, null, { summary: '外部终稿正文' });
+    await vi.waitFor(() => expect((document.getElementById('lit-term-save') as HTMLButtonElement).disabled).toBe(false));
+    (document.getElementById('lit-term-save') as HTMLButtonElement).click();
+    expect(getNoticeMessages().join('\n')).toContain('请输入名词');
+    expect(noteGen.generateTermNote).not.toHaveBeenCalled();
+  });
+
   // ==================== 录入草稿流式成形（ADR-0152 / issue 343） ====================
 
   it('点下即开界面：预览区立刻展开，属性行「分析中…」、正文区「正在生成…」，写入禁用（ADR-0152 决策 4）', async () => {

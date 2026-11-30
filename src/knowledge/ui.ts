@@ -3535,10 +3535,13 @@ export class UIManager {
     if (focusEl && !value) setTimeout(() => focusEl.focus(), 100);
     // 三态一致：有预填即自动跑（2026-09-16 用户拍板「统一都自动跑」）——
     // 段落此前要再点一次「生成」，与名词不同款；同一排入口两套节奏对用户是纯记忆负担。
-    if ((mode === 'term' || mode === 'passage') && value) {
-      // 外部正文预填（ADR-0286 weave 查词写入）：正文已是终稿，绕过生成流直接成立
-      if (mode === 'term' && opts?.summary?.trim()) void this.onExternalTermSummary(opts.summary.trim());
-      else void this.onTermGenerate();
+    // 外部正文预填（ADR-0286 weave 查词写入）：正文已是终稿，绕过生成流直接成立。
+    // ADR-0304：名词为空也放行——weave AI 拟题失败时按空名词交接，正文终稿不因此丢失；
+    // 名词留空待手填（确认写入仍强制名词非空，空框写不出去），不回落生成流。
+    if (mode === 'term' && opts?.summary?.trim()) {
+      void this.onExternalTermSummary(opts.summary.trim());
+    } else if ((mode === 'term' || mode === 'passage') && value) {
+      void this.onTermGenerate();
     }
     // 图版图片预填（issue 329）：data URL 数组等价粘贴路径进内存（异步收图，收下即作废旧草稿——全新态无草稿可作废）
     if (mode === 'image' && opts?.images?.length) void this.acceptImageDataUrls(opts.images);
