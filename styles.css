@@ -8394,7 +8394,15 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   display: grid; grid-template-columns: 1fr auto auto; gap: 8px;
   align-items: baseline; padding: 5px 4px; font-size: 13px;
 }
-.bz-acc-mrow { grid-template-columns: 1fr auto; }
+/* 本月消费分组行是按钮（点开看该账户当月明细，2026-11-28）：把 UA 按钮的边框/底色/居中文字清掉，
+   与 .bz-acc-prow 同形；点击语义靠 cursor 与 hover 提示 */
+.bz-acc-mrow {
+  grid-template-columns: 1fr auto;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+@media (hover: hover) {
+.bz-acc-mrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); border-radius: 8px; }
+}
 .bz-acc-pcount, .bz-acc-mname { color: var(--bz-text-muted); }
 .bz-acc-pamt, .bz-acc-mamt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .bz-acc-more { font-size: 12px; color: var(--bz-text-muted); padding: 4px; }
