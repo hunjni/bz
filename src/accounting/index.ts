@@ -1,5 +1,5 @@
 /**
- * 记账域入口（ADR-0304）：命令回调 + 卸载收口。main.ts 只 import 本文件。
+ * 记账域入口（ADR-0305）：命令回调 + 卸载收口。main.ts 只 import 本文件。
  * 命令清单（bz-<域>-<动作>）：
  *  - bz-accounting-open      总览面板（门面：资金/待扣/本月消费一目了然）
  *  - bz-accounting-record    直达录入弹窗

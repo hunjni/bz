@@ -1,5 +1,5 @@
 /**
- * 记账资金动作（ADR-0304；语义对照 QuickAdd 宏逐条移植，宏名 → 本域函数）：
+ * 记账资金动作（ADR-0305；语义对照 QuickAdd 宏逐条移植，宏名 → 本域函数）：
  *  - addRecord        ← addRecord（宏 记账.js:525）：延迟扣款判定 → 待扣款拆条（分期按期数），
  *                       即时支付先验余额再扣款并写变动；
  *  - transferFunds    ← transferAssets（宏 :1490）：验余额 → 双账户挪 → 'transfer' 变动；

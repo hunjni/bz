@@ -450,7 +450,7 @@ async function collectPeople(ctx: Ctx): Promise<void> {
   }
 }
 
-/** 记账（ADR-0304 迁域后读 bz 自己的 accounting.json；只读契约不变）：**一天一条聚合**，落在当天最后一笔
+/** 记账（ADR-0305 迁域后读 bz 自己的 accounting.json；只读契约不变）：**一天一条聚合**，落在当天最后一笔
  *  记账的时刻（批量补记十几笔不刷屏，复习「一轮并一条」同款取舍）；金额是这天记下的账的
  *  支出/收入合计（动作口径——补记的历史消费归它发生那天的快照卡，见 ./accounting 口径分家）；
  *  文案里的金额由渲染层按揭示态打码（shared.maskAmounts，flowHtml 判域调用）。 */

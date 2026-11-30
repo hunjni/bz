@@ -1,5 +1,5 @@
 /**
- * 记账域 UI（ADR-0304）：总览面板（门面）+ 录入弹窗 + 转账/调余额/待扣款/账户明细弹窗。
+ * 记账域 UI（ADR-0305）：总览面板（门面）+ 录入弹窗 + 转账/调余额/待扣款/账户明细弹窗。
  *
  * 形态与 memo 同范式：桌面遮罩面板（.bz-panel-overlay + .bz-panel-frame，bindMaskDismiss
  * 点遮罩关）+ 移动 ≤768px 全屏（CSS 撑满 + --bz-vvh 软键盘适配）；子弹窗一律 uiModal 穿域皮
@@ -616,7 +616,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   const channelHost = document.createElement('div');
   box.appendChild(uiField({ label: '资金账户', control: channelHost, desc: '支出的扣款账户 / 收入的入账账户；延迟扣款时是默认扣款账户' }));
 
-  // --- 从截图识别（ADR-0305）：选账单截图 → AI 提取多笔 → 确认卡入账 ---
+  // --- 从截图识别（ADR-0306）：选账单截图 → AI 提取多笔 → 确认卡入账 ---
   const visionBtn = document.createElement('button');
   visionBtn.className = 'bz-btn bz-btn--md';
   visionBtn.textContent = '从截图识别（支付宝/微信账单）';
@@ -2851,7 +2851,7 @@ async function confirmConsolidateIncome(app: App, onDone: () => Promise<void>): 
   await refreshPanel();
 }
 
-/* ---------- 截图识别·确认卡（ADR-0305 确认制） ---------- */
+/* ---------- 截图识别·确认卡（ADR-0306 确认制） ---------- */
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);

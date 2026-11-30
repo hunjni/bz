@@ -140,7 +140,7 @@ describe('DOMAIN_MENU 形状', () => {
     expect(item!.keepHome).toBeUndefined();
   });
 
-  it('ADR-0304 迁域·记账：右键两项（记账直达录入 / 现有资金开总览）+ 「设置」尾项照常追加', () => {
+  it('ADR-0305 迁域·记账：右键两项（记账直达录入 / 现有资金开总览）+ 「设置」尾项照常追加', () => {
     const list = DOMAIN_MENU.accounting;
     expect(list.map((a) => a.label)).toEqual(['记账', '现有资金', '设置']);
     expect(list.map((a) => a.commandId)).toEqual(['bz-accounting-record', 'bz-accounting-open', 'bz-settings-panel-open']);
@@ -180,7 +180,7 @@ describe('DOMAIN_MENU 形状', () => {
 });
 
 describe('DOMAIN_MENU 设置直达（2026-09-21 拍板，issues 388）', () => {
-  it('每个有菜单的域末尾统一追加一条「设置」，直达本域设置页（ADR-0304 起 accounting 也不例外）', () => {
+  it('每个有菜单的域末尾统一追加一条「设置」，直达本域设置页（ADR-0305 起 accounting 也不例外）', () => {
     const ids = Object.keys(DOMAIN_MENU);
     expect(ids.length).toBe(18); // 18 个有快捷动作的域；settings/attach 本就不在表内
     for (const id of ids) {

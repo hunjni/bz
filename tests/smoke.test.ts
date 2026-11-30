@@ -59,7 +59,7 @@ const registeredCommands: any[] = [];
 /** 期望的命令 id 全集（spec「命令 id 全清单」第 9 轮：COMMANDS 表 + 日记本 bz-diary-open） */
 const EXPECTED_COMMAND_IDS = [
   'bz-home-open',
-  // 记账（ADR-0304 迁域）：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 退役
+  // 记账（ADR-0305 迁域）：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 退役
   'bz-accounting-open', 'bz-accounting-record', 'bz-accounting-transfer', 'bz-accounting-pending',
 
   // 今日回顾面板已退役（ADR-0157）：bz-recap-today 随批删除，「生成今日总结」迁 home 时间线卡

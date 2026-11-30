@@ -44,7 +44,7 @@ const SOURCES = [
   "src/diary/vendor/stPageFlip.css",
   "src/diary/styles.css",
   "src/home/styles.css",
-  // 记账（accounting 域，ADR-0304 迁域）：总览面板 + 录入/转账/扣款弹窗域皮
+  // 记账（accounting 域，ADR-0305 迁域）：总览面板 + 录入/转账/扣款弹窗域皮
   "src/accounting/styles.css",
   "src/memo/styles.css",
   "src/clipbook/styles.css",

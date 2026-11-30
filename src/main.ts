@@ -105,7 +105,7 @@ import { openEncrypt, encryptCurrentNote, lockEncrypt, changeSafePassword, unloa
 import { openPasswordVault, unloadPasswordVault, copyGeneratedPassword, lockPasswordVault, quickGeneratePassword, importQuickAddPasswordBook, addPasswordVaultEntry } from './password-vault';
 // 内容首页（home 域，ticket 177；旧入口页 launcher 已退役删除，ADR-0093）
 import { openHome, unloadHome, prewarmHome } from './home';
-// 记账（accounting 域，ADR-0304 自 QuickAdd 宏「消费记录」整体迁入：bz 唯一写者）
+// 记账（accounting 域，ADR-0305 自 QuickAdd 宏「消费记录」整体迁入：bz 唯一写者）
 import { openAccountingPanel, addAccountingRecord, openTransferDialog, openPendingManager, unloadAccounting } from './accounting';
 // recap 域面板已退役（ADR-0157）：总结链路一度迁 home 时间线卡动作行，
 // 该入口 2026-09-17 也已去掉（用户点名：首页不留「生成今日总结」）。
@@ -143,7 +143,7 @@ import {
 const COMMANDS: { id: string; name: string; icon: string; callback: () => void }[] = [
   // 内容首页（home 域，ticket 177）
   { id: 'bz-home-open', name: '内容首页', icon: DOMAIN_ICONS.home, callback: () => openHome(getApp()) },
-  // 记账（accounting 域，ADR-0304 迁域：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 随 ADR-0292 退役）
+  // 记账（accounting 域，ADR-0305 迁域：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 随 ADR-0292 退役）
   { id: 'bz-accounting-open', name: '记账', icon: DOMAIN_ICONS.accounting, callback: () => openAccountingPanel(getApp()) },
   { id: 'bz-accounting-record', name: '记一笔', icon: 'pencil-line', callback: () => addAccountingRecord(getApp()) },
   { id: 'bz-accounting-transfer', name: '记账：账户转账', icon: 'arrow-left-right', callback: () => void openTransferDialog(getApp()) },

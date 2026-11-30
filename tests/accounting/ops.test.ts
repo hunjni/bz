@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 记账资金动作（ADR-0304，语义对照宏）：即时支出验余额后扣款+写变动；延迟扣款进待扣不动余额；
+ * 记账资金动作（ADR-0305，语义对照宏）：即时支出验余额后扣款+写变动；延迟扣款进待扣不动余额；
  * 分期拆条；转账/调余额；扣款回填双方；删除回滚（即时/延迟已扣/股票买卖）。
  * mutateAccounting 走 jsonFileStore + MockVault（默认数据根 .obsidian/plugins/bz/storage）。
  */

@@ -1,5 +1,5 @@
 /**
- * 记账域数据层（ADR-0304）：storage/accounting.json 唯一属主。
+ * 记账域数据层（ADR-0305）：storage/accounting.json 唯一属主。
  *
  * jsonFileStore（缺失建初始值、损坏留档重建）+ enqueueFileTask（同文件读改写串行，
  * D1 可靠写契约原语 1）——所有「读→改→写」必须走 mutateAccounting，别裸 read+write。

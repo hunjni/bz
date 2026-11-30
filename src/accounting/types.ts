@@ -1,5 +1,5 @@
 /**
- * 记账域数据形状（ADR-0304，自 QuickAdd 宏「消费记录」的 记账总账.json 照搬迁移）。
+ * 记账域数据形状（ADR-0305，自 QuickAdd 宏「消费记录」的 记账总账.json 照搬迁移）。
  *
  * 字段名与旧总账逐字对齐（含中文值「支出」/「收入」、账户名做键），导入才能无损；
  * 两个时间口径（ADR-0292 立口径）：`timestamp` = 记账动作时刻，`date` = 消费发生日。
@@ -144,7 +144,7 @@ export interface LastUsedDefaults {
 export const DELAYED_PAYMENT_METHODS = ['花呗', '先用后付', '分期付款', '京东白条'] as const;
 
 /** 域数据文件（storage/accounting.json）的顶层形状。
- *  stockPositions 的 totalValue/cashBalance 缓存**不进 bz**——永远由余额+持仓现算（ADR-0304）。 */
+ *  stockPositions 的 totalValue/cashBalance 缓存**不进 bz**——永远由余额+持仓现算（ADR-0305）。 */
 export interface AccountingData {
   records: AccountingRecord[];
   transferRecords: TransferRecord[];

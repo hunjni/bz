@@ -290,7 +290,7 @@ async function collectCollect(app: App, counts: RiverCounts): Promise<CollectRec
   }
 }
 
-/** 记账计数 + 快照卡数据（ADR-0304 迁域后读 bz 自己的 accounting.json；只读契约不变：缺失不建文件）。
+/** 记账计数 + 快照卡数据（ADR-0305 迁域后读 bz 自己的 accounting.json；只读契约不变：缺失不建文件）。
  *  磁贴「今日 N 笔」按**记账动作日**（timestamp，记了就是记了——补记也点亮）；
  *  快照金额按**消费发生日**（date，可补记）；cancelled 不计；
  *  总账缺失/坏数据 → seen=false（磁贴回落副题、卡片整卡不出、时间线零事件）。 */

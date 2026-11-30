@@ -1,4 +1,4 @@
-/* ==================== 记账域样式（src/accounting/styles.css，ADR-0304） ==================== */
+/* ==================== 记账域样式（src/accounting/styles.css，ADR-0305） ==================== */
 /* 基线全部消费组件库 .bz-* 类与 --bz-* token（src/core/ui/），本文件只保留记账独有布局
    （面板几何 / hero / 卡片网格 / 行条目 / 录入表单 / 弹窗域皮），取值一律取自 tokens.css。
    弹窗穿域皮（AGENTS 硬约束）：uiModal 传 className `bz-acc-*`；确认框 `#__shared_confirm_popup__.bz-acc-flow-dialog`

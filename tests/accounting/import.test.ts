@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 旧总账导入（ADR-0304 决策 2）：幂等并集合并——按 id 去重补缺可重跑；
+ * 旧总账导入（ADR-0305 决策 2）：幂等并集合并——按 id 去重补缺可重跑；
  * 余额与持仓只在首次导入搬（重跑不盖 bz 侧新事实）；'undefined'/'null' 字符串消毒；
  * legacyHasNewer（重跑时旧账有新流水）判定。mergeLegacy 纯函数，node 可测。
  */

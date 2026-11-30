@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * 记账统计纯函数（ADR-0304）：总资金含持仓、待扣按支付方式分、本月消费按资金账户分、
+ * 记账统计纯函数（ADR-0305）：总资金含持仓、待扣按支付方式分、本月消费按资金账户分、
  * 动作日/发生日口径分家。node 可测（stats.ts 零 obsidian 依赖）。
  */
 import { describe, it, expect } from 'vitest';

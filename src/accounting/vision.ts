@@ -1,5 +1,5 @@
 /**
- * 记账截图识别（ADR-0305）：账单截图 → AI vision 提取多笔交易 → 确认卡入账。
+ * 记账截图识别（ADR-0306）：账单截图 → AI vision 提取多笔交易 → 确认卡入账。
  *
  * 图片链路走 knowledge 图版范式（全内存 File → arrayBuffer → data URL，无 fs，
  * 移动端可用）；发送前 canvas 缩边（长边 1280，people 派生图同参）控上行与费用。
@@ -98,7 +98,7 @@ export async function extractPaymentsFromImage(dataUrl: string, categories: stri
     raw = typeof out === 'string' ? out : JSON.stringify(out);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    // 视觉人话报错（ADR-0305 决策 6）：纯文本模型发图服务端会报 image/multimodal 类错误
+    // 视觉人话报错（ADR-0306 决策 6）：纯文本模型发图服务端会报 image/multimodal 类错误
     if (/image|multimodal|vision|图片|多模态|not support|unsupported/i.test(msg)) {
       throw new VisionError('当前 AI 模型不支持图片识别——请到 设置 → AI 换用支持视觉的模型（如豆包 doubao 系）后重试');
     }
@@ -188,7 +188,7 @@ export function markDuplicates(payments: ParsedPayment[], data: import('./types'
   return payments.map((p) => ({ ...p, dup: existing.has(keyOf(p.date, p.amount, p.merchant)) }));
 }
 
-/** 支付方式 → 记账字段映射（ADR-0305：支付宝→余额宝，花呗系→延迟扣款；与手动记账智能默认同哲学） */
+/** 支付方式 → 记账字段映射（ADR-0306：支付宝→余额宝，花呗系→延迟扣款；与手动记账智能默认同哲学） */
 export function mapPayMethod(payMethod: string | null): { paymentMethod?: string; paymentChannel?: string; paymentPlatform?: string } {
   const m = (payMethod ?? '').trim();
   if (!m) return { paymentChannel: '余额宝' };

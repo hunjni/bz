@@ -1,6 +1,8 @@
-# ADR-0305 · 记账截图识别——AI 识图多笔提取，确认制入账（accounting 域内）
+# ADR-0306 · 记账截图识别——AI 识图多笔提取，确认制入账（accounting 域内）
 
-日期：2026-11-28 · 状态：已采纳 · 关联：ADR-0304（记账迁域，本功能落点）、issues/366（账本域立项，独立域设想被本 ADR 取代、拍板精神全继承）、issues/367（CSV 通道已砍）、ADR-0173（Jev）、ADR-0179/0300（AI 通道）
+> 编号顺延：原占 0305（随迁域 ADR 一并后移一位），2026-11-30 改为 0306。
+
+日期：2026-11-28 · 状态：已采纳 · 关联：ADR-0305（记账迁域，本功能落点）、issues/366（账本域立项，独立域设想被本 ADR 取代、拍板精神全继承）、issues/367（CSV 通道已砍）、ADR-0173（Jev）、ADR-0179/0300（AI 通道）
 
 ## 背景
 
@@ -10,7 +12,7 @@
 
 ## 决策
 
-1. **落点 = accounting 域，不建独立 ledger 域。** issues/366（2026-09-17 拍板）设想独立 ledger.json 域；本 ADR 时点记账已整体迁为 accounting 域（ADR-0304），识图作为记账弹窗的识别入口落在 `src/accounting/`，数据进 storage/accounting.json——数据不分家。issue 366 的拍板精神全部继承：识图为主、确认制绝不自动落账、「看不见的字段填 null」防幻觉契约、模型不支持视觉时人话报错、明示「截图将发送至第三方 AI 服务」。issue 366 据此关闭（被取代）。
+1. **落点 = accounting 域，不建独立 ledger 域。** issues/366（2026-09-17 拍板）设想独立 ledger.json 域；本 ADR 时点记账已整体迁为 accounting 域（ADR-0305），识图作为记账弹窗的识别入口落在 `src/accounting/`，数据进 storage/accounting.json——数据不分家。issue 366 的拍板精神全部继承：识图为主、确认制绝不自动落账、「看不见的字段填 null」防幻觉契约、模型不支持视觉时人话报错、明示「截图将发送至第三方 AI 服务」。issue 366 据此关闭（被取代）。
 2. **图片输入走 knowledge 图版三路范式**（点选 file input / 粘贴 / 拖入），全内存 File → arrayBuffer → imageDataUrl，无 fs 依赖——移动端天然可用（不走 people describe 的 fs 读盘路）。
 3. **视觉调用 = `createAI().json({ text, images })`**（core/ai.ts 现成多模态通道，knowledge/people 两域已上线）；发送前 canvas 缩边（长边 1280，people 派生图同参）控上行与费用。
 4. **提取契约（防幻觉）**：JSON 数组逐笔 `{date, amount, merchant, payMethod}`；系统提示词硬约束「截图中看不见的字段填 null、数组按截图实际笔数、金额为数字、日期 YYYY-MM-DD」；解析严格校验（缺字段/非数字丢弃该笔，全失败人话报错）。

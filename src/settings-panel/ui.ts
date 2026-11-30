@@ -109,7 +109,7 @@ const schemaLoaders: Record<string, () => Promise<SettingsSchema>> = {
   diary: async () => (await import('../diary/settings')).diarySettingsSchema(),
   memo: async () => (await import('../memo/settings')).memoSettingsSchema(),
   belongings: async () => (await import('../belongings/ui')).belongingSettingsSchema(),
-  // 记账（ADR-0304）：导入对账面（无持久设置键）
+  // 记账（ADR-0305）：导入对账面（无持久设置键）
   accounting: async () => (await import('../accounting/settings')).accountingSettingsSchema(),
   // 数据源组为声明行（外部 news.json 状态），先读盘预载再建 schema
   clipping: async () => {
@@ -202,7 +202,7 @@ export const DOMAINS: DomainDef[] = [
   { id: 'diary', name: '日记本', icon: DOMAIN_ICONS.diary, desc: '日记目录与写日记口径', schemaLoader: schemaLoaders.diary },
   { id: 'memo', name: '备忘录', icon: DOMAIN_ICONS.memo, desc: '备忘录工作台与提醒设置', schemaLoader: schemaLoaders.memo },
   { id: 'belongings', name: '归物本', icon: DOMAIN_ICONS.belongings, desc: '物品登记与查找', schemaLoader: schemaLoaders.belongings },
-  // 记账（ADR-0304 迁域）：设置面 = 从 QuickAdd 总账导入
+  // 记账（ADR-0305 迁域）：设置面 = 从 QuickAdd 总账导入
   { id: 'accounting', name: '记账', icon: DOMAIN_ICONS.accounting, desc: '记账与资金管理，含旧总账导入', schemaLoader: schemaLoaders.accounting },
   // 脸谱（issue 435 面板 / issue 446 数据源）：与备忘录同属记录类
   { id: 'people', name: '脸谱', icon: DOMAIN_ICONS.people, desc: '微信聊天导入与 AI 人物画像', schemaLoader: schemaLoaders.people },

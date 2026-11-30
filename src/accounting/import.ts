@@ -1,5 +1,5 @@
 /**
- * 旧总账导入（ADR-0304 决策 2）：QuickAdd 宏的 记账总账.json → storage/accounting.json。
+ * 旧总账导入（ADR-0305 决策 2）：QuickAdd 宏的 记账总账.json → storage/accounting.json。
  *
  * 语义 = **幂等并集合并**，不是迁移清空：
  *  - 流水/资金变动/待扣款按 `id` 去重补缺——重跑安全（宏退役前漏记的几笔再导一次不重复）；

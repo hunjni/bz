@@ -1,7 +1,7 @@
 /**
  * 记账统计纯函数（node 可测，不 import obsidian）——总览面板与首页挂点共用的唯一口径。
  *
- * 与宏「资金总览」对齐（ADR-0304 决策 3）：
+ * 与宏「资金总览」对齐（ADR-0305 决策 3）：
  *  - 总资金 = Σ 账户余额 + Σ 持仓成本；股票账户价值 = currentAssets['股票'] + Σ 持仓成本；
  *    宏的 stockPositions.totalValue/cashBalance 是派生缓存（实测已分叉），bz 永远现算、不读缓存。
  *  - 待扣款 = status==='pending' 且未取消，按支付方式分（挂在支付方式上，不挂资金账户）。
@@ -143,7 +143,7 @@ export interface AccountRow {
 }
 
 /** 总览的账户行：只列有资金的（余额非 0），金额降序；股票账户行带持仓拆分。
- *  总资金含持仓（用户拍板 ADR-0304）：total = Σ 全部账户余额 + Σ 持仓成本。 */
+ *  总资金含持仓（用户拍板 ADR-0305）：total = Σ 全部账户余额 + Σ 持仓成本。 */
 export function accountRows(data: Pick<AccountingData, 'accounts' | 'stocks'>): {
   rows: AccountRow[];
   total: number;
