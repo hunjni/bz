@@ -36,14 +36,23 @@ const HEARTBEAT_MS = 30_000;
 /** 超过这个时长没心跳即视为死会话（= 4 拍） */
 const FRESH_MS = HEARTBEAT_MS * 4;
 const MIN_WORKERS = 2;
-/** 每个 worker 的内存账（vmThreads worker + 一份 jsdom 环境 + 被测模块） */
-const PER_WORKER_MB = 320;
+/** 每个 worker 的内存账（vmThreads worker + 一份 jsdom 环境 + 被测模块）。
+ *  320 MB 实测不够：配置求值时可用 4.87 GB 会算出 12 个 worker，跑起来仍换页
+ *  （2026-11-30：12 worker 全量 547 s / CPU 34% / 13 条超时假红）。按 512 MB 记。 */
+const PER_WORKER_MB = 512;
 /** 留给系统 / Obsidian / vitest 主进程的内存 */
 const RESERVE_MB = 1024;
+/** 小内存机器（≤12 GB）硬上限：8 GB 机器上 12 个 jsdom worker 装不下，与当时可用内存多少无关 */
+const SMALL_RAM_TOTAL_MB = 12 * 1024;
+const SMALL_RAM_MAX_WORKERS = 8;
 
 /** 本机快照（测试可传自造值；不传 machine 的旧调用只看核数，行为与 2026-11-30 前一致） */
 export function probeMachine() {
-  return { cores: os.availableParallelism(), freeMB: os.freemem() / (1024 * 1024) };
+  return {
+    cores: os.availableParallelism(),
+    freeMB: os.freemem() / (1024 * 1024),
+    totalMB: os.totalmem() / (1024 * 1024),
+  };
 }
 
 /** 清掉死会话的锁，返回仍存活的锁路径（**调用前应先 claim 自己**） */
@@ -136,7 +145,10 @@ export function resolveMemoryWorkerCap(
   const keep = Number.isFinite(reserve) && reserve >= 0 ? reserve : RESERVE_MB;
   const cores = Math.max(MIN_WORKERS, machine.cores ?? os.availableParallelism());
   const byMem = Math.floor(((machine.freeMB ?? Infinity) - keep) / per);
-  return Math.max(MIN_WORKERS, Math.min(cores, Number.isFinite(byMem) ? byMem : cores));
+  const smallRamCap = Number.isFinite(machine.totalMB) && machine.totalMB < SMALL_RAM_TOTAL_MB
+    ? SMALL_RAM_MAX_WORKERS
+    : cores;
+  return Math.max(MIN_WORKERS, Math.min(cores, smallRamCap, Number.isFinite(byMem) ? byMem : cores));
 }
 
 /**

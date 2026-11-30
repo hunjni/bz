@@ -25,6 +25,10 @@ const liveRuns = resolveLiveRuns();
 // 全量 547 s、CPU 34%、一轮 13 条超时假红（同一批用例单跑全绿）。
 const memoryTight = resolveMemoryWorkerCap(process.env, machine) < Math.max(2, machine.cores);
 const contend = memoryTight || liveRuns > 1;
+console.log(
+  `[bz-test] workers=${maxWorkers} cores=${machine.cores} free=${(machine.freeMB / 1024).toFixed(1)}GB ` +
+    `total=${((machine.totalMB ?? 0) / 1024).toFixed(1)}GB live=${liveRuns} memoryTight=${memoryTight} retry=${resolveRetryCount(process.env, undefined, memoryTight)}`
+);
 // waitFor 预算跟竞争走：CPU/内存被分掉时 5s 是防假红的底；宽裕时 2.5s（失败用例少白等）。
 // 2.5s 仍高于 tests/core/waitfor-default-timeout.test.ts 那条「1.4s 慢响应必须等到」的守卫。
 // 由配置写进 env 再传下去：setupFiles 在 worker 里跑，读不到这里的局部变量。
@@ -32,6 +36,9 @@ process.env.BZ_TEST_WAIT_FOR_MS ||= String(contend ? 5000 : 2500);
 // 用例/钩子上限同理：20s 在内存换页时会被 20~26s 的真超时顶穿；紧时抬到 30s，宽裕时维持 20s。
 // hookTimeout 单独显式：默认 10s 是全量里第一条被顶穿的（review/today-collect 实测 10s）。
 const timeoutMs = memoryTight ? 30000 : 20000;
+// 环境拆除后的异步收尾窗口（tests/setup.ts 的 afterAll 用它）同理：换页时 fire-and-forget 收尾
+// 需要更长的真实时间，60ms 不够会冒「未处理拒绝」把整轮判红（2026-11-30 门禁实测 1 条）。
+process.env.BZ_TEST_DRAIN_MS ||= String(contend ? 150 : 60);
 
 export default defineConfig({
   // 编译期开发旗标（ADR-0276）：测试环境恒 false——main.ts 的测试合集分支不可达，

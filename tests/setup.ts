@@ -133,13 +133,15 @@ const realTimeout = setTimeout;
  *   （实测 threadpool 加密请求恒为 0），只能在**真实时间**上等。
  * - 10ms 能把「5 个未处理拒绝」压到 1 个，说明差的就是最后一段真实异步尾巴；
  *   60ms 给到 6 倍富余，全量连跑 4 遍零错误（见提交说明）。
- * - 成本 = 60ms × 文件数 / worker 数 ≈ 60ms × 588 / 16 ≈ 2.2s（全量 ~50s 的 4%）。
+ * - 2026-11-30：内存换页时 60ms 不够（全量门禁实测 1 条未处理拒绝）——竞争时由
+ *   vitest.config.ts 按同一信号写 `BZ_TEST_DRAIN_MS=150`，宽裕时仍是 60。
+ * - 成本 = 窗口 × 文件数 / worker 数 ≈ 60ms × 588 / 16 ≈ 2.2s（全量 ~50s 的 4%）。
  *
  * 为什么不逐个去修那几处 fire-and-forget：它们是**开放集合**（加密预览、复制、
  * 智能猫挂载…，且新代码会继续用同一模式），且 `void x.then(渲染)` 里的 promise
  * 没有对外句柄，测试无法 await。窗口排空是唯一不依赖逐个定位、对新代码也自动生效的做法。
  */
-const DRAIN_MS = 60;
+const DRAIN_MS = Number(process.env.BZ_TEST_DRAIN_MS) || 60;
 afterAll(async () => {
   await new Promise<void>((resolve) => realTimeout(() => resolve(), DRAIN_MS));
   await new Promise<void>((resolve) => realMacrotask(() => resolve()));

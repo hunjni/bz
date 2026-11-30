@@ -110,30 +110,38 @@ describe('resolveRetryCount', () => {
 });
 
 describe('内存预算（2026-11-30 8 GB / 12 核机器实测：12 worker 全量 547 s、CPU 34%、13 条假红）', () => {
-  const machine = (cores, freeMB) => ({ cores, freeMB });
+  const machine = (cores, freeMB, totalMB = 16600) => ({ cores, freeMB, totalMB });
 
-  it('可用 3.4 GB / 12 核 → 上限 7（内存是瓶颈，不是核数）', () => {
-    expect(resolveMemoryWorkerCap({}, machine(12, 3485))).toBe(7);
+  it('可用 3.4 GB / 12 核 / 8 GB 总内存 → 4（内存是瓶颈，不是核数）', () => {
+    expect(resolveMemoryWorkerCap({}, machine(12, 3485, 8108))).toBe(4);
   });
 
-  it('可用内存充足 → 上限回到核数（发版机 16 核不受影响）', () => {
-    expect(resolveMemoryWorkerCap({}, machine(16, 8 * 1024))).toBe(16);
+  it('可用 4.87 GB（配置求值时的实况）→ 7（320 MB 的旧账会算出 12，跑起来仍换页）', () => {
+    expect(resolveMemoryWorkerCap({}, machine(12, 4870, 8108))).toBe(7);
+  });
+
+  it('小内存机器硬上限 8：可用内存再多也不开第 9 个', () => {
+    expect(resolveMemoryWorkerCap({}, machine(12, 7000, 8108))).toBe(8);
+  });
+
+  it('大内存机器不受小内存上限影响（16 GB / 16 核 → 内存账 14）', () => {
+    expect(resolveMemoryWorkerCap({}, machine(16, 8 * 1024, 16600))).toBe(14);
   });
 
   it('可用内存极低 → 也保底 2，不退到 1', () => {
-    expect(resolveMemoryWorkerCap({}, machine(12, 800))).toBe(_internals.MIN_WORKERS);
+    expect(resolveMemoryWorkerCap({}, machine(12, 800, 8108))).toBe(_internals.MIN_WORKERS);
   });
 
   it('BZ_TEST_WORKER_MB / BZ_TEST_RESERVE_MB 可覆盖（换机器校准用）', () => {
-    expect(resolveMemoryWorkerCap({ BZ_TEST_WORKER_MB: '512', BZ_TEST_RESERVE_MB: '512' }, machine(12, 3485))).toBe(5);
+    expect(resolveMemoryWorkerCap({ BZ_TEST_WORKER_MB: '512', BZ_TEST_RESERVE_MB: '512' }, machine(12, 3485, 8108))).toBe(5);
   });
 
   it('resolveWorkerCount 传 machine 时受内存约束；两个并发会话再按核折半', () => {
-    expect(resolveWorkerCount({}, tmpLockDir(), machine(12, 3485))).toBe(7);
+    expect(resolveWorkerCount({}, tmpLockDir(), machine(12, 3485, 8108))).toBe(4);
     const dir = tmpLockDir();
     seedLock(dir, '1.lock');
     seedLock(dir, '2.lock');
-    expect(resolveWorkerCount({}, dir, machine(12, 3485))).toBe(6);
+    expect(resolveWorkerCount({}, dir, machine(12, 3485, 8108))).toBe(4);
   });
 
   it('不传 machine = 旧口径只看核（既有调用行为不变）', () => {
@@ -159,6 +167,7 @@ describe('接线（读源码文本断言：内存维度真的接进配置）', (
     expect(cfg).toMatch(/hookTimeout: timeoutMs/);
     expect(cfg).toMatch(/memoryTight \? 30000 : 20000/);
     expect(cfg).toMatch(/resolveRetryCount\(process\.env, undefined, memoryTight\)/);
+    expect(cfg).toMatch(/BZ_TEST_DRAIN_MS \|\|= String\(contend \? 150 : 60\)/);
   });
 });
 
