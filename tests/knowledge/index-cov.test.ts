@@ -152,7 +152,19 @@ describe('openTermNote（bz-knowledge-note-term 命令：MarkdownView 类右值 
     expect((document.getElementById('lit-term-input') as HTMLInputElement).value).toBe(''); // 名词保持空，待手填
     await vi.waitFor(() => expect(document.getElementById('lit-term-preview')!.style.display).toBe('flex'));
     expect(document.getElementById('lit-term-content')!.textContent).toBe('外部终稿正文'); // 正文照常终稿成立
+    expect((document.getElementById('lit-term-src') as HTMLInputElement).value).toBe(''); // 来源行不被「当前笔记」候选占用（无显式 opts.source 即空）
     expect(noteGen.generateTermDraft).not.toHaveBeenCalled();
+  });
+
+  it('summary 为空白串（trim 后 falsy）→ 仍按旧语义回落读视图选区（ADR-0304 只放行非空终稿）', async () => {
+    const app = setupApp({ editor: { getSelection: () => '  贝叶斯定理  ' } });
+
+    openTermNote(app, '', { summary: '   ' });
+
+    await vi.waitFor(() => expect(document.getElementById('knowledge-term-popup')!.style.display).toBe('flex'));
+    expect(app.workspace.getActiveViewOfType).toHaveBeenCalledWith(MarkdownView); // 视图照读（旧语义不变）
+    expect((document.getElementById('lit-term-input') as HTMLInputElement).value).toBe('贝叶斯定理'); // 选区回落成名词
+    await vi.waitFor(() => expect(noteGen.generateTermDraft).toHaveBeenCalledWith('贝叶斯定理', expect.anything()));
   });
 });
 
