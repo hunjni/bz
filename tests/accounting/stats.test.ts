@@ -23,8 +23,10 @@ import {
   spendCategoryRecords,
   channelMonthRecords,
   hasOpenPending,
+  stockFeeRecords,
+  stockPnlBreakdown,
 } from '../../src/accounting/stats';
-import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition } from '../../src/accounting/types';
+import type { AccountingData, AccountingRecord, PendingDeduction, StockPosition, TransferRecord } from '../../src/accounting/types';
 
 function rec(partial: Partial<AccountingRecord>): AccountingRecord {
   return { id: Math.random().toString(36).slice(2), ...partial } as AccountingRecord;
@@ -135,6 +137,50 @@ describe('未扣待扣守卫（hasOpenPending）', () => {
     expect(hasOpenPending('b', list)).toBe(false);
     expect(hasOpenPending('c', list)).toBe(false);
     expect(hasOpenPending('d', list)).toBe(false);
+  });
+});
+
+/* 2026-11-30 用户要求：手续费汇总，计入亏损；买卖划转不记盈亏 */
+describe('手续费汇总与流水口径拆分（stockFeeRecords / stockPnlBreakdown）', () => {
+  const feeRec = (id: string, itemName: string, amount: number, date: string, extra: Partial<AccountingRecord> = {}) =>
+    rec({ id, category: '收入', subCategory: '投资', itemName, amount, place: '股票', paymentChannel: '股票', date, ...extra });
+  const tr = (id: string, partial: Partial<TransferRecord>): TransferRecord =>
+    ({ id, timestamp: '', date: '2026-11-30', fromAccount: '股票', toAccount: '外部', amount: 0, type: 'quick_adjust', ...partial }) as TransferRecord;
+
+  it('认「挂在股票现金 quick_adjust 上」这个事实，不认名字：历史的「股票亏损」也是手续费；持仓重估不算', () => {
+    const data = {
+      records: [
+        feeRec('fee-old', '股票亏损', -41.47, '2026-11-30'), // 旧命名
+        feeRec('fee-new', '股票手续费', -3.5, '2026-12-01'),
+        feeRec('fee-refund', '手续费退回', 2, '2026-12-02'),
+        feeRec('reval-up', '股票持仓增值', 500, '2026-11-28'), // 没有对应变动 → 不是手续费
+        feeRec('reval-down', '股票持仓减值', -200, '2026-11-29'),
+        feeRec('other-acc', '余额宝亏损', -5, '2026-11-30', { place: '余额宝', paymentChannel: '余额宝' }), // 别的账户
+      ],
+      transferRecords: [
+        tr('t1', { amount: 41.47, recordId: 'fee-old' }),
+        tr('t2', { amount: 3.5, recordId: 'fee-new' }),
+        tr('t3', { fromAccount: '外部', toAccount: '股票', amount: 2, recordId: 'fee-refund' }),
+        tr('t4', { fromAccount: '余额宝', amount: 5, recordId: 'other-acc' }),
+        tr('t5', { type: 'stock_buy', toAccount: '股票持仓', amount: 1000 }), // 买卖划转不是手续费
+      ],
+    } as unknown as AccountingData;
+    expect(stockFeeRecords(data).map((r) => r.id)).toEqual(['fee-refund', 'fee-new', 'fee-old']); // 日期降序
+    const b = stockPnlBreakdown(data);
+    expect(b.feeTotal).toBeCloseTo(41.47 + 3.5 - 2); // 退回冲减
+    expect(b.feeCount).toBe(3);
+    expect(b.profit).toBe(500);
+    expect(b.loss).toBeCloseTo(200 + 42.97); // 亏损 = 持仓减值 200 + 手续费 42.97
+  });
+
+  it('撤销的手续费流水不算；没有现金调整时汇总为 0', () => {
+    const data = {
+      records: [feeRec('fee-x', '股票手续费', -3, '2026-11-30', { cancelled: true }), feeRec('fee-y', '股票手续费', -4, '2026-11-30')],
+      transferRecords: [tr('t1', { amount: 3, recordId: 'fee-x' }), tr('t2', { amount: 4, recordId: 'fee-y' })],
+    } as unknown as AccountingData;
+    expect(stockFeeRecords(data).map((r) => r.id)).toEqual(['fee-y']);
+    expect(stockPnlBreakdown(data)).toEqual({ profit: 0, loss: 4, feeTotal: 4, feeCount: 1 });
+    expect(stockPnlBreakdown({ records: [], transferRecords: [] } as unknown as AccountingData)).toEqual({ profit: 0, loss: 0, feeTotal: 0, feeCount: 0 });
   });
 });
 

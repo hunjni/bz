@@ -27,6 +27,30 @@ describe('持仓调整的口径（2026-11-30 用户要求）', () => {
   });
 });
 
+describe('股票账户的买入与手续费（2026-11-30 用户要求）', () => {
+  it('现金桶右键菜单有「买入股票」，弹窗完成后回刷弹窗', () => {
+    expect(callbacks("label: '买入股票', onClick: () => void openStockBuyDialog(app, render)")).toBe(1);
+    expect(callbacks('await buyStockHolding(')).toBe(1);
+    // 买入不记盈亏：买入弹窗里不出现任何盈亏流水的写入口
+    expect(ui).not.toMatch(/openStockBuyDialog[\s\S]{0,2500}setStockHoldingValue\(/);
+  });
+
+  it('现金桶「更改金额」标明记手续费，走 adjustBalance（股票账户的差额在 ops 里记成手续费）', () => {
+    expect(callbacks("label: '更改金额（记手续费）', onClick: () => void openAdjustDialog(app, '股票', render)")).toBe(1);
+    expect(ui).toContain('股票账户的金额调整记为手续费');
+    expect(ui).toContain('将记手续费 ${money(fee)}（计入亏损）');
+  });
+
+  it('收益页：手续费汇总单列、亏损含手续费、口径来自纯函数；买卖划转可撤销', () => {
+    expect(ui).toContain('const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data)');
+    expect(ui).toContain('手续费汇总：${feeCount} 笔');
+    expect(ui).toContain('（含手续费 ${money(feeTotal)}）');
+    expect(ui).toContain('买入出手 / 卖出回款是现金与持仓之间的划转，不计盈亏');
+    expect(ui).toContain('await reverseStockFlow(flow.id)');
+    expect(callbacks("label: buy ? '撤销这笔买入' : '撤销这笔卖出'")).toBe(1);
+  });
+});
+
 describe('股票明细弹窗（openStockDetail）的改动入口', () => {
   it('四个改动弹窗都接受 onDone，且成功后回调（失败/取消不回调）', () => {
     for (const fn of [

@@ -523,6 +523,52 @@ export function stockTotalPnl(
   return { invested: netIn, worth: stock.value, pnl: stock.value - netIn };
 }
 
+/* ---------- 手续费（股票现金的「更改金额」差额；2026-11-30 用户要求） ---------- */
+
+/** 手续费流水：挂在股票账户 quick_adjust 变动上的对账记录，也就是现金「更改金额」的差额。
+ *  认的是「挂在现金调整上」这个事实，不认名字——历史条目叫「股票亏损/股票增值」，新条目叫
+ *  「股票手续费/手续费退回」。持仓「更改金额」的重估流水没有对应变动，不算手续费。日期降序。 */
+export function stockFeeRecords(data: Pick<AccountingData, 'records' | 'transferRecords'>): AccountingRecord[] {
+  const ids = new Set<string>();
+  for (const t of data.transferRecords ?? []) {
+    if (t?.type !== 'quick_adjust' || !t.recordId) continue;
+    if (t.fromAccount !== '股票' && t.toAccount !== '股票') continue;
+    ids.add(t.recordId);
+  }
+  return (data.records ?? [])
+    .filter((r) => ids.has(r.id) && isCountable(r))
+    .sort((a, b) => ((spendDayOf(a) ?? '') < (spendDayOf(b) ?? '') ? 1 : -1));
+}
+
+export interface StockPnlBreakdown {
+  /** 盈利：正数流水之和 */
+  profit: number;
+  /** 亏损：负数流水之和 **+ 手续费合计**（手续费计入亏损，2026-11-30 用户要求） */
+  loss: number;
+  /** 手续费净额（正 = 付出去的；负 = 退回多于付出） */
+  feeTotal: number;
+  feeCount: number;
+}
+
+/** 股票收益页「流水口径」的拆分：盈利 / 亏损（含手续费）/ 手续费汇总。
+ *  盈亏只有两个来源——持仓「更改金额」的重估差额与手续费；买入卖出是现金与持仓的划转，
+ *  不产生流水、不进这里。 */
+export function stockPnlBreakdown(data: AccountingData): StockPnlBreakdown {
+  const fees = stockFeeRecords(data);
+  const feeIds = new Set(fees.map((r) => r.id));
+  let feeTotal = 0;
+  for (const r of fees) feeTotal -= recordAmount(r);
+  let profit = 0;
+  let loss = 0;
+  for (const r of stockPnlRecords(data.records)) {
+    if (feeIds.has(r.id)) continue;
+    const amount = recordAmount(r);
+    if (amount >= 0) profit += amount;
+    else loss += Math.abs(amount);
+  }
+  return { profit, loss: loss + feeTotal, feeTotal, feeCount: fees.length };
+}
+
 export function stockPnlRecords(records: AccountingRecord[], year?: string, month?: string): AccountingRecord[] {
   return (records ?? [])
     .filter((r) => {

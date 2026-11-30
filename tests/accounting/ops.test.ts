@@ -19,6 +19,9 @@ import {
   updateRecordCategory,
   restoreDeleteSnapshot,
   setStockHoldingValue,
+  sellStockHolding,
+  buyStockHolding,
+  reverseStockFlow,
   todayKey,
 } from '../../src/accounting/ops';
 import { emptyAccountingData } from '../../src/accounting/types';
@@ -374,5 +377,155 @@ describe('setStockHoldingValue（目标值口径）', () => {
     const d = await loadAccounting();
     expect(d.records).toHaveLength(0);
     expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(0);
+  });
+});
+
+/* 2026-11-30 用户要求：现金右键「买入股票」不记盈亏——买卖是现金与持仓的划转；划转可整笔撤销 */
+describe('买入股票 / 撤销买卖划转', () => {
+  const MANUAL = { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 1000, averageCost: 0, purchaseHistory: [] };
+
+  it('买入：现金扣、持仓等额加，只写一条 stock_buy 划转——不写任何盈亏流水，汇总不变', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 5000 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    const out = await buyStockHolding(1200, '加仓');
+    expect(out.amount).toBe(1200);
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(3800);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(2200);
+    expect(d.records).toHaveLength(0); // 不记盈亏
+    expect(d.transferRecords).toHaveLength(1);
+    expect(d.transferRecords[0]).toMatchObject({ type: 'stock_buy', fromAccount: '股票', toAccount: '股票持仓', amount: 1200, holdingDelta: 1200, notes: '加仓' });
+  });
+
+  it('买入金额超过股票现金 → 抛错且零写入', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 5000 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await expect(buyStockHolding(5000.01)).rejects.toThrow('股票现金不足');
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(5000);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000);
+    expect(d.transferRecords).toHaveLength(0);
+  });
+
+  it('撤销买入：现金加回、持仓减回、划转删除；快照能原样恢复', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 5000 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await buyStockHolding(1200);
+    const tr = (await loadAccounting()).transferRecords[0];
+    const out = await reverseStockFlow(tr.id);
+    expect(out!.kind).toBe('stock_buy');
+    let d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(5000);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000);
+    expect(d.transferRecords).toHaveLength(0);
+    expect(d.records).toHaveLength(0);
+    await restoreDeleteSnapshot(out!.snapshot);
+    d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(3800);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(2200);
+    expect(d.transferRecords).toHaveLength(1);
+  });
+
+  it('撤销买入时持仓已被重估到不够减 → 减到 0 为止，不扣成负数', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 5000 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await buyStockHolding(1000); // 持仓 2000
+    await setStockHoldingValue(500); // 重估到 500
+    const tr = (await loadAccounting()).transferRecords[0];
+    await reverseStockFlow(tr.id);
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(5000);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(0);
+  });
+
+  it('卖出时持仓余量不足：holdingDelta 记真正减掉的数，撤销按它加回、不多抬持仓', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 1000 }, stocks: { 'MANUAL-手工持仓': { ...MANUAL, totalCost: 300 } } });
+    const sold = await sellStockHolding(1000); // 现金 2000，持仓减到 0
+    expect(sold.removedFromHolding).toBe(300);
+    const d0 = await loadAccounting();
+    expect(d0.stocks['MANUAL-手工持仓'].totalCost).toBe(0);
+    expect(d0.transferRecords[0].holdingDelta).toBe(300);
+    await reverseStockFlow(d0.transferRecords[0].id);
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(1000);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(300);
+    expect(d.transferRecords).toHaveLength(0);
+  });
+
+  it('撤销卖出：现金已被转出 → 抛错零写入；转回来之后能撤', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 1000, 现金: 0 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await sellStockHolding(400); // 股票现金 1400，持仓 600
+    const sellId = (await loadAccounting()).transferRecords[0].id;
+    const trOut = await transferFunds({ from: '股票', to: '现金', amount: 1100 }); // 只剩 300，不够撤这 400
+    await expect(reverseStockFlow(sellId)).rejects.toThrow('股票现金不足');
+    let d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(300);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(600);
+    expect(d.transferRecords.some((t) => t.id === sellId)).toBe(true);
+
+    await transferFunds({ from: '现金', to: '股票', amount: 1100 });
+    await reverseStockFlow(sellId);
+    d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(1000);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000);
+    expect(d.transferRecords.some((t) => t.id === sellId)).toBe(false);
+    expect(d.transferRecords.some((t) => t.id === trOut.id)).toBe(true); // 别的划转不动
+  });
+
+  it('不是买卖划转的变动 → 返回 null，数据不动', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 1000, 现金: 0 } });
+    const tr = await transferFunds({ from: '股票', to: '现金', amount: 100 });
+    expect(await reverseStockFlow(tr.id)).toBeNull();
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBe(900);
+    expect(d.transferRecords).toHaveLength(1);
+  });
+});
+
+/* 2026-11-30 用户要求：股票现金「更改金额」记为手续费，计入亏损 */
+describe('股票现金「更改金额」记手续费', () => {
+  it('现金调减 → 记「股票手续费」负数流水 + quick_adjust 变动，带调整前的快照', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 1000 } });
+    const out = await adjustBalance({ account: '股票', newBalance: 958.53 });
+    expect(out.delta).toBeCloseTo(-41.47);
+    expect(out.record.itemName).toBe('股票手续费');
+    expect(out.record.amount).toBeCloseTo(-41.47);
+    expect(out.record.notes).toContain('手续费 41.47');
+    const d = await loadAccounting();
+    expect(d.accounts['股票']).toBeCloseTo(958.53);
+    expect(d.transferRecords[0]).toMatchObject({ type: 'quick_adjust', fromAccount: '股票', toAccount: '外部', recordId: out.record.id });
+    expect(out.snapshot.accounts['股票']).toBe(1000);
+    expect(out.snapshot.records).toHaveLength(0);
+  });
+
+  it('现金调增 → 记「手续费退回」正数流水', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 1000 } });
+    const out = await adjustBalance({ account: '股票', newBalance: 1002 });
+    expect(out.record.itemName).toBe('手续费退回');
+    expect(out.record.amount).toBe(2);
+  });
+
+  it('其它账户口径不变：仍叫「账户增值 / 账户亏损」', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    const down = await adjustBalance({ account: '余额宝', newBalance: 95 });
+    expect(down.record.itemName).toBe('余额宝亏损');
+    const up = await adjustBalance({ account: '余额宝', newBalance: 120 });
+    expect(up.record.itemName).toBe('余额宝增值');
   });
 });

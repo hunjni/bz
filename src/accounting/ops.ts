@@ -333,8 +333,13 @@ export interface AdjustInput {
   date?: string;
 }
 
-/** 调整余额（宏「快速设置资金」语义）：写 'quick_adjust' 变动 + 一条对账记录（收入负数=亏损） */
-export async function adjustBalance(input: AdjustInput): Promise<{ delta: number; record: AccountingRecord }> {
+/** 调整余额（宏「快速设置资金」语义）：写 'quick_adjust' 变动 + 一条对账记录（收入负数=亏损）。
+ *  股票账户例外（2026-11-30 用户要求）：差额记为**手续费**——券商扣的佣金税费让现金少于账面，
+ *  就把现金改成实际数，差额进「手续费汇总」并计入亏损；现金调增记为手续费退回。
+ *  返回撤销快照（调错了能原样退回）。 */
+export async function adjustBalance(
+  input: AdjustInput
+): Promise<{ delta: number; record: AccountingRecord; snapshot: DeleteSnapshot }> {
   if (!input.account) throw new Error('缺少账户');
   if (!Number.isFinite(input.newBalance)) throw new Error('余额必须是数字');
   const ts = new Date().toISOString();
@@ -343,8 +348,18 @@ export async function adjustBalance(input: AdjustInput): Promise<{ delta: number
     const old = data.accounts[input.account] ?? 0;
     const delta = input.newBalance - old;
     if (delta === 0) throw new Error('余额没有变化');
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
     applyBalance(data, input.account, delta);
-    const itemName = input.itemName || (delta > 0 ? `${input.account}增值` : `${input.account}亏损`);
+    const isStock = input.account === '股票';
+    const itemName = input.itemName || (isStock
+      ? (delta < 0 ? '股票手续费' : '手续费退回')
+      : delta > 0 ? `${input.account}增值` : `${input.account}亏损`);
     const record: AccountingRecord = {
       id: genId(),
       timestamp: ts,
@@ -356,7 +371,9 @@ export async function adjustBalance(input: AdjustInput): Promise<{ delta: number
       place: input.account,
       paymentChannel: input.account,
       paymentMethod: input.account,
-      notes: input.notes || `余额调整: ${input.account} 从 ${old.toFixed(2)} 调整为 ${input.newBalance.toFixed(2)}，${delta > 0 ? '增加' : '减少'} ${Math.abs(delta).toFixed(2)}`,
+      notes: input.notes || (isStock
+        ? `手续费: 股票现金 从 ${old.toFixed(2)} 调整为 ${input.newBalance.toFixed(2)}，${delta < 0 ? `手续费 ${(-delta).toFixed(2)}` : `退回 ${delta.toFixed(2)}`}`
+        : `余额调整: ${input.account} 从 ${old.toFixed(2)} 调整为 ${input.newBalance.toFixed(2)}，${delta > 0 ? '增加' : '减少'} ${Math.abs(delta).toFixed(2)}`),
       unitPrice: 0,
       totalPrice: delta,
       cancelled: false,
@@ -369,12 +386,12 @@ export async function adjustBalance(input: AdjustInput): Promise<{ delta: number
       fromAccount: delta > 0 ? '外部' : input.account,
       toAccount: delta > 0 ? input.account : '外部',
       amount: Math.abs(delta),
-      notes: `余额调整: ${itemName}`,
+      notes: `${isStock ? '手续费' : '余额调整'}: ${itemName}`,
       type: 'quick_adjust',
       recordId: record.id,
     });
     data.transferRecords.push(t);
-    return { delta, record };
+    return { delta, record, snapshot };
   });
 }
 
@@ -712,9 +729,93 @@ export async function sellStockHolding(amount: number, note?: string): Promise<S
         amount,
         notes: note || `卖出股票转现金${removed < amount ? `（持仓余量仅 ${removed.toFixed(2)}）` : ''}`,
         type: 'stock_sell',
+        // 持仓侧真正减掉的数（持仓余量不足时小于 amount）：撤销这笔卖出时按它加回，不多抬持仓
+        holdingDelta: removed,
       })
     );
     return { amount, removedFromHolding: removed, snapshot };
+  });
+}
+
+export interface BuyResult {
+  amount: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 买入股票：输入买入金额 → 从股票现金扣除、持仓等额加；写一条 stock_buy 变动（股票 → 股票持仓）作审计。
+ *  **不写任何盈亏流水**：买卖是现金与持仓之间的划转，汇总（现金+持仓）不变——盈亏只由持仓
+ *  「更改金额」的重估与手续费产生（2026-11-30 用户要求）。现金不足抛错，零写入。 */
+export async function buyStockHolding(amount: number, note?: string): Promise<BuyResult> {
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('买入金额要大于 0');
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const cash = Number(data.accounts['股票']) || 0;
+    if (amount > cash + 0.005) throw new Error(`股票现金不足（当前 ${cash.toFixed(2)}，需 ${amount.toFixed(2)}）`);
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    applyBalance(data, '股票', -amount);
+    bumpManualHolding(data, amount);
+    data.transferRecords.push(
+      transferOf(data, {
+        id: genId(),
+        timestamp: ts,
+        date: todayKey(),
+        fromAccount: '股票',
+        toAccount: '股票持仓',
+        amount,
+        notes: note || '现金转持仓',
+        type: 'stock_buy',
+        holdingDelta: amount,
+      })
+    );
+    return { amount, snapshot };
+  });
+}
+
+export interface ReverseFlowResult {
+  kind: 'stock_buy' | 'stock_sell';
+  amount: number;
+  snapshot: DeleteSnapshot;
+}
+
+/** 撤销一笔买入/卖出划转——可逆范式的另一半：此前划转只能当场撤销，事后发现金额填错没有回滚入口。
+ *  买入撤销 = 现金加回、持仓按当时加进去的数减回（持仓余量不足减到 0）；
+ *  卖出撤销 = 持仓按当时减掉的数加回、现金等额减（现金已被转出则抛错，零写入）。
+ *  只动这条划转本身，不碰盈亏流水；返回快照供 notifyUndo。找不到、或不是买卖划转 → null。 */
+export async function reverseStockFlow(id: string): Promise<ReverseFlowResult | null> {
+  return mutateAccounting((data) => {
+    const idx = data.transferRecords.findIndex((t) => t.id === id);
+    if (idx < 0) return null;
+    const tr = data.transferRecords[idx];
+    if (tr.type !== 'stock_buy' && tr.type !== 'stock_sell') return null;
+    const amount = Number(tr.amount) || 0;
+    const holdingSide = Number(tr.holdingDelta ?? amount) || 0;
+    const cash = Number(data.accounts['股票']) || 0;
+    if (tr.type === 'stock_sell' && amount > cash + 0.005) {
+      throw new Error(`股票现金不足，撤不了这笔卖出（现金已被转出；当前 ${cash.toFixed(2)}）`);
+    }
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+    if (tr.type === 'stock_buy') {
+      applyBalance(data, '股票', amount);
+      const removed = Math.min(holdingSide, manualHoldingCost(data));
+      if (removed > 0) bumpManualHolding(data, -removed);
+    } else {
+      applyBalance(data, '股票', -amount);
+      if (holdingSide > 0) bumpManualHolding(data, holdingSide);
+    }
+    data.transferRecords.splice(idx, 1);
+    return { kind: tr.type, amount, snapshot };
   });
 }
 

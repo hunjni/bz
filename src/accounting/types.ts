@@ -117,6 +117,9 @@ export interface TransferRecord {
     | 'stock_sell';
   /** 关联流水 id（记账/扣款引起的变动都带） */
   recordId?: string;
+  /** 仅股票买卖划转（stock_buy / stock_sell）：持仓侧真正变动的数——持仓余量不足时卖出减掉的
+   *  会小于 amount。撤销划转按它还原持仓；缺失（早期条目）按 amount 认。 */
+  holdingDelta?: number;
 }
 
 /** 一只股票的持仓（成本计价；键 = `${code}-${name}`） */

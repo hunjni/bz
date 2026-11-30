@@ -36,6 +36,8 @@ import {
   updateRecordCategory,
   setStockHoldingValue,
   sellStockHolding,
+  buyStockHolding,
+  reverseStockFlow,
   updateTransferAmount,
   deleteRecordDetailOnly,
   deleteTransferRecord,
@@ -67,6 +69,8 @@ import {
   channelMonthRecords,
   hasOpenPending,
   stockTotalPnl,
+  stockFeeRecords,
+  stockPnlBreakdown,
   investPnlStats,
   investPnlRecordsOf,
   investPnlAccountOf,
@@ -76,7 +80,7 @@ import {
 import { extractPaymentsFromImage, markDuplicates, mapPayMethod } from './vision';
 import type { ParsedPayment } from './vision';
 import { DELAYED_PAYMENT_METHODS } from './types';
-import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction } from './types';
+import type { AccountingData, AccountingRecord, LastUsedDefaults, PendingDeduction, TransferRecord } from './types';
 
 /* ---------- 小工具 ---------- */
 
@@ -1026,7 +1030,9 @@ export async function openTransferDialog(app: App, presets?: { from?: string; to
   });
 }
 
-/** 调整余额（面板「调余额」钮；导入重跑后的余额缺口也走这里补） */
+/** 调整余额（面板「调余额」钮；导入重跑后的余额缺口也走这里补）。
+ *  股票账户的「更改金额」记为手续费（2026-11-30 用户要求）：现金少于账面的差额进「手续费汇总」
+ *  并计入亏损，现金调增记为手续费退回——弹窗里说明并实时预览，别让人以为是在改一笔本金。 */
 export async function openAdjustDialog(app: App, presetAccount?: string, onDone?: () => void | Promise<void>): Promise<void> {
   initAccountingStore();
   const data = await loadAccounting();
@@ -1037,14 +1043,21 @@ export async function openAdjustDialog(app: App, presetAccount?: string, onDone?
     return;
   }
   let cur = account;
+  let curBalance = 0;
 
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
 
   const accSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: cur, placeholder: '账户', onChange: (v) => { cur = v; void syncBalance(); } });
   box.appendChild(uiField({ label: '账户', control: accSel.el }));
+  const hint = document.createElement('div');
+  hint.className = 'bz-acc-pending-meta';
+  box.appendChild(hint);
   const balanceInp = uiInput({ type: 'number', placeholder: '0.00' });
   box.appendChild(uiField({ label: '调整后余额', control: balanceInp }));
+  const preview = document.createElement('div');
+  preview.className = 'bz-acc-pending-meta';
+  box.appendChild(preview);
   const notesInp = uiInput({ placeholder: '为什么调（可选）' });
   box.appendChild(uiField({ label: '说明', control: notesInp }));
   const errLine = document.createElement('div');
@@ -1066,9 +1079,26 @@ export async function openAdjustDialog(app: App, presetAccount?: string, onDone?
   bindFormSubmit(popup, () => okBtn.click());
   cancelBtn.addEventListener('click', () => close());
 
+  /** 股票账户：实时预览这次调整会记多少手续费（其余账户口径不变，不预览） */
+  function syncPreview(): void {
+    const raw = balanceInp.value.trim();
+    const nb = Number(raw);
+    if (cur !== '股票' || raw === '' || !Number.isFinite(nb)) { preview.textContent = ''; return; }
+    const fee = curBalance - nb;
+    preview.textContent = Math.abs(fee) < 0.005
+      ? '与当前现金一致，不会有变动'
+      : fee > 0 ? `将记手续费 ${money(fee)}（计入亏损）` : `将记手续费退回 ${money(-fee)}`;
+  }
+  balanceInp.addEventListener('input', syncPreview);
+
   async function syncBalance(): Promise<void> {
     const d = await loadAccounting();
+    curBalance = Number(d.accounts[cur] ?? 0) || 0;
     balanceInp.value = String(d.accounts[cur] ?? 0);
+    hint.textContent = cur === '股票'
+      ? '股票账户的金额调整记为手续费：现金少于账面的差额进「手续费汇总」并计入亏损；现金调增记为手续费退回'
+      : '';
+    syncPreview();
   }
   void syncBalance();
 
@@ -1077,9 +1107,24 @@ export async function openAdjustDialog(app: App, presetAccount?: string, onDone?
     if (!Number.isFinite(nb)) { errLine.textContent = '余额必须是数字'; return; }
     void (async () => {
       try {
-        const { delta } = await adjustBalance({ account: cur, newBalance: nb, notes: notesInp.value.trim() || undefined });
+        const { delta, snapshot } = await adjustBalance({ account: cur, newBalance: nb, notes: notesInp.value.trim() || undefined });
         close();
-        notice(`已调整「${cur}」余额：${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`, 'success');
+        const said = cur === '股票'
+          ? (delta < 0 ? `已记手续费 ${money(-delta)}` : `已记手续费退回 ${money(delta)}`)
+          : `已调整「${cur}」余额：${delta > 0 ? '+' : '−'}${money(Math.abs(delta))}`;
+        notice(said, 'success');
+        notifyUndo(
+          said,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(snapshot);
+              notice('已撤销这次调整', 'info');
+              await refreshPanel();
+              await onDone?.();
+            })();
+          },
+          { type: 'restore' }
+        );
         await refreshPanel();
         await onDone?.();
       } catch (e) {
@@ -2269,8 +2314,10 @@ export async function openStockDetail(app: App): Promise<void> {
     return kind === '现金'
       ? {
           actions: [
+            // 买入股票（2026-11-30 用户要求）：现金扣、持仓等额加，不记盈亏
+            { icon: 'trending-up', label: '买入股票', onClick: () => void openStockBuyDialog(app, render) },
             { icon: 'arrow-left-right', label: '转出', onClick: () => void openTransferDialog(app, { from: '股票' }, render) },
-            { icon: 'scale', label: '更改金额', onClick: () => void openAdjustDialog(app, '股票', render) },
+            { icon: 'scale', label: '更改金额（记手续费）', onClick: () => void openAdjustDialog(app, '股票', render) },
           ],
         }
       : {
@@ -2427,13 +2474,9 @@ export async function openStockDetail(app: App): Promise<void> {
     // 股票收益 tab：总盈亏用差额法（汇总 − 累计净转入）——流水口径（盈利−亏损）
     // 会被历史「快速设置资金」对市值的调整污染，只作参考行
     const tot = stockTotalPnl(data);
-    let profit = 0;
-    let loss = 0;
-    for (const r of pnl) {
-      const amount = recordAmount(r);
-      if (amount >= 0) profit += amount;
-      else loss += Math.abs(amount);
-    }
+    // 流水口径拆成盈利 / 亏损（含手续费）/ 手续费汇总（stockPnlBreakdown 纯函数）。
+    // 盈亏只有两个来源——持仓「更改金额」的重估差额与手续费；买卖划转不产生流水（2026-11-30 用户要求）
+    const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data);
     statsBox.replaceChildren();
     const st0 = document.createElement('div');
     st0.className = 'bz-acc-report-row';
@@ -2445,22 +2488,49 @@ export async function openStockDetail(app: App): Promise<void> {
     s0v.textContent = `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`;
     st0.append(s0, s0v);
     statsBox.appendChild(st0);
+    // 手续费汇总：现金「更改金额」的差额逐笔累计，已计入下面的亏损
+    const stFee = document.createElement('div');
+    stFee.className = 'bz-acc-report-row';
+    const sFee = document.createElement('span');
+    sFee.className = 'bz-acc-report-name';
+    sFee.textContent = `手续费汇总：${feeCount} 笔`;
+    const sFeeV = document.createElement('span');
+    sFeeV.className = 'bz-acc-report-amt' + (feeTotal <= 0 ? ' is-income' : '');
+    sFeeV.textContent = `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`;
+    stFee.append(sFee, sFeeV);
+    statsBox.appendChild(stFee);
     const st2 = document.createElement('div');
     st2.className = 'bz-acc-report-row';
     const s3 = document.createElement('span');
     s3.className = 'bz-acc-report-name';
-    s3.textContent = `流水口径（参考）：盈利 ${money(profit)} · 亏损 ${money(loss)}`;
+    s3.textContent = `流水口径（参考）：盈利 ${money(profit)} · 亏损 ${money(loss)}（含手续费 ${money(feeTotal)}）`;
     st2.append(s3);
     statsBox.appendChild(st2);
-    // 买卖现金流（买入出手/卖出回款）也在收益 tab 逐笔可见；期初结转锚定流水只读
-    const rowsData: { date: string; text: string; amount: number; anchor: boolean }[] = [];
+    const stHint = document.createElement('div');
+    stHint.className = 'bz-acc-report-row';
+    const sHint = document.createElement('span');
+    sHint.className = 'bz-acc-report-name';
+    sHint.textContent = '买入出手 / 卖出回款是现金与持仓之间的划转，不计盈亏';
+    stHint.append(sHint);
+    statsBox.appendChild(stHint);
+    // 逐笔：盈亏流水（手续费行按「手续费」标注——认的是「挂在现金调整上」这个事实，不认名字，
+    // 历史条目叫「股票亏损」）；买卖划转（买入出手/卖出回款）列作参考、可撤销；期初结转锚定流水只读
+    const feeIds = new Set(stockFeeRecords(data).map((r) => r.id));
+    const rowsData: { date: string; text: string; amount: number; rec?: AccountingRecord; flow?: TransferRecord }[] = [];
     for (const r of pnl) {
       const amount = recordAmount(r);
-      rowsData.push({ date: r.date ?? '', text: r.itemName ?? '', amount, anchor: (r.itemName ?? '').includes('期初结转') });
+      const isFee = feeIds.has(r.id);
+      const isAnchor = (r.itemName ?? '').includes('期初结转');
+      rowsData.push({
+        date: r.date ?? '',
+        text: isFee ? (amount < 0 ? '手续费' : '手续费退回') : r.itemName ?? '',
+        amount,
+        rec: isAnchor ? undefined : r,
+      });
     }
     for (const tr of stockFlows) {
       const buy = tr.type === 'stock_buy';
-      rowsData.push({ date: tr.date, text: buy ? `买入出手（${tr.notes ?? ''}）` : `卖出回款（${tr.notes ?? ''}）`, amount: buy ? -Number(tr.amount) : Number(tr.amount), anchor: true });
+      rowsData.push({ date: tr.date, text: buy ? `买入出手（${tr.notes ?? ''}）` : `卖出回款（${tr.notes ?? ''}）`, amount: buy ? -Number(tr.amount) : Number(tr.amount), flow: tr });
     }
     rowsData.sort((x, y) => (x.date < y.date ? 1 : -1));
     if (!rowsData.length) {
@@ -2480,9 +2550,10 @@ export async function openStockDetail(app: App): Promise<void> {
       a.className = 'bz-acc-detail-amt';
       a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
       row.append(d, w, a);
-      // 收入类流水行挂既有改金额/删除记账；买卖变动行与期初结转锚只读
-      const pnlRec = item.anchor ? undefined : pnl.find((r) => r.date === item.date && (r.itemName ?? '') === item.text);
-      if (pnlRec) {
+      // 盈亏流水行挂既有改金额/删除记账（期初结转锚只读）；买卖划转行可撤销——现金与持仓原路退回
+      const flow = item.flow;
+      if (item.rec) {
+        const pnlRec = item.rec;
         attachItemActions(row, [
           { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, pnlRec, render) },
           {
@@ -2516,7 +2587,48 @@ export async function openStockDetail(app: App): Promise<void> {
               })();
             },
           },
-        ], { sheetClass: 'bz-acc-sheet', sheetTitle: pnlRec.itemName ?? '', sheetSub: `${pnlRec.date ?? ''} · ${money(recordAmount(pnlRec))}` });
+        ], { sheetClass: 'bz-acc-sheet', sheetTitle: item.text || (pnlRec.itemName ?? ''), sheetSub: `${pnlRec.date ?? ''} · ${money(recordAmount(pnlRec))}` });
+      } else if (flow) {
+        const buy = flow.type === 'stock_buy';
+        attachItemActions(row, [
+          {
+            icon: 'rotate-ccw', label: buy ? '撤销这笔买入' : '撤销这笔卖出', kind: 'danger',
+            onClick: () => {
+              void (async () => {
+                const ok = await openFlowDialog({
+                  title: buy ? '撤销这笔买入？' : '撤销这笔卖出？',
+                  message: `${flow.date} ${money(flow.amount)}\n${buy ? '现金加回、持仓等额减' : '持仓加回、现金等额减'}；不动盈亏流水，撤销后还可恢复。`,
+                  actions: [
+                    { label: '保留', value: 'keep' },
+                    { label: '撤销划转', value: 'delete', danger: true },
+                  ],
+                  className: 'bz-acc-flow-dialog',
+                });
+                if (ok !== 'delete') return;
+                try {
+                  const out = await reverseStockFlow(flow.id);
+                  if (!out) return;
+                  const said = buy ? `已撤销买入 ${money(out.amount)}` : `已撤销卖出 ${money(out.amount)}`;
+                  notice(said, 'success');
+                  notifyUndo(
+                    said,
+                    () => {
+                      void (async () => {
+                        await restoreDeleteSnapshot(out.snapshot);
+                        notice('已恢复这笔划转', 'info');
+                        await refreshPanel();
+                      })();
+                    },
+                    { type: 'restore' }
+                  );
+                  await render();
+                } catch (e) {
+                  notice(e instanceof Error ? e.message : String(e), 'warning');
+                }
+              })();
+            },
+          },
+        ], { sheetClass: 'bz-acc-sheet', sheetTitle: item.text, sheetSub: `${flow.date} · ${money(flow.amount)}` });
       }
       list.appendChild(row);
     }
@@ -2644,6 +2756,83 @@ export async function openStockSellDialog(app: App, onDone?: () => void | Promis
             void (async () => {
               await restoreDeleteSnapshot(out.snapshot);
               notice('已撤销卖出', 'info');
+              await refreshPanel();
+              await onDone?.();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await refreshPanel();
+        await onDone?.();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
+  requestAnimationFrame(() => amountInp.focus());
+}
+
+/** 买入股票弹窗（买入金额从股票现金扣除、持仓等额加；**不记盈亏**——2026-11-30 用户要求：
+ *  买卖是现金与持仓之间的划转，盈亏只在「持仓 → 更改金额」与手续费里产生） */
+export async function openStockBuyDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const cash = stockAccountOf(data.accounts, data.stocks).cash;
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = '买入金额从股票现金扣除、持仓等额增加；这是现金与持仓之间的划转，不计盈亏（盈亏只在「持仓 → 更改金额」里记）';
+  box.appendChild(head);
+  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  box.appendChild(uiField({ label: '买入金额（从股票现金扣除）', control: amountInp, desc: `当前现金 ${money(cash)}` }));
+  const preview = document.createElement('div');
+  preview.className = 'bz-acc-pending-meta';
+  box.appendChild(preview);
+  const syncPreview = (): void => {
+    const raw = amountInp.value.trim();
+    const nb = Number(raw);
+    preview.textContent = raw === '' || !Number.isFinite(nb) || nb <= 0
+      ? ''
+      : nb > cash + 0.005
+        ? `股票现金不足（当前 ${money(cash)}）`
+        : `现金 ${money(cash)} → ${money(cash - nb)}；持仓等额增加 ${money(nb)}`;
+  };
+  amountInp.addEventListener('input', syncPreview);
+  const notesInp = uiInput({ placeholder: '说明（可选）' });
+  box.appendChild(uiField({ label: '说明', control: notesInp }));
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '买入';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '买入股票' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    const amount = Number(amountInp.value);
+    if (!Number.isFinite(amount) || amount <= 0) { errLine.textContent = '买入金额要大于 0'; return; }
+    void (async () => {
+      try {
+        const out = await buyStockHolding(amount, notesInp.value.trim() || undefined);
+        close();
+        notice(`已买入：${money(amount)} 进持仓，股票现金同步扣除（不计盈亏）`, 'success');
+        notifyUndo(
+          `已买入 ${money(amount)}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已撤销买入', 'info');
               await refreshPanel();
               await onDone?.();
             })();
