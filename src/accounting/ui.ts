@@ -2500,20 +2500,30 @@ export async function openStockDetail(app: App): Promise<void> {
     }
 
     // 股票收益 tab：总盈亏 = 差额法（汇总 − 累计净转入），是权威口径；
-    // 盈亏明细以**账本里的期初锚**为起点向上累加（stockPnlLedger），末行累计应与总盈亏对平——
-    // 汇总行就是「账算得对不对」的判定。买卖划转单独成段，不与盈亏混排（2026-11-30 用户要求）。
+    // 明细汇总（期初 + 增减）与它对比，就是「账算得对不对」的判定（2026-11-30 用户要求）。
+    // 汇总只放在最上面这一处，明细行不再逐笔算累计（同日用户要求：读明细不要被累计干扰）；
+    // 明细与买卖都按**新的在上、旧的在下**排列。
     const tot = stockTotalPnl(data);
     const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data);
     const ledger = stockPnlLedger(data);
     const feeIds = new Set(stockFeeRecords(data).map((r) => r.id));
     statsBox.replaceChildren();
-    const statRow = (label: string, value = '', income = false): void => {
+    /** 一行统计：主标签 + 值，口径算式放标签下的小字（手机上不折成多行） */
+    const statRow = (label: string, value = '', income = false, sub = ''): void => {
       const el = document.createElement('div');
       el.className = 'bz-acc-report-row';
+      const left = document.createElement('div');
       const a = document.createElement('span');
       a.className = 'bz-acc-report-name';
       a.textContent = label;
-      el.appendChild(a);
+      left.appendChild(a);
+      if (sub) {
+        const s = document.createElement('span');
+        s.className = 'bz-acc-rowsub';
+        s.textContent = sub;
+        left.appendChild(s);
+      }
+      el.appendChild(left);
       if (value) {
         const b = document.createElement('span');
         b.className = 'bz-acc-report-amt' + (income ? ' is-income' : '');
@@ -2522,33 +2532,28 @@ export async function openStockDetail(app: App): Promise<void> {
       }
       statsBox.appendChild(el);
     };
-    // 统计行压短：手机上标签过长会折成两三行（2026-11-30 用户要求「简洁明了」）——
-    // 口径算式留在括号里，主数值靠右，一眼可比
-    statRow(`总盈亏（汇总 − 净转入）`, `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0);
-    statRow(`汇总 ${money(tot.worth)} − 净转入 ${money(tot.invested)}`);
-    statRow(`手续费 ${feeCount} 笔（计入亏损）`, `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`, feeTotal < 0);
-    // 明细累计 vs 总盈亏：两条路算同一件事，对不上就是有账没记进明细（或明细里多算了）
-    statRow(
-      `明细累计（期初 ${money(ledger.opening)}）`,
-      `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))}${ledger.reconciles ? ' ✓ 与总盈亏一致' : ` ✗ 差 ${money(ledger.final - ledger.total)}`}`,
-      ledger.final >= 0
-    );
-    statRow(`流水口径：盈利 ${money(profit)} · 亏损 ${money(loss)}（含手续费）`);
+    statRow('总盈亏', `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0,
+      `汇总 ${money(tot.worth)} − 净转入 ${money(tot.invested)}`);
+    // 明细汇总 vs 总盈亏：两条路算同一件事，对不上就是有账没记进明细（或明细里多算了）
+    statRow('明细汇总', `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))}${ledger.reconciles ? ' ✓ 与总盈亏一致' : ` ✗ 差 ${money(ledger.final - ledger.total)}`}`, ledger.final >= 0,
+      `期初 ${money(ledger.opening)} + 增减 ${money(ledger.detailSum)}`);
+    statRow(`手续费 ${feeCount} 笔`, `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`, feeTotal < 0, '已计入亏损');
+    statRow(`流水口径：盈利 ${money(profit)} · 亏损 ${money(loss)}`);
     const sectionHead = (title: string): void => {
       const h = document.createElement('div');
       h.className = 'bz-acc-grouph';
       h.textContent = title;
       list.appendChild(h);
     };
-    // ---- 段一：盈亏明细（自期初起累加；累计做成名称下的小字，手机窄屏不挤列）----
-    sectionHead(`盈亏明细 · 自期初 ${money(ledger.opening)} 累加`);
+    // ---- 段一：盈亏明细（新的在上；汇总已在上面，这里不重复算累计）----
+    sectionHead('盈亏明细');
     if (!ledger.rows.length) {
       const tip = document.createElement('div');
       tip.className = 'bz-acc-none';
       tip.textContent = '还没有盈亏明细';
       list.appendChild(tip);
     } else {
-      for (const item of ledger.rows) {
+      for (const item of [...ledger.rows].reverse()) {
         const rec = item.rec;
         const isFee = feeIds.has(rec.id);
         const text = item.opening
@@ -2559,19 +2564,13 @@ export async function openStockDetail(app: App): Promise<void> {
         const d = document.createElement('span');
         d.className = 'bz-acc-detail-date';
         d.textContent = rec.date ?? '';
-        // 名称 + 累计同在一格：窄屏也不多占一列，读时「金额 → 累计」顺着看下去
-        const mid = document.createElement('div');
         const w = document.createElement('span');
         w.className = 'bz-acc-detail-what';
         w.textContent = text;
-        const run = document.createElement('span');
-        run.className = 'bz-acc-pnl-run';
-        run.textContent = item.running >= 0 ? `累计 +${money(item.running)}` : `累计 −${money(-item.running)}`;
-        mid.append(w, run);
         const a = document.createElement('span');
         a.className = 'bz-acc-detail-amt';
         a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
-        row.append(d, mid, a);
+        row.append(d, w, a);
         // 期初锚只读（它是基准，删掉整个对账就塌了）；其余盈亏行挂改金额/删除记账
         if (!item.opening) {
           attachItemActions(row, [
@@ -2607,7 +2606,7 @@ export async function openStockDetail(app: App): Promise<void> {
                 })();
               },
             },
-          ], { sheetClass: 'bz-acc-sheet', sheetTitle: text, sheetSub: `${rec.date ?? ''} · ${money(recordAmount(rec))} · 累计 ${money(item.running)}` });
+          ], { sheetClass: 'bz-acc-sheet', sheetTitle: text, sheetSub: `${rec.date ?? ''} · ${money(recordAmount(rec))}` });
         }
         list.appendChild(row);
       }

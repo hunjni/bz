@@ -41,17 +41,17 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
     expect(ui).toContain('将记手续费 ${money(fee)}（计入亏损）');
   });
 
-  it('收益页：手续费单列、亏损含手续费、盈亏与买卖分段、盈亏自期初累加并对账', () => {
+  it('收益页：手续费单列、盈亏与买卖分段、汇总只在顶部且与总盈亏对比、明细新在上', () => {
     expect(ui).toContain('const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data)');
     expect(ui).toContain('const ledger = stockPnlLedger(data)');
-    expect(ui).toContain('手续费 ${feeCount} 笔（计入亏损）');
-    expect(ui).toContain('（含手续费）');
+    expect(ui).toContain('手续费 ${feeCount} 笔');
     // 买卖明细单独成段，不与盈亏混排
     expect(ui).toContain('买卖明细 · 不计盈亏（买 ');
-    expect(ui).toContain('盈亏明细 · 自期初 ${money(ledger.opening)} 累加');
-    // 盈亏明细逐行带累计，并与总盈亏对账
-    expect(ui).toContain('bz-acc-pnl-run');
+    // 汇总只在最上面一处；明细行不再逐笔算累计（2026-11-30 用户要求）
     expect(ui).toContain('✓ 与总盈亏一致');
+    expect(ui).not.toContain('item.running');
+    // 明细「新的在上、旧的在下」
+    expect(ui).toContain('[...ledger.rows].reverse()');
     expect(ui).toContain('await reverseStockFlow(flow.id)');
     expect(callbacks("label: buy ? '撤销这笔买入' : '撤销这笔卖出'")).toBe(1);
   });
@@ -66,11 +66,12 @@ describe('手机端可用性（简洁 + 点击可达）', () => {
     expect(ui).toMatch(/import \{ isMobileEnv \} from '\.\.\/core\/mobile'/);
   });
 
-  it('累计做成名称下的小字，不再多占一列（手机 343px 宽四列会把金额挤换行）', () => {
+  it('明细行保持三列、不出现累计列（手机 343px 宽下不挤）', () => {
     expect(ui).not.toContain('bz-acc-pnl-row');
     const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
     expect(css).not.toContain('.bz-acc-pnl-row');
-    expect(css).toMatch(/\.bz-acc-pnl-run \{ display: block;/);
+    expect(css).not.toContain('.bz-acc-pnl-run');
+    expect(css).toMatch(/\.bz-acc-rowsub \{ display: block;/);
   });
 
   it('新增文案都短（弹窗说明不超过一句短话，便于手机上不折成多行）', () => {
