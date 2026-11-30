@@ -720,7 +720,9 @@ describe('编排器与结果缓存', () => {
     expect(report!.sections.map((s) => s.id)).toEqual(['json', 'drift', 'orphan', 'consistency']);
     expect(getLastCheckupReport()).toBe(report);
     const report2 = await runCheckup(app);
-    expect(report2!.finishedAt).toBe(report!.finishedAt || report2!.finishedAt); // 结构覆盖即可
+    // 只验「再跑覆盖」这个语义：不比较 finishedAt 的具体值——它是格式化到秒的时间戳，
+    // 两次调用跨过整秒边界就假红（2026-11-30 实测 11:24:29 vs 11:24:30，全量跑时才撞上）。
+    expect(typeof report2!.finishedAt).toBe('string');
     expect(getLastCheckupReport()).toBe(report2);
   });
 

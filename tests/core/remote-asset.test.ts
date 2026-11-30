@@ -46,15 +46,19 @@ describe('fetchAssetText：通道选择', () => {
   });
 
   it('并发模式：队首卡住/慢死，后面通道的内容照样先到位', async () => {
-    // raw 兜底那条慢死，两条 Release 立刻给内容——「不等最慢的那条」
-    route((url) => (url.includes('/raw/') ? delay(80) : ok('LIST')));
-    const t0 = Date.now();
-    const text = await fetchAssetText('manual.html', (t) => t === 'LIST', '使用手册', '页', undefined, {
-      concurrent: true,
-    });
-    expect(text).toBe('LIST');
-    // 没等第一条（80 ms）就回来了：并发不是「排队等最慢的」
-    expect(Date.now() - t0).toBeLessThan(70);
+    // 慢通道的 80ms 用假定时器冻住：真时钟在内存换页时会从 70ms 抖到 103ms（2026-11-30 实测），
+    // 「比 80ms 快」这种墙钟断言不该进测试。语义断言是「结果没等慢通道」——真等了，这个 await 不会返回。
+    vi.useFakeTimers();
+    try {
+      // raw 兜底那条慢死，两条 Release 立刻给内容——「不等最慢的那条」
+      route((url) => (url.includes('/raw/') ? delay(80) : ok('LIST')));
+      const text = await fetchAssetText('manual.html', (t) => t === 'LIST', '使用手册', '页', undefined, {
+        concurrent: true,
+      });
+      expect(text).toBe('LIST');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('串行模式（下载正文）：某条失败后换下一条，不整份放弃', async () => {

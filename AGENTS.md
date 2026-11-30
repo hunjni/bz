@@ -11,7 +11,7 @@ Obsidian 插件。域 = `src/<域>/`，`core` 是共享层。中文输出。
 
 测试一律 `node` 直调，别走 `pnpm run`（package.json 同名脚本已同口径）：pnpm 11 跑脚本前的依赖自检默认会自动 `pnpm install`，本仓必判「过期」——主仓里 `tools/*` 子包被算成工作区项目，worktree 里还经 junction 读到主仓的状态文件。
 
-重试与 waitFor 预算都跟并发会话数走（判据在 `scripts/test-workers.mjs`）：独占时 **retry 0**、waitFor 2.5s；有并发会话才 retry 2、waitFor 5s。别在 `vitest.config.ts` 里写死 `retry: 2` —— 那会让每条真失败白等两轮（一轮 = 用例里最深的那个 waitFor 预算），几十条同时红就是十几分钟，而全程 CPU 闲着。要显式复现抖动：`BZ_TEST_RETRY=2`。
+重试与 waitFor 预算跟**并发会话数 + 可用内存**走（判据在 `scripts/test-workers.mjs`）：独占且内存宽裕时 **retry 0**、waitFor 2.5s；有并发会话或内存成为瓶颈才 retry 2、waitFor 5s、用例/钩子上限抬到 30s。这台开发机 8 GB / 12 逻辑核，内存账只够开 7 个 worker——12 个会把机器拖到换页（实测全量 547 s、CPU 34%、一轮 13 条超时假红，同一批用例单跑全绿），所以 worker 数先按内存封顶再按会话数折半。别在 `vitest.config.ts` 里写死 `retry: 2` —— 那会让每条真失败白等两轮（一轮 = 用例里最深的那个 waitFor 预算），几十条同时红就是十几分钟，而全程 CPU 闲着。要显式复现抖动：`BZ_TEST_RETRY=2`；换机器校准内存账：`BZ_TEST_WORKER_MB` / `BZ_TEST_RESERVE_MB`。
 
 ## 硬约束（看见就是错）
 - 样式源只有 `src/<域>/styles.css`（根 `styles.css` 是聚合产物）。域内禁 `scrollbar-width: thin/auto`、禁自绘 thumb、禁运行时注入 `<style>`、禁内联视觉样式。例外只有三处，都要先有 ADR：① 远端皮肤包，只在 `src/core/skin-pack.ts` 单一注入点（ADR-0199）；② 展示板**沙箱框文档内部**的滚动条样式，只在 `src/dock/ui.ts` 的 `FRAME_SCROLLBAR_CSS`（ADR-0243 补记，作用域仅 iframe 文档、守卫掐死范围）；③ 滚动条**显式恢复**的唯一单点 = core 的 `.bz-scroll-show` 类（ADR-0295 补记，现只有备忘录双栏两块在用；只恢复 UA 原生条，仍不画 thumb）。

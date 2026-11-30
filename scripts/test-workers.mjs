@@ -18,6 +18,13 @@
  * 锁文件用 PID 命名 + 30s 心跳刷新 mtime：
  *  - 同一进程重复加载配置（watch 重载 / 被多个入口求值）→ 同文件名，天然幂等；
  *  - 进程被强杀（来不及跑 exit 清理）→ 心跳停更，120s 后自动判定为死会话剔除。
+ *
+ * 2026-11-30 补**内存维度**（另一条独立的瓶颈）：这台开发机 8 GB 内存 / 12 逻辑核，
+ * 12 个 vmThreads worker 各装一份 jsdom，全量墙钟 547 s、CPU 却只有 34%——不是算力不够，
+ * 是内存在换页；同一轮 13 条假红全是 20~26 s 超时与真实时钟断言（同一批用例单跑全绿）。
+ * 所以 worker 数还要被可用内存约束：每 worker 记 320 MB、给系统留 1024 MB
+ * （BZ_TEST_WORKER_MB / BZ_TEST_RESERVE_MB 可覆盖校准）；内存成为瓶颈时同时放宽
+ * 用例/钩子超时并开重试——这三项是同一个信号，别拆开调。
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,6 +36,15 @@ const HEARTBEAT_MS = 30_000;
 /** 超过这个时长没心跳即视为死会话（= 4 拍） */
 const FRESH_MS = HEARTBEAT_MS * 4;
 const MIN_WORKERS = 2;
+/** 每个 worker 的内存账（vmThreads worker + 一份 jsdom 环境 + 被测模块） */
+const PER_WORKER_MB = 320;
+/** 留给系统 / Obsidian / vitest 主进程的内存 */
+const RESERVE_MB = 1024;
+
+/** 本机快照（测试可传自造值；不传 machine 的旧调用只看核数，行为与 2026-11-30 前一致） */
+export function probeMachine() {
+  return { cores: os.availableParallelism(), freeMB: os.freemem() / (1024 * 1024) };
+}
 
 /** 清掉死会话的锁，返回仍存活的锁路径（**调用前应先 claim 自己**） */
 function pruneStale(lockDir = LOCK_DIR, now = Date.now()) {
@@ -106,15 +122,34 @@ export function resolveLiveRuns(lockDir = LOCK_DIR) {
 }
 
 /**
- * 算出本次该开几个 worker。
- * 优先级：显式 env > 独占吃满 > 按并发会话数均分。
+ * 内存维度能撑开几个 worker（上限 = 核数）。
+ * 不传 machine 时 freeMB = Infinity = 无内存约束（旧口径，供既有单测与「只想看核」的调用）。
+ * 下限恒为 2：内存再紧也不能退到 1，否则全量墙钟翻倍、更容易超时。
  */
-export function resolveWorkerCount(env = process.env, lockDir = LOCK_DIR) {
+export function resolveMemoryWorkerCap(
+  env = process.env,
+  machine = { cores: os.availableParallelism(), freeMB: Infinity }
+) {
+  const budget = Number(env?.BZ_TEST_WORKER_MB);
+  const reserve = Number(env?.BZ_TEST_RESERVE_MB);
+  const per = Number.isFinite(budget) && budget > 0 ? budget : PER_WORKER_MB;
+  const keep = Number.isFinite(reserve) && reserve >= 0 ? reserve : RESERVE_MB;
+  const cores = Math.max(MIN_WORKERS, machine.cores ?? os.availableParallelism());
+  const byMem = Math.floor(((machine.freeMB ?? Infinity) - keep) / per);
+  return Math.max(MIN_WORKERS, Math.min(cores, Number.isFinite(byMem) ? byMem : cores));
+}
+
+/**
+ * 算出本次该开几个 worker。
+ * 优先级：显式 env > 内存与并发会话两者取小 > 核数上限。
+ */
+export function resolveWorkerCount(env = process.env, lockDir = LOCK_DIR, machine) {
   const explicit = Number(env?.BZ_TEST_MAX_WORKERS);
   if (Number.isFinite(explicit) && explicit >= 1) return Math.floor(explicit);
 
-  const max = Math.max(MIN_WORKERS, os.availableParallelism());
-  return Math.max(MIN_WORKERS, Math.floor(max / resolveLiveRuns(lockDir)));
+  const cores = Math.max(MIN_WORKERS, machine?.cores ?? os.availableParallelism());
+  const memCap = resolveMemoryWorkerCap(env, machine ?? { cores, freeMB: Infinity });
+  return Math.max(MIN_WORKERS, Math.min(memCap, Math.floor(cores / resolveLiveRuns(lockDir))));
 }
 
 /**
@@ -125,13 +160,13 @@ export function resolveWorkerCount(env = process.env, lockDir = LOCK_DIR) {
  * 那个 waitFor 超时」——全仓 1500+ 处 waitFor 默认 5s，于是**一条真失败要白等 15s 左右**，
  * 几十条同时红时整轮从几十秒变成十几分钟，且这段时间 CPU 是闲的（风扇不响）。
  *
- * 所以：独占 → 0（失败立刻可见），有并发 → 2（抖动照旧吸收）。
+ * 所以：独占且内存宽裕 → 0（失败立刻可见），有并发**或内存成为瓶颈** → 2（抖动照旧吸收）。
  * 显式 `BZ_TEST_RETRY=2` 仍然优先（CI / 复现抖动时用）。
  */
-export function resolveRetryCount(env = process.env, lockDir = LOCK_DIR) {
+export function resolveRetryCount(env = process.env, lockDir = LOCK_DIR, memoryTight = false) {
   const explicit = Number(env?.BZ_TEST_RETRY);
   if (Number.isFinite(explicit) && explicit >= 0) return Math.floor(explicit);
-  return resolveLiveRuns(lockDir) > 1 ? 2 : 0;
+  return memoryTight || resolveLiveRuns(lockDir) > 1 ? 2 : 0;
 }
 
-export const _internals = { LOCK_DIR, HEARTBEAT_MS, FRESH_MS, MIN_WORKERS, pruneStale };
+export const _internals = { LOCK_DIR, HEARTBEAT_MS, FRESH_MS, MIN_WORKERS, PER_WORKER_MB, RESERVE_MB, pruneStale };

@@ -1,6 +1,13 @@
 import { defineConfig } from 'vitest/config';
 import path from 'path';
-import { claimTestRun, resolveLiveRuns, resolveRetryCount, resolveWorkerCount } from './scripts/test-workers.mjs';
+import {
+  claimTestRun,
+  probeMachine,
+  resolveLiveRuns,
+  resolveMemoryWorkerCap,
+  resolveRetryCount,
+  resolveWorkerCount,
+} from './scripts/test-workers.mjs';
 
 // worker 数自适应（独占吃满、并发折半），决策逻辑与实测数据见 scripts/test-workers.mjs。
 //
@@ -10,13 +17,21 @@ import { claimTestRun, resolveLiveRuns, resolveRetryCount, resolveWorkerCount } 
 // 先登记本会话（tmpdir 心跳锁），再按存活会话数均分，独占即吃满。
 // 显式 `BZ_TEST_MAX_WORKERS=8 pnpm test` 仍然优先（CI / 复现特定并发时用）。
 claimTestRun();
-const maxWorkers = resolveWorkerCount();
+const machine = probeMachine();
+const maxWorkers = resolveWorkerCount(process.env, undefined, machine);
 const liveRuns = resolveLiveRuns();
-// waitFor 预算跟并发走：并发时 CPU 被分掉，5s 是防假红的底；独占时 CPU 空闲，
-// 一次正常刷新几毫秒就成立，5s 只是**失败用例白等的时长**。2.5s 仍高于
-// tests/core/waitfor-default-timeout.test.ts 那条「1.4s 慢响应必须等到」的守卫。
+// 内存是不是瓶颈：内存账算出来的上限低于核数，就说明「放开核数也开不了」。
+// 2026-11-30 实测：8 GB / 12 逻辑核、可用 3.4 GB → 上限 7 个；12 个会把机器拖到换页，
+// 全量 547 s、CPU 34%、一轮 13 条超时假红（同一批用例单跑全绿）。
+const memoryTight = resolveMemoryWorkerCap(process.env, machine) < Math.max(2, machine.cores);
+const contend = memoryTight || liveRuns > 1;
+// waitFor 预算跟竞争走：CPU/内存被分掉时 5s 是防假红的底；宽裕时 2.5s（失败用例少白等）。
+// 2.5s 仍高于 tests/core/waitfor-default-timeout.test.ts 那条「1.4s 慢响应必须等到」的守卫。
 // 由配置写进 env 再传下去：setupFiles 在 worker 里跑，读不到这里的局部变量。
-process.env.BZ_TEST_WAIT_FOR_MS ||= String(liveRuns > 1 ? 5000 : 2500);
+process.env.BZ_TEST_WAIT_FOR_MS ||= String(contend ? 5000 : 2500);
+// 用例/钩子上限同理：20s 在内存换页时会被 20~26s 的真超时顶穿；紧时抬到 30s，宽裕时维持 20s。
+// hookTimeout 单独显式：默认 10s 是全量里第一条被顶穿的（review/today-collect 实测 10s）。
+const timeoutMs = memoryTight ? 30000 : 20000;
 
 export default defineConfig({
   // 编译期开发旗标（ADR-0276）：测试环境恒 false——main.ts 的测试合集分支不可达，
@@ -57,14 +72,11 @@ export default defineConfig({
     // 放宽到 20s：只影响上限，不影响正常用例速度；真死循环仍会超时暴露。
     // 注意这只管用例整体上限——`vi.waitFor` 自己的默认超时是另一路，由 tests/setup.ts
     // 统一抬到 5s（vitest 4 没有全局配置键；假红的大头在那边，见 setup.ts 注释）。
-    testTimeout: 20000,
-    // 重试只吸收「多会话抢 CPU」的假红，所以与 worker 数同一个信号：独占 0、并发 2
-    // （判定在 scripts/test-workers.mjs 的 resolveRetryCount；BZ_TEST_RETRY 可显式覆盖）。
-    //
-    // 2026-10-31 改：原来恒 2。红的时候它是纯代价——失败用例每条多等两轮，单轮成本 = 用例里
-    // 最深的那个 waitFor 超时（默认 5s），一条真失败白等 15s；几十条同时红，整轮从 40s 拖到
-    // 十几分钟，而全程 CPU 闲着（用户原话「风扇都不响」）。独占时不会有假红，没必要买这份保险。
-    retry: resolveRetryCount(process.env),
+    testTimeout: timeoutMs,
+    hookTimeout: timeoutMs,
+    // 重试只吸收「抢 CPU / 抢内存」的假红，所以与 worker 数同一个信号：
+    // 独占且内存宽裕 0、有并发或内存紧 2（判定在 scripts/test-workers.mjs 的 resolveRetryCount）。
+    retry: resolveRetryCount(process.env, undefined, memoryTight),
   },
   // 转译/模块求值结果落盘复用。**vitest 5 迁移点**：v4 里它挂在 `test.experimental.fsModuleCache`，
   // v5 转正为配置顶层同名项（沿用旧写法会打 DEPRECATED 且不再生效）；默认缓存目录也随之从

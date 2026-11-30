@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { _internals, claimTestRun, resolveRetryCount, resolveWorkerCount } from '../../scripts/test-workers.mjs';
+import { _internals, claimTestRun, resolveMemoryWorkerCap, resolveRetryCount, resolveWorkerCount } from '../../scripts/test-workers.mjs';
 
 const MAX = Math.max(_internals.MIN_WORKERS, os.availableParallelism());
 
@@ -106,6 +106,59 @@ describe('resolveRetryCount', () => {
   it('非法 / 负值回落到自动判断', () => {
     expect(resolveRetryCount({ BZ_TEST_RETRY: 'abc' }, tmpLockDir())).toBe(0);
     expect(resolveRetryCount({ BZ_TEST_RETRY: '-1' }, tmpLockDir())).toBe(0);
+  });
+});
+
+describe('内存预算（2026-11-30 8 GB / 12 核机器实测：12 worker 全量 547 s、CPU 34%、13 条假红）', () => {
+  const machine = (cores, freeMB) => ({ cores, freeMB });
+
+  it('可用 3.4 GB / 12 核 → 上限 7（内存是瓶颈，不是核数）', () => {
+    expect(resolveMemoryWorkerCap({}, machine(12, 3485))).toBe(7);
+  });
+
+  it('可用内存充足 → 上限回到核数（发版机 16 核不受影响）', () => {
+    expect(resolveMemoryWorkerCap({}, machine(16, 8 * 1024))).toBe(16);
+  });
+
+  it('可用内存极低 → 也保底 2，不退到 1', () => {
+    expect(resolveMemoryWorkerCap({}, machine(12, 800))).toBe(_internals.MIN_WORKERS);
+  });
+
+  it('BZ_TEST_WORKER_MB / BZ_TEST_RESERVE_MB 可覆盖（换机器校准用）', () => {
+    expect(resolveMemoryWorkerCap({ BZ_TEST_WORKER_MB: '512', BZ_TEST_RESERVE_MB: '512' }, machine(12, 3485))).toBe(5);
+  });
+
+  it('resolveWorkerCount 传 machine 时受内存约束；两个并发会话再按核折半', () => {
+    expect(resolveWorkerCount({}, tmpLockDir(), machine(12, 3485))).toBe(7);
+    const dir = tmpLockDir();
+    seedLock(dir, '1.lock');
+    seedLock(dir, '2.lock');
+    expect(resolveWorkerCount({}, dir, machine(12, 3485))).toBe(6);
+  });
+
+  it('不传 machine = 旧口径只看核（既有调用行为不变）', () => {
+    expect(resolveWorkerCount({}, tmpLockDir())).toBe(MAX);
+  });
+});
+
+describe('resolveRetryCount 内存维度', () => {
+  it('内存紧：独占也按有竞争开 2 次重试', () => {
+    expect(resolveRetryCount({}, tmpLockDir(), true)).toBe(2);
+  });
+
+  it('显式 BZ_TEST_RETRY 仍优先于内存信号', () => {
+    expect(resolveRetryCount({ BZ_TEST_RETRY: '0' }, tmpLockDir(), true)).toBe(0);
+  });
+});
+
+describe('接线（读源码文本断言：内存维度真的接进配置）', () => {
+  it('vitest.config.ts 用机器快照算 worker，并放出用例/钩子超时与重试', () => {
+    const cfg = fs.readFileSync(path.join(process.cwd(), 'vitest.config.ts'), 'utf8');
+    expect(cfg).toMatch(/probeMachine\(\)/);
+    expect(cfg).toMatch(/resolveMemoryWorkerCap\(process\.env, machine\)/);
+    expect(cfg).toMatch(/hookTimeout: timeoutMs/);
+    expect(cfg).toMatch(/memoryTight \? 30000 : 20000/);
+    expect(cfg).toMatch(/resolveRetryCount\(process\.env, undefined, memoryTight\)/);
   });
 });
 
