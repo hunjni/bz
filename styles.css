@@ -8565,8 +8565,8 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-detail-what { color: var(--bz-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bz-acc-detail-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .bz-acc-detail-row.is-in .bz-acc-detail-amt { color: var(--bz-success, #3aa657); }
-/* 盈亏明细的「累计」做成名称下的小字（不占一列：手机 343px 宽下四列会把金额挤到换行） */
-.bz-acc-pnl-run { display: block; margin-top: 1px; font-size: 11px; color: var(--bz-text-muted); font-variant-numeric: tabular-nums; }
+/* 统计行的小字副行（口径算式、备注）：11px 灰字，手机窄屏不折成多行 */
+.bz-acc-rowsub { display: block; margin-top: 1px; font-size: 11px; color: var(--bz-text-muted); font-variant-numeric: tabular-nums; }
 
 /* ---- 确认框域皮（flow-dialog；id 起手压壳的居中/宽度规范） ---- */
 
