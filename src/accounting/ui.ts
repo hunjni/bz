@@ -2534,9 +2534,10 @@ export async function openStockDetail(app: App): Promise<void> {
     };
     statRow('总盈亏', `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0,
       `汇总 ${money(tot.worth)} − 净转入 ${money(tot.invested)}`);
-    // 明细汇总 vs 总盈亏：两条路算同一件事，对不上就是有账没记进明细（或明细里多算了）
-    statRow('明细汇总', `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))}${ledger.reconciles ? ' ✓ 与总盈亏一致' : ` ✗ 差 ${money(ledger.final - ledger.total)}`}`, ledger.final >= 0,
-      `期初 ${money(ledger.opening)} + 增减 ${money(ledger.detailSum)}`);
+    // 明细汇总 vs 总盈亏：两条路算同一件事。对得上只打勾、对不上只打叉（2026-11-30 用户要求）；
+    // 差额不进主行（那里要干净），只在不对账时补进下面的小字，方便查是哪边漏了
+    statRow('明细汇总', `${ledger.final >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(ledger.final))} ${ledger.reconciles ? '✓' : '✗'}`, ledger.final >= 0,
+      `期初 ${money(ledger.opening)} + 增减 ${money(ledger.detailSum)}${ledger.reconciles ? '' : ` · 与总盈亏差 ${money(ledger.final - ledger.total)}`}`);
     statRow(`手续费 ${feeCount} 笔`, `${feeTotal >= 0 ? '−' : '+'}${money(Math.abs(feeTotal))}`, feeTotal < 0, '已计入亏损');
     statRow(`流水口径：盈利 ${money(profit)} · 亏损 ${money(loss)}`);
     const sectionHead = (title: string): void => {

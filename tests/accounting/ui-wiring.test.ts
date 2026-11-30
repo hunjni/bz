@@ -48,7 +48,8 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
     // 买卖明细单独成段，不与盈亏混排
     expect(ui).toContain('买卖明细 · 不计盈亏（买 ');
     // 汇总只在最上面一处；明细行不再逐笔算累计（2026-11-30 用户要求）
-    expect(ui).toContain('✓ 与总盈亏一致');
+    expect(ui).toContain("${ledger.reconciles ? '✓' : '✗'}");
+    expect(ui).not.toContain("与总盈亏一致");
     expect(ui).not.toContain('item.running');
     // 明细「新的在上、旧的在下」
     expect(ui).toContain('[...ledger.rows].reverse()');
