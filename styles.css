@@ -8275,7 +8275,7 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
     margin-inline: auto;
   }
 }
-/* ==================== 记账域样式（src/accounting/styles.css，ADR-0304） ==================== */
+/* ==================== 记账域样式（src/accounting/styles.css，ADR-0305） ==================== */
 /* 基线全部消费组件库 .bz-* 类与 --bz-* token（src/core/ui/），本文件只保留记账独有布局
    （面板几何 / hero / 卡片网格 / 行条目 / 录入表单 / 弹窗域皮），取值一律取自 tokens.css。
    弹窗穿域皮（AGENTS 硬约束）：uiModal 传 className `bz-acc-*`；确认框 `#__shared_confirm_popup__.bz-acc-flow-dialog`
@@ -8496,7 +8496,9 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   background: none; border: none; color: var(--bz-interactive-accent);
   cursor: pointer; font: inherit; font-size: 12px; padding: 2px 4px;
 }
+@media (hover: hover) {
 .bz-acc-pending-pick:hover { text-decoration: underline; }
+}
 .bz-acc-pending-row {
   display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
   padding: 7px 6px; border-radius: 8px;
@@ -8620,6 +8622,13 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-vision-meta { font-size: 11px; color: var(--bz-text-muted); min-height: 14px; }
 .bz-acc-vision-dup-tag { color: var(--bz-warning, #c98a2e); }
 .bz-acc-vision-dup-tag.is-income { color: var(--bz-success, #3aa657); }
+
+/* ---- 移动端长按抽屉上移（2026-11-28 用户反馈：贴底跟功能键重叠） ---- */
+.bz-item-sheet.bz-acc-sheet {
+  bottom: max(64px, env(safe-area-inset-bottom) + 40px);
+  border-radius: 14px;
+  margin: 0 10px;
+}
 /* ==================== 待办域样式（src/todo/styles.css） ==================== */
 /* 基线（按钮/图标钮/chip/输入/弹窗/空态/平铺选择/面板壳/头行/侧栏/主头行/工具行/搜索/
    移动横滑条）全部消费组件库（src/core/ui/components.css 的 .bz-* 类与 --bz-* token）；
