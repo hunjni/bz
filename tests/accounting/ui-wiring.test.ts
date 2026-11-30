@@ -1,10 +1,13 @@
 // @vitest-environment node
 /**
- * 记账 UI 的「弹窗自身回刷」接线（读源码文本断言）。
+ * 记账 UI 的两处接线（读源码文本断言）。
  *
- * 2026-11-30 用户报障「股票卖出之后持仓金额没有变化」：数据其实扣了持仓（292,223.90 →
- * 143,645.80），但股票明细弹窗里的数字停在卖出前——`refreshPanel()` 只重画背后的总览面板，
- * 不会重画这个弹窗。修法是给四个改动弹窗一个 `onDone` 回调，股票明细把自己的 `render` 传进去。
+ * 一、弹窗自身回刷。2026-11-30 用户报障「股票卖出之后持仓金额没有变化」：数据其实扣了持仓
+ * （292,223.90 → 143,645.80），但股票明细弹窗里的数字停在卖出前——`refreshPanel()` 只重画
+ * 背后的总览面板，不会重画这个弹窗。修法是给改动弹窗一个 `onDone` 回调，股票明细把自己的
+ * `render` 传进去。
+ * 二、持仓调整的口径。同日用户要求直接输入「调整后的总金额」，差额与盈亏由程序算——旧版收
+ * 「变动额」，算错一次就多出 154,513 的假增值。
  *
  * 这类弹窗没有 DOM 级测试，按仓库惯例用源码文本守卫把接线钉死：改签名/漏传回调会直接红。
  */
@@ -15,6 +18,14 @@ import { describe, expect, it } from 'vitest';
 const ui = readFileSync(join(process.cwd(), 'src/accounting/ui.ts'), 'utf8');
 
 const callbacks = (name: string): number => ui.split(name).length - 1;
+
+describe('持仓调整的口径（2026-11-30 用户要求）', () => {
+  it('收「调整后总额」，差额由程序算并记盈亏（不再收「变动额」）', () => {
+    expect(ui).toContain('调整后持仓金额');
+    expect(ui).toContain('await setStockHoldingValue(');
+    expect(ui).not.toContain('adjustStockHolding(');
+  });
+});
 
 describe('股票明细弹窗（openStockDetail）的改动入口', () => {
   it('四个改动弹窗都接受 onDone，且成功后回调（失败/取消不回调）', () => {

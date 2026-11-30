@@ -34,7 +34,7 @@ import {
   deleteRecord,
   updateRecordAmount,
   updateRecordCategory,
-  adjustStockHolding,
+  setStockHoldingValue,
   sellStockHolding,
   updateTransferAmount,
   deleteRecordDetailOnly,
@@ -2526,16 +2526,33 @@ export async function openStockDetail(app: App): Promise<void> {
   void render();
 }
 
-/** 持仓金额调整弹窗（输入变动额：正记股票收入 / 负记股票支出） */
+/** 持仓金额调整弹窗（输入**调整后的总金额**，差额由程序算并记盈亏；与「调余额」同一语义）。
+ *  2026-11-30 用户要求：不让人自己算差额——旧版收「变动额」，算错一次就多出 15 万的假增值。 */
 export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const cur = stockAccountOf(data.accounts, data.stocks).cost;
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
   const head = document.createElement('div');
   head.className = 'bz-acc-pending-meta';
-  head.textContent = '持仓市值调整：正数记股票收入（增值），负数记股票支出（减值）';
+  head.textContent = '输入调整后的持仓总额；差额自动记股票收入（增值）或股票支出（减值）';
   box.appendChild(head);
-  const deltaInp = uiInput({ type: 'number', placeholder: '变动金额，如 500 或 -300' });
-  box.appendChild(uiField({ label: '变动金额', control: deltaInp }));
+  const totalInp = uiInput({ type: 'number', value: cur.toFixed(2), placeholder: '调整后的持仓总额' });
+  box.appendChild(uiField({ label: '调整后持仓金额', control: totalInp, desc: `当前持仓 ${money(cur)}` }));
+  const deltaLine = document.createElement('div');
+  deltaLine.className = 'bz-acc-pending-meta';
+  box.appendChild(deltaLine);
+  const syncPreview = (): void => {
+    const nb = Number(totalInp.value);
+    if (!Number.isFinite(nb)) { deltaLine.textContent = ''; return; }
+    const delta = nb - cur;
+    deltaLine.textContent = Math.abs(delta) < 0.005
+      ? '与当前持仓一致，不会有变动'
+      : `将${delta > 0 ? '增值' : '减值'} ${money(Math.abs(delta))}（记股票${delta > 0 ? '收入' : '支出'}）`;
+  };
+  totalInp.addEventListener('input', syncPreview);
+  syncPreview();
   const notesInp = uiInput({ placeholder: '说明（可选）' });
   box.appendChild(uiField({ label: '说明', control: notesInp }));
   const errLine = document.createElement('div');
@@ -2557,12 +2574,14 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
   bindFormSubmit(popup, () => okBtn.click());
   cancelBtn.addEventListener('click', () => close());
   okBtn.addEventListener('click', () => {
-    const delta = Number(deltaInp.value);
-    if (!Number.isFinite(delta) || delta === 0) { errLine.textContent = '变动金额不能为 0'; return; }
+    const target = Number(totalInp.value);
+    if (!Number.isFinite(target) || target < 0) { errLine.textContent = '调整后金额不能为负'; return; }
     void (async () => {
       try {
-        const out = await adjustStockHolding(delta, notesInp.value.trim() || undefined);
+        const out = await setStockHoldingValue(target, notesInp.value.trim() || undefined);
         close();
+        if (!out) { notice('持仓没有变化', 'info'); return; }
+        const delta = out.delta;
         notifyUndo(
           `持仓已${delta > 0 ? '增值' : '减值'} ${money(Math.abs(delta))}`,
           () => {
@@ -2582,7 +2601,7 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
       }
     })();
   });
-  requestAnimationFrame(() => deltaInp.focus());
+  requestAnimationFrame(() => totalInp.focus());
 }
 
 /** 卖出股票弹窗（卖出金额进股票现金，持仓等额减） */

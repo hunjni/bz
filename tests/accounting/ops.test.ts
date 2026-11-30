@@ -18,6 +18,7 @@ import {
   updateRecordAmount,
   updateRecordCategory,
   restoreDeleteSnapshot,
+  setStockHoldingValue,
   todayKey,
 } from '../../src/accounting/ops';
 import { emptyAccountingData } from '../../src/accounting/types';
@@ -305,5 +306,73 @@ describe('deleteRecord（删除回滚）', () => {
     expect(after.accounts['股票']).toBe(5000); // 删除回滚现金
     expect(after.stocks['601899-紫金矿业'].totalQuantity).toBe(100);
     expect(after.stocks['601899-紫金矿业'].totalCost).toBeCloseTo(3690);
+  });
+});
+
+/* 2026-11-30 用户要求：持仓调整直接输入「调整后的总金额」，差额与盈亏由程序算 */
+describe('setStockHoldingValue（目标值口径）', () => {
+  const MANUAL = { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 1000, averageCost: 0 };
+
+  it('目标高于当前 → 手工持仓调到目标，写一条增值收入；现金不动', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    const out = await setStockHoldingValue(1500, '按券商市值');
+    expect(out!.delta).toBe(500);
+    const d = await loadAccounting();
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1500);
+    expect(d.accounts['股票']).toBe(100); // 现金不动
+    expect(d.transferRecords).toHaveLength(0); // 不写转账
+    expect(d.records).toHaveLength(1);
+    expect(d.records[0].amount).toBe(500);
+    expect(d.records[0].itemName).toBe('股票持仓增值');
+  });
+
+  it('目标低于当前 → 差额记减值支出（负数流水）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    const out = await setStockHoldingValue(800);
+    expect(out!.delta).toBe(-200);
+    const d = await loadAccounting();
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(800);
+    expect(d.records[0].amount).toBe(-200);
+    expect(d.records[0].itemName).toBe('股票持仓减值');
+  });
+
+  it('目标等于当前（差不足一分）→ 返回 null，零写入', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    expect(await setStockHoldingValue(1000.004)).toBeNull();
+    const d = await loadAccounting();
+    expect(d.records).toHaveLength(0);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000);
+  });
+
+  it('目标为负 → 抛错且零写入', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await expect(setStockHoldingValue(-1)).rejects.toThrow('不能为负');
+    const d = await loadAccounting();
+    expect(d.records).toHaveLength(0);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000);
+  });
+
+  it('目标低于非手工持仓成本 → 抛错（手工桶不能被减成负数）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, {
+      accounts: { 股票: 0 },
+      stocks: {
+        '601899-紫金矿业': { stockCode: '601899', stockName: '紫金矿业', totalQuantity: 100, totalCost: 3690, averageCost: 36.9 },
+        'MANUAL-手工持仓': { ...MANUAL, totalCost: 0 },
+      },
+    });
+    await expect(setStockHoldingValue(100)).rejects.toThrow('不能低于 3690.00');
+    const d = await loadAccounting();
+    expect(d.records).toHaveLength(0);
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(0);
   });
 });

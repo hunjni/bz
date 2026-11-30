@@ -629,12 +629,25 @@ export interface StockAdjustResult {
   snapshot: DeleteSnapshot;
 }
 
-/** 持仓金额调整（正 = 增值记股票收入；负 = 减值记股票支出）。
- *  变动落在手工持仓的价值桶里；不动现金、不写转账（收益归「股票收益」口径）。 */
-export async function adjustStockHolding(delta: number, note?: string): Promise<StockAdjustResult> {
-  if (!Number.isFinite(delta) || delta === 0) throw new Error('变动金额不能为 0');
+/**
+ * 持仓金额调整为**目标值**：用户输入调整后的总金额，差额由程序算——正数记股票收入（增值）、
+ * 负数记股票支出（减值）。语义与「调余额」一致（2026-11-30 用户要求；此前收「变动额」，
+ * 人得自己算差，算错过一次就多出 154,513 的假增值）。
+ * 差额落在手工持仓的价值桶里：不动现金、不写转账（收益归「股票收益」口径）。
+ * 目标与现值差不足一分 → 返回 null（不写记录、不产生可撤销动作）。
+ */
+export async function setStockHoldingValue(target: number, note?: string): Promise<StockAdjustResult | null> {
+  if (!Number.isFinite(target) || target < 0) throw new Error('调整后持仓金额不能为负');
   const ts = new Date().toISOString();
   return mutateAccounting((data) => {
+    const total = stockManualHoldingCost(data);
+    const manual = manualHoldingCost(data);
+    const delta = Math.round((target - total) * 100) / 100;
+    if (delta === 0) return null;
+    // 差额只落在手工持仓桶：按代码买入的持仓成本不参与重估，手工桶也不能被减成负数
+    if (manual + delta < -0.005) {
+      throw new Error(`调整后金额不能低于 ${(total - manual).toFixed(2)}（按代码买入的持仓成本）`);
+    }
     const snapshot: DeleteSnapshot = structuredClone({
       records: data.records,
       transferRecords: data.transferRecords,
