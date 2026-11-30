@@ -57,6 +57,26 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
   });
 });
 
+/* 2026-11-30 用户问：「买入 / 卖出时金额能不能实时变动」——两件事都要有 */
+describe('金额实时变动（输入预览 + 数据变化就地重算）', () => {
+  it('买入与卖出弹窗都有输入预览：现金/持仓变动当场算出来（卖出与买入对称）', () => {
+    // 买入：现金 → 现金 − 金额
+    expect(ui).toContain('现金 ${money(cash)} → ${money(cash - nb)}；持仓等额增加 ${money(nb)}');
+    // 卖出：现金 → 现金 + 金额；持仓 → 持仓 − min(金额, 持仓)
+    expect(ui).toContain('现金 ${money(stock.cash)} → ${money(stock.cash + nb)}；持仓 ${money(stock.cost)} → ${money(stock.cost - cut)}');
+    const previews = (ui.match(/amountInp\.addEventListener\('input', syncPreview\)/g) || []).length;
+    expect(previews).toBe(2); // 买入 + 卖出
+  });
+
+  it('股票明细弹窗监听 accounting.json 变化就地重算（同步 / 其他端写回 / 别处录入），关闭时摘监听', () => {
+    expect(ui).toContain("app.vault.on('modify'");
+    expect(ui).toContain('onClose: () => stopWatch()');
+    expect(ui).toContain('function stopWatch(): void');
+    expect(ui).toContain('if (box.isConnected) void render();');
+    expect(ui).toContain('if (!box.isConnected) { stopWatch(); return; }');
+  });
+});
+
 describe('股票明细弹窗（openStockDetail）的改动入口', () => {
   it('四个改动弹窗都接受 onDone，且成功后回调（失败/取消不回调）', () => {
     for (const fn of [

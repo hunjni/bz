@@ -2309,7 +2309,30 @@ export async function openStockDetail(app: App): Promise<void> {
   foot.append(sellBtn, transferBtn, cleanBtn);
   box.appendChild(foot);
 
-  uiModal({ content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: '股票 · 资金变动' });
+  uiModal({
+    content: box, maxWidth: 520, className: 'bz-acc-detail-popup', head: true, title: '股票 · 资金变动',
+    onClose: () => stopWatch(),
+  });
+  // 真·实时：accounting.json 一变（同步 / 其他端写回 / 别处录入）就地重算这个弹窗（300ms 防抖）。
+  // 2026-11-30 用户问「金额能不能实时变动」——此前只有总览面板有监听，弹窗里的数字会停住。
+  let watchRef: import('obsidian').EventRef | null = null;
+  let watchTimer: ReturnType<typeof setTimeout> | null = null;
+  function stopWatch(): void {
+    if (watchTimer) { clearTimeout(watchTimer); watchTimer = null; }
+    if (watchRef) {
+      try { app.vault.offref(watchRef); } catch { /* 已卸载 */ }
+      watchRef = null;
+    }
+  }
+  watchRef = app.vault.on('modify', (file) => {
+    if (!box.isConnected) { stopWatch(); return; }
+    if ((file as { path?: string }).path !== accountingFilePath()) return;
+    if (watchTimer) clearTimeout(watchTimer);
+    watchTimer = setTimeout(() => {
+      watchTimer = null;
+      if (box.isConnected) void render();
+    }, 300);
+  });
 
   function stockMenu(kind: '现金' | '持仓'): { actions: Parameters<typeof attachItemActions>[1] } {
     return kind === '现金'
@@ -2730,12 +2753,30 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
   requestAnimationFrame(() => totalInp.focus());
 }
 
-/** 卖出股票弹窗（卖出金额进股票现金，持仓等额减） */
+/** 卖出股票弹窗（卖出金额进股票现金，持仓等额减；输入时实时预览两侧变动） */
 export async function openStockSellDialog(app: App, onDone?: () => void | Promise<void>): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const stock = stockAccountOf(data.accounts, data.stocks);
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
   const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
-  box.appendChild(uiField({ label: '卖出金额（进股票现金）', control: amountInp }));
+  box.appendChild(uiField({ label: '卖出金额（进股票现金）', control: amountInp, desc: `当前现金 ${money(stock.cash)} · 持仓 ${money(stock.cost)}` }));
+  // 与买入弹窗对称的实时预览（2026-11-30 用户问：买/卖的金额能不能当场看到变动）
+  const preview = document.createElement('div');
+  preview.className = 'bz-acc-pending-meta';
+  box.appendChild(preview);
+  const syncPreview = (): void => {
+    const raw = amountInp.value.trim();
+    const nb = Number(raw);
+    if (raw === '' || !Number.isFinite(nb) || nb <= 0) { preview.textContent = ''; return; }
+    const cut = Math.min(nb, stock.cost);
+    preview.textContent =
+      `现金 ${money(stock.cash)} → ${money(stock.cash + nb)}；持仓 ${money(stock.cost)} → ${money(stock.cost - cut)}` +
+      (cut < nb ? `（持仓只有 ${money(stock.cost)}，超出部分只进现金）` : '') +
+      '；汇总不变，不计盈亏';
+  };
+  amountInp.addEventListener('input', syncPreview);
   const notesInp = uiInput({ placeholder: '说明（可选）' });
   box.appendChild(uiField({ label: '说明', control: notesInp }));
   const errLine = document.createElement('div');
