@@ -8565,6 +8565,9 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-detail-what { color: var(--bz-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bz-acc-detail-amt { font-variant-numeric: tabular-nums; font-weight: 600; }
 .bz-acc-detail-row.is-in .bz-acc-detail-amt { color: var(--bz-success, #3aa657); }
+/* 盈亏明细多一列「累计」（2026-11-30 用户要求：自期初起累加，便于跟总盈亏逐行对） */
+.bz-acc-pnl-row { grid-template-columns: 76px 1fr auto auto; }
+.bz-acc-pnl-run { font-variant-numeric: tabular-nums; color: var(--bz-text-muted); font-size: 12px; text-align: right; min-width: 7em; }
 
 /* ---- 确认框域皮（flow-dialog；id 起手压壳的居中/宽度规范） ---- */
 
