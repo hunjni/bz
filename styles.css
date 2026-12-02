@@ -13434,9 +13434,20 @@ input.bz-people-supp-qts.bz-people-supp-qts { font-size: var(--f-mid); }
 }
 .bz-q-card.danger { border-left: 3px solid var(--bz-danger); }
 .bz-q-card .bz-q-card-top { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
-.bz-q-card-title { font-size: var(--bz-font-label); color: var(--bz-text-1); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bz-q-card-title { font-size: var(--bz-font-label); color: var(--bz-text-1); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .bz-q-card.done .bz-q-card-title s { color: var(--bz-text-3); }
 .bz-q-card-stage { font-size: var(--bz-font-caption); color: var(--bz-text-3); flex-shrink: 0; }
+/* 票 565：文件名旁功能钮（预览/做题）。占位恒在、opacity 显隐——浮现不挤动布局；
+   显隐按设备能力分：悬停设备桌面 hover/键盘聚焦浮现，触屏（hover:none）媒体外常驻可点 */
+.bz-q-card-acts { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+.bz-q-card-act { appearance: none; border: none; background: transparent; color: var(--bz-text-3); cursor: pointer; padding: 0 2px; line-height: 1; }
+.bz-q-card-act .bz-q-ic { width: 14px; height: 14px; }@media (hover: hover) {
+
+.bz-q-card-act:hover { color: var(--bz-brand); }
+.bz-q-card .bz-q-card-acts { opacity: 0; transition: opacity var(--bz-dur-fast); }
+.bz-q-card:hover .bz-q-card-acts,
+.bz-q-card:focus-within .bz-q-card-acts { opacity: 1; }
+}
 .bz-q-card-meta { display: flex; align-items: center; gap: var(--bz-space-xs); margin-top: 5px; flex-wrap: wrap; min-width: 0; }
 
 /* 标签 */
