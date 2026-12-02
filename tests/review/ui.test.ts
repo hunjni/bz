@@ -5,11 +5,12 @@ import { makeApp } from '../helpers/app';
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { MockVault, mockAppWithVault } from '../mock-vault';
-import { resetObsidianMocks, Platform as MockPlatform } from '../mock-obsidian-entry';
+import { resetObsidianMocks, Platform as MockPlatform, hasNotice } from '../mock-obsidian-entry';
 import { setApp } from '../../src/core/app';
 import { setSettingsProvider } from '../../src/core/settings-provider';
 import { closeSettingsModal } from '../../src/core/settings-modal';
 import { closeItemMenu } from '../../src/core/item-actions';
+import { closeAllModals } from '../../src/core/ui/modal';
 import { ReviewDataManager, REVIEW_FILE_PATH } from '../../src/review/data';
 import { UIManager, isPlayable, isDueToday } from '../../src/review/ui';
 import { SprintSession } from '../../src/review/sprint';
@@ -527,6 +528,111 @@ describe('UIManager 三区队列', () => {
     expect(strip.querySelector('.bz-q-strip strong')!.textContent).toBe('已完成复习');
     expect(strip.querySelector('.bz-q-strip-txt')).toBeNull(); // issue 254 迭代：归档条只留绿点+标题，指引文案退役
     expect(strip.querySelector('[data-act="begin"]')).toBeNull(); // 归档态无开始本轮钮
+    ui.destroy();
+  });
+
+  // ================= 票 565：卡片功能钮（预览 / 做题） =================
+
+  it('票 565：到期卡点预览钮 → 只读弹窗，不开题（click 冒泡阻断，整卡 activate 不落）', async () => {
+    const vault = new MockVault();
+    seed(vault); // A=逾期可做题：预览冒泡若漏到整卡会立刻开冲刺，spy 必红
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    const spy = vi.spyOn(reviewApp, 'startSingleSprint').mockResolvedValue(undefined);
+    const btn = document.querySelector<HTMLElement>('[data-qtap="preview:1"]')!;
+    expect(btn).not.toBeNull();
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0)); // 等读盘 + MarkdownRenderer 渲染链
+    expect(spy).not.toHaveBeenCalled(); // 预览不开题
+    const pop = document.querySelector('.bz-overlay-popup.bz-review-preview-pop');
+    expect(pop).not.toBeNull();
+    expect(pop!.textContent).toContain('正文'); // mock 渲染原文入弹
+    ui.destroy();
+    closeAllModals();
+  });
+
+  it('票 565：预览钮键盘 Enter → 弹窗且 keydown 冒泡阻断（到期卡整卡 Enter-activate 不触发）', async () => {
+    const vault = new MockVault();
+    seed(vault);
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    const spy = vi.spyOn(reviewApp, 'startSingleSprint').mockResolvedValue(undefined);
+    const btn = document.querySelector<HTMLElement>('[data-qtap="preview:1"]')!;
+    btn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(spy).not.toHaveBeenCalled(); // 截停在钮上：整卡 keydown activate 不跑
+    expect(document.querySelector('.bz-overlay-popup.bz-review-preview-pop')).not.toBeNull();
+    ui.destroy();
+    closeAllModals();
+  });
+
+  it('票 565：到期卡点做题钮 → 开单条冲刺一次（与整卡同效，防抖只放行一次）', async () => {
+    const vault = new MockVault();
+    seed(vault);
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const spy = vi.spyOn(reviewApp, 'startSingleSprint').mockImplementation(() => gate as any);
+    const btn = document.querySelector<HTMLElement>('[data-qtap="quiz:1"]')!;
+    expect(btn).not.toBeNull();
+    btn.click();
+    try {
+      await new Promise((r) => setTimeout(r, 0)); // 等动态 import('./app') 解析
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await gate.catch(() => {});
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
+    ui.destroy();
+  });
+
+  it('票 565：未来/已完成卡无做题钮，预览钮仍在（含归档视图）', async () => {
+    const vault = new MockVault();
+    seed(vault); // C=未来 D=已完成
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    expect(document.querySelector('[data-qtap="quiz:3"]')).toBeNull();
+    expect(document.querySelector('[data-qtap="preview:3"]')).not.toBeNull();
+    expect(document.querySelector('[data-qtap="quiz:4"]')).toBeNull();
+    (document.querySelector('[data-act="arch"]') as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 0)); // 等 refreshPanel 异步渲染
+    expect(document.querySelector('[data-qtap="quiz:4"]')).toBeNull();
+    expect(document.querySelector('[data-qtap="preview:4"]')).not.toBeNull();
+    ui.destroy();
+  });
+
+  it('票 565：文件缺失卡点预览 → 提示「文件已删除」，不弹空窗', async () => {
+    const vault = new MockVault();
+    seed(vault, [
+      { id: '9', filePath: 'GONE.md', name: 'GONE', reviewStart: new Date().toISOString(), stage: 1, phase: 'ladder', stability: 1, difficulty: 0.3, reviewHistory: [], totalReviews: 0, averageConfidence: 0, nextReviewDate: new Date(Date.now() - 1000).toISOString(), lastReviewed: null, lastDifficulty: null, completed: false },
+    ]);
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    // 缺失卡不进三区活动列（partitionQueue 非活动 → 归档列），先切归档视图
+    (document.querySelector('[data-act="arch"]') as HTMLElement).click();
+    await new Promise((r) => setTimeout(r, 0));
+    const btn = document.querySelector<HTMLElement>('[data-qtap="preview:9"]')!;
+    expect(btn).not.toBeNull(); // 缺失卡也有预览入口
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.querySelector('.bz-overlay-popup.bz-review-preview-pop')).toBeNull(); // 不弹空窗
+    expect(hasNotice(/文件已删除/)).toBe(true);
+    ui.destroy();
+  });
+
+  it('票 565：E6 焦点记忆——焦点在预览钮上重建队列后原钮还原（不错找回隔壁钮）', async () => {
+    const vault = new MockVault();
+    seed(vault);
+    const { ui } = await makeUI(vault);
+    await ui.showMain();
+    (document.querySelector('[data-qtap="preview:1"]') as HTMLElement).focus();
+    const items = await ui.dataManager.loadItems();
+    ui.renderEntries(items); // 重建容器（E6 capture/restore 路径）
+    expect((document.activeElement as HTMLElement | null)?.getAttribute('data-qtap')).toBe('preview:1');
     ui.destroy();
   });
 });

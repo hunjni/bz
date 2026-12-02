@@ -154,9 +154,18 @@ export function cardHtml(item: ReviewItem, ctx: QueueViewCtx = {}): string {
     item.pendingRedo && !item.isCompleted ? `<span class="bz-q-tag is-redo">待重做</span>` : '',
     stageTagHtml(item, w, now),
   ].join('');
+  // 票 565：文件名旁两颗功能钮——预览（全阶段都有，含待重做/归档/挂起）/ 做题（仅到期可做）。
+  // data-qtap=`<动作>:<条目id>` 单特征键：事件层据它分派，E6 焦点记忆按它还原（卡内按钮各持唯一值，
+  // 预览/做题同名 qid 不会错找回隔壁钮）；点击冒泡由 ui.bindQueueEvents 阻断，不落整卡 activate
+  const actBtn = (act: 'preview' | 'quiz', icon: string, label: string): string =>
+    `<button type="button" class="bz-q-card-act bz-touch-target--sm" data-qtap="${act}:${esc(item.id)}" aria-label="${label}" title="${label}">${iconSpan(icon, 'bz-q-ic')}</button>`;
+  const acts = [
+    actBtn('preview', 'book-open', '预览原文'),
+    canPlay ? actBtn('quiz', 'play', '开始做题') : '',
+  ].join('');
   return `
       <div class="${cls}" data-id="${item.id}" role="button" tabindex="${canPlay ? '0' : '-1'}" aria-disabled="${canPlay ? 'false' : 'true'}">
-        <div class="bz-q-card-top"><span class="bz-q-card-title">${title}</span><span class="bz-q-card-stage">${item.isMissing ? '挂起' : stageNum(item)}</span></div>
+        <div class="bz-q-card-top"><span class="bz-q-card-title">${title}</span><span class="bz-q-card-acts">${acts}</span><span class="bz-q-card-stage">${item.isMissing ? '挂起' : stageNum(item)}</span></div>
         <div class="bz-q-card-meta">${tags}</div>
       </div>`;
 }

@@ -5,7 +5,7 @@
  * 一旦 FSRS.R 引入 w 依赖（或换模型），排序与展示即漂移；现排序透传 ctx.w 同源。
  */
 import { describe, it, expect } from 'vitest';
-import { queueViewHtml, sortColumn, currentRPct, quizPracticeSetupHtml, quizPracticeSummaryHtml, stageTagHtml } from '../../src/review/render';
+import { queueViewHtml, sortColumn, currentRPct, quizPracticeSetupHtml, quizPracticeSummaryHtml, stageTagHtml, cardHtml } from '../../src/review/render';
 import { DEFAULT_W } from '../../src/review/fsrs';
 import type { ReviewItem } from '../../src/review/data';
 
@@ -131,5 +131,47 @@ describe('stageTagHtml 轮次（ADR-0298）', () => {
     const html = stageTagHtml(mkItem({ phase: 'fsrs', stage: 9, round: 3, lastReviewed: new Date().toISOString() }));
     expect(html).toContain('is-r');
     expect(html).toContain('第3轮');
+  });
+});
+
+// ================= 票 565：卡片功能钮（预览 / 做题）markup =================
+
+describe('卡片功能钮 markup（票 565）', () => {
+  const now = Date.now();
+  const mk = (partial: Partial<ReviewItem>): ReviewItem =>
+    mkItem({ phase: 'ladder', stage: 3, ...partial });
+  const overdue = mk({ id: 'od', filePath: 'od.md', isOverdue: true, nextReviewDate: new Date(now - 86400e3).toISOString() });
+  const future = mk({ id: 'fu', filePath: 'fu.md', nextReviewDate: new Date(now + 5 * 86400e3).toISOString() });
+  const done = mk({ id: 'dn', filePath: 'dn.md', completed: true, isCompleted: true, totalReviews: 3, nextReviewDate: new Date(now - 86400e3).toISOString() });
+  const missing = mk({ id: 'ms', filePath: 'ms.md', isMissing: true, nextReviewDate: new Date(now - 86400e3).toISOString() });
+
+  it('预览钮全阶段都有（逾期/未来/已完成/文件缺失），data-qtap=动作:id + aria-label', () => {
+    for (const it of [overdue, future, done, missing]) {
+      const html = cardHtml(it, { now });
+      expect(html).toContain(`data-qtap="preview:${it.id}"`);
+      expect(html).toContain('aria-label="预览原文"');
+    }
+  });
+
+  it('做题钮仅到期可做卡有；未来/已完成/文件缺失卡没有', () => {
+    expect(cardHtml(overdue, { now })).toContain('data-qtap="quiz:od"');
+    for (const it of [future, done, missing]) {
+      expect(cardHtml(it, { now })).not.toContain('data-qtap="quiz:');
+    }
+  });
+
+  it('功能钮与整卡可做性同口径：可做卡 tabindex=0/aria-disabled=false，不可做 -1/true', () => {
+    const play = cardHtml(overdue, { now });
+    expect(play).toContain('tabindex="0"');
+    expect(play).toContain('aria-disabled="false"');
+    const no = cardHtml(future, { now });
+    expect(no).toContain('tabindex="-1"');
+    expect(no).toContain('aria-disabled="true"');
+  });
+
+  it('整卡 data-qtap 不落卡片节点本体（只在钮上，整卡点击仍走 data-id 通道）', () => {
+    const html = cardHtml(overdue, { now });
+    expect(html.match(/data-qtap=/g)?.length).toBe(2); // 预览 + 做题两颗
+    expect(html).toContain(`data-id="od"`);
   });
 });

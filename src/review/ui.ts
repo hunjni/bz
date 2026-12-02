@@ -50,6 +50,7 @@ import {
 import { DEFAULT_R_THRESHOLD, isDueToday } from './queue';
 import { roundOf } from './round';
 import { scheduleReviewBadgeRefresh } from './link-badge';
+import { showNotePreview } from './preview';
 import { SprintSession } from './sprint';
 import type { SprintMode } from './sprint';
 import type { QuizQuestion } from './quiz-core/manager';
@@ -69,11 +70,12 @@ const PANEL = { MIN_W: 640, MIN_H: 440, MAX_W: 1280, MAX_H: 880 };
 
 // issue 253：到期标签/可做题判定等纯口径随 markup 一并迁 render.ts（dueLabelOf/isPlayable/stageTagHtml/stageNum）
 
-/** E6 焦点记忆：面板内焦点控件 → data-* 特征键（data-id=… / data-act=…），null = 无可记忆焦点 */
+/** E6 焦点记忆：面板内焦点控件 → data-* 特征键（data-id=… / data-qtap=… / data-act=…），null = 无可记忆焦点。
+ *  data-qtap（票 565 卡片功能钮）值含动作+条目 id，卡内各钮唯一——焦点停在预览/做题钮上时按钮级还原 */
 function captureFocusKey(scope: HTMLElement): string | null {
   const el = document.activeElement;
   if (!(el instanceof HTMLElement) || !scope.contains(el)) return null;
-  for (const attr of ['data-id', 'data-act']) {
+  for (const attr of ['data-id', 'data-qtap', 'data-act']) {
     const v = el.getAttribute(attr);
     if (v != null) return `${attr}=${v}`;
   }
@@ -348,6 +350,42 @@ export class UIManager {
     container.querySelectorAll('.bz-q-card[data-id]').forEach((card) => {
       this.attachDrawer(card as HTMLElement, items);
     });
+    // 票 565：卡片功能钮（预览/做题），data-qtap=`<动作>:<条目id>`。click+keydown 都要阻断冒泡：
+    // 钮在整卡点击域内，不截停的话一次点击会同时落「钮动作 + 整卡 activate」双开做题
+    container.querySelectorAll<HTMLElement>('[data-qtap]').forEach((btn) => {
+      const key = btn.dataset.qtap || '';
+      const i = key.indexOf(':');
+      const act = i > 0 ? key.slice(0, i) : '';
+      const it = items.find((x) => x.id === key.slice(i + 1));
+      if (!it) return;
+      const fire = (e: Event): void => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (act === 'preview') void this.previewItem(it);
+        else if (act === 'quiz') {
+          const card = btn.closest<HTMLElement>('.bz-q-card');
+          if (card) motionDrawCard(card); // 与整卡点击同款「抽卡」手感
+          void this.beginSingle(it);
+        }
+      };
+      btn.addEventListener('click', fire);
+      btn.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') fire(e);
+      });
+    });
+  }
+
+  // ================= 卡片预览原文（票 565） =================
+
+  /** 预览原文：只读阅读弹窗（复用按数量复习的笔记内嵌预览，MarkdownRenderer 渲染），不推进复习流程。
+   *  文件缺失给提示不弹空窗（同抽屉「打开原文」口径）——待重做/归档/挂起卡都给预览入口 */
+  private async previewItem(item: ReviewItem): Promise<void> {
+    const file = this.app.vault.getAbstractFileByPath(item.filePath);
+    if (!file) {
+      notice(`笔记「${item.name}」的文件已删除`, 'warning');
+      return;
+    }
+    await showNotePreview(this.app, item.filePath, item.name);
   }
 
   // ================= 空态两条路（item 10） =================
