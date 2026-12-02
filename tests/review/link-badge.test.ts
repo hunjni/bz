@@ -24,7 +24,9 @@ function item(over: Partial<ReviewItem> = {}): ReviewItem {
     id: 'r1', filePath: PATH, name: 'A', reviewStart: '2026-10-01T00:00:00.000Z',
     stage: 1, phase: 'ladder', stability: 1, difficulty: 0.3,
     reviewHistory: [], totalReviews: 1, averageConfidence: 0,
-    nextReviewDate: '2026-12-01T00:00:00.000Z', lastReviewed: null, lastDifficulty: null,
+    // 票 565 拆弹：原写死 2026-12-01T00:00Z，真实时钟跨过该时刻后 linkBadgeState
+    // （内部 now=new Date()）把 is-new 判成 is-overdue——到期日改相对未来，与运行日期解耦
+    nextReviewDate: new Date(Date.now() + 7 * 86400e3).toISOString(), lastReviewed: null, lastDifficulty: null,
     completed: false, round: 1, roundPending: false,
     ...over,
   };
