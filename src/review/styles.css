@@ -692,6 +692,15 @@
 .bz-review-preview-md.markdown-preview-view { padding: 0; }
 .bz-review-preview-plain { max-height: 60vh; overflow-y: auto; white-space: pre-wrap; font-size: 13px; opacity: .9; }
 
+/* 票 568：标记遮罩（打开即模糊遮住，点击揭开；preview.ts 挂类，类名与 MARK_MASKED_CLS 约定） */
+.bz-review-preview-tools { display: flex; justify-content: flex-end; margin-bottom: 4px; }
+.bz-mark-toggle { appearance: none; border: 1px solid var(--bz-border); background: var(--bz-surface-1); color: var(--bz-text-2); border-radius: 999px; padding: 3px 10px; font-size: var(--bz-font-caption); cursor: pointer; }@media (hover: hover) {
+
+.bz-mark-toggle:hover { color: var(--bz-brand); border-color: var(--bz-brand); }
+}
+.bz-review-preview-md .bz-mark-masked { filter: blur(7px); cursor: pointer; border-radius: 2px; transition: filter var(--bz-dur-fast); }
+.bz-review-preview-md .bz-mark-masked.bz-mark-shown { filter: none; }
+
 /* ==================== 复习轮次（ADR-0298） ==================== */
 
 /* 双链徽章：链属性 + ::after（阅读视图与实时预览同一套；不改原文；别名链/嵌入不标）。

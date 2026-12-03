@@ -5,6 +5,8 @@
  *
  * 票 567（用户实测反馈修）：容器挂 Obsidian 阅读视图标准类 + frontmatter cssclasses 透传
  * （笔记自带的遮罩类如 mt-mask 在弹窗里生效）+ 先挂载后渲染 + 真实 Component + 超时防挂起。
+ * 票 568（用户拍板批）：标记自动遮罩——内联彩色 span + ==高亮== 渲染后自动模糊遮住，
+ * 点击单个揭开/遮回，弹窗顶部「全部显现/全部遮住」一键切换。
  */
 import { Component, MarkdownRenderer, type App, type TFile } from 'obsidian';
 import { uiModal } from '../core/ui';
@@ -57,7 +59,46 @@ export async function showNotePreview(
   if (!finished || failed) {
     comp.unload();
     rendered.replaceWith(plainFallback(raw));
+    return;
   }
+  mountMarkMask(body, rendered);
+}
+
+// ================= 票 568：标记自动遮罩（打开即遮，点击揭开） =================
+
+/** 遮罩态/揭开态类名与标记选择器（域皮 styles.css 同名约定） */
+const MARK_MASKED_CLS = 'bz-mark-masked';
+const MARK_SHOWN_CLS = 'bz-mark-shown';
+/** 「被标记的位置」口径（用户拍板）：内联彩色 span（epub 导出标记，卡片盒 248 篇的形态）
+ *  + ==高亮==(mark)。双链与普通文字不遮——链接留作导航。 */
+const MARK_SELECTOR = 'span[style*="color"], mark';
+
+/** 渲染成功后扫描标记并遮住；有标记时在弹窗顶部挂「全部显现/全部遮住」工具行。
+ *  单个遮罩元素点击 toggle；工具钮一键全显/全遮。无标记不挂工具行。 */
+function mountMarkMask(body: HTMLElement, rendered: HTMLElement): void {
+  const marks = rendered.querySelectorAll<HTMLElement>(MARK_SELECTOR);
+  if (!marks.length) return;
+  const shownCls = MARK_SHOWN_CLS;
+  let allShown = false;
+  for (const el of Array.from(marks)) {
+    el.classList.add(MARK_MASKED_CLS);
+    el.addEventListener('click', () => {
+      el.classList.toggle(shownCls);
+    });
+  }
+  const tools = document.createElement('div');
+  tools.className = 'bz-review-preview-tools';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'bz-mark-toggle';
+  toggle.textContent = '全部显现';
+  toggle.addEventListener('click', () => {
+    allShown = !allShown;
+    for (const el of Array.from(marks)) el.classList.toggle(shownCls, allShown);
+    toggle.textContent = allShown ? '全部遮住' : '全部显现';
+  });
+  tools.appendChild(toggle);
+  body.prepend(tools);
 }
 
 /** 纯文本兜底（长文可滚，滚动条走 core 通杀） */

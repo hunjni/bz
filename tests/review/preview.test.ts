@@ -71,3 +71,83 @@ describe('showNotePreview 预览容器（票 567）', () => {
     expect(document.querySelector('.bz-review-preview-pop')).toBeNull();
   });
 });
+
+// ================= 票 568：标记自动遮罩（打开即遮，点击揭开） =================
+
+const MARKED_NOTE =
+  '前文<span style="color:#2563eb">彩色标记一</span>中段<mark>高亮标记二</mark>后文无标记';
+
+/** 让 mock 渲染器把 md 按 HTML 产出元素（真机 md→元素 转换归 Obsidian；单测只验遮罩后处理） */
+function renderAsHtml(): void {
+  vi.spyOn(mockMarkdownRenderer, 'render').mockImplementation(async (_app: any, md: string, el: HTMLElement) => {
+    el.innerHTML = md;
+  });
+}
+
+describe('showNotePreview 标记遮罩（票 568）', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    vi.restoreAllMocks();
+  });
+  afterEach(() => {
+    closeAllModals();
+  });
+
+  it('渲染后彩色 span 与 mark 自动挂模糊遮罩类；双链/正文不遮；工具行在位', async () => {
+    renderAsHtml();
+    const app = makeApp(makeVault(MARKED_NOTE));
+    await showNotePreview(app as any, NOTE, '笔记');
+    const masked = document.querySelectorAll('.bz-review-preview-md .bz-mark-masked');
+    expect(masked.length).toBe(2);
+    expect(masked[0].textContent).toBe('彩色标记一');
+    expect(masked[1].textContent).toBe('高亮标记二');
+    expect(masked[0].classList.contains('bz-mark-shown')).toBe(false); // 默认遮住态
+    expect(document.querySelector('.bz-review-preview-md')!.textContent).toContain('后文无标记'); // 正文不遮
+    const toggle = document.querySelector('.bz-mark-toggle')!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.textContent).toBe('全部显现');
+  });
+
+  it('点单个遮罩 → 揭开；再点 → 遮回（toggle）', async () => {
+    renderAsHtml();
+    const app = makeApp(makeVault(MARKED_NOTE));
+    await showNotePreview(app as any, NOTE, '笔记');
+    const first = document.querySelector<HTMLElement>('.bz-review-preview-md .bz-mark-masked')!;
+    first.click();
+    expect(first.classList.contains('bz-mark-shown')).toBe(true);
+    expect(document.querySelectorAll('.bz-mark-shown').length).toBe(1); // 只揭这一个
+    first.click();
+    expect(first.classList.contains('bz-mark-shown')).toBe(false);
+  });
+
+  it('「全部显现」一键全揭且钮文字翻转；再点全遮回去', async () => {
+    renderAsHtml();
+    const app = makeApp(makeVault(MARKED_NOTE));
+    await showNotePreview(app as any, NOTE, '笔记');
+    const toggle = document.querySelector<HTMLElement>('.bz-mark-toggle')!;
+    toggle.click();
+    expect(document.querySelectorAll('.bz-mark-masked.bz-mark-shown').length).toBe(2);
+    expect(toggle.textContent).toBe('全部遮住');
+    toggle.click();
+    expect(document.querySelectorAll('.bz-mark-masked.bz-mark-shown').length).toBe(0);
+    expect(toggle.textContent).toBe('全部显现');
+  });
+
+  it('无标记笔记：无遮罩元素也无工具行', async () => {
+    renderAsHtml();
+    const app = makeApp(makeVault('普通正文 [[某链接]] 无任何标记'));
+    await showNotePreview(app as any, NOTE, '笔记');
+    expect(document.querySelector('.bz-mark-masked')).toBeNull();
+    expect(document.querySelector('.bz-mark-toggle')).toBeNull();
+    expect(document.querySelector('.bz-review-preview-tools')).toBeNull();
+  });
+
+  it('纯文本兜底路径：无遮罩逻辑无工具行（不报错）', async () => {
+    vi.spyOn(mockMarkdownRenderer, 'render').mockRejectedValueOnce(new Error('boom'));
+    const app = makeApp(makeVault('<span style="color:#111">标记</span>'));
+    await showNotePreview(app as any, NOTE, '笔记');
+    expect(document.querySelector('.bz-review-preview-plain')).not.toBeNull();
+    expect(document.querySelector('.bz-mark-toggle')).toBeNull();
+    expect(document.querySelector('.bz-mark-masked')).toBeNull();
+  });
+});
