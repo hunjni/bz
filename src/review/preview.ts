@@ -6,7 +6,13 @@
 import { MarkdownRenderer, type App } from 'obsidian';
 import { uiModal } from '../core/ui';
 
-export async function showNotePreview(app: App, filePath: string, name: string): Promise<void> {
+export async function showNotePreview(
+  app: App,
+  filePath: string,
+  name: string,
+  /** 票 566：关闭回调透传（冲刺会话用它复位挂起的键盘路由；遮罩/ESC/代码关都覆盖） */
+  opts?: { onClose?: () => void }
+): Promise<void> {
   const file = app.vault.getAbstractFileByPath(filePath);
   if (!file) {
     return;
@@ -31,5 +37,5 @@ export async function showNotePreview(app: App, filePath: string, name: string):
     pre.textContent = raw;
     body.appendChild(pre);
   }
-  uiModal({ content: body, maxWidth: 640, head: true, title: name, className: 'bz-review-preview-pop' });
+  uiModal({ content: body, maxWidth: 640, head: true, title: name, className: 'bz-review-preview-pop', onClose: opts?.onClose });
 }

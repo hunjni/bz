@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SprintSession, CORRECT_JUMP_DELAY_MS } from '../../src/review/sprint';
+import { hasNotice, clearNotices } from '../mock-obsidian-entry';
 import type { ReviewItem } from '../../src/review/data';
 import type { QuizQuestion } from '../../src/review/quiz-core/manager';
 
@@ -41,11 +42,13 @@ function setup(opts: {
   quiz?: any;
   /** 模拟 onPassed 返回写盘后的真实排期（默认不返回 → 结果卡用快照回退） */
   onPassedNextReviewAt?: string;
+  /** 票 566：自定义 app（缺省 { vault: {} }；右栏预览用例传带 vault 读取的 mock） */
+  app?: any;
 }) {
   const host = document.createElement('div');
   const events: string[] = [];
   const session = new SprintSession({
-    app: { vault: {} } as any,
+    app: opts.app ?? { vault: {} } as any,
     host,
     queue: opts.queue,
     mode: 'round',
@@ -514,5 +517,104 @@ describe('sprint 答错一行解析（item 3）与结算 streak（item 8）', ()
     expect(streak!.textContent).toContain('3');
     host.querySelector<HTMLElement>('[data-action="done"]')!.click();
     expect(await settled(done)).toBe('done');
+  });
+});
+
+// ================= 票 566：冲刺右栏「本轮队列」预览钮 =================
+
+const vaultApp = (): any => ({
+  vault: {
+    getAbstractFileByPath: (p: string) => (p === 'gone.md' ? null : { path: p }),
+    read: async () => '正文内容',
+  },
+});
+
+describe('票 566：冲刺右栏预览钮', () => {
+  beforeEach(() => {
+    document.body.innerHTML = '';
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    clearNotices();
+  });
+
+  it('右栏每行挂预览钮（含 pending/doing），无做题钮', async () => {
+    const { host, done, session } = setup({
+      queue: [mkItem('甲', 'a.md'), mkItem('乙', 'b.md')],
+      questionsOf: () => [mkQ('唯一题？', [0])],
+      app: vaultApp(),
+    });
+    await sleep(30);
+    const paths = [...host.querySelectorAll('[data-sq-preview]')].map((b) => b.getAttribute('data-sq-preview'));
+    expect(paths).toContain('a.md');
+    expect(paths).toContain('b.md');
+    expect(host.querySelectorAll('[data-sq-preview]').length).toBe(2); // 只挂预览，不做题钮
+    session.destroy();
+    expect(await settled(done)).not.toBe('UNSETTLED'); // 已结算（清理，不追究退出原因）
+  });
+
+  it('点预览钮 → 只读弹窗出现，会话不中断；关弹窗后题面仍在', async () => {
+    const { host, done, session, events: evs } = setup({
+      queue: [mkItem('甲', 'a.md'), mkItem('乙', 'b.md')],
+      questionsOf: (it) => (it.name === '甲' ? [mkQ('甲的题？', [0])] : [mkQ('乙的题？', [1])]),
+      app: vaultApp(),
+    });
+    await sleep(30);
+    host.querySelector<HTMLElement>('[data-sq-preview="b.md"]')!.click();
+    await sleep(10);
+    expect(document.querySelector('.bz-overlay-popup.bz-review-preview-pop')).not.toBeNull();
+    expect((document.querySelector('.bz-review-preview-pop')!.textContent || '')).toContain('正文内容');
+    // 会话存续：题面还在、状态仍 question（未结算未退出）
+    expect(host.querySelector('.bz-sprint-qtext')).not.toBeNull();
+    expect(evs).not.toContain('exit');
+    // 点遮罩关闭 → 弹窗消失，题面仍在
+    const mask = document.querySelector('.bz-review-preview-pop')!.closest('.bz-overlay-mask') as HTMLElement;
+    mask.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await sleep(10);
+    expect(document.querySelector('.bz-review-preview-pop')).toBeNull();
+    expect(host.querySelector('.bz-sprint-qtext')).not.toBeNull();
+    session.destroy();
+    expect(await settled(done)).not.toBe('UNSETTLED'); // 已结算（清理，不追究退出原因）
+  });
+
+  it('弹窗在途挂起键盘路由：1-4 不隐形作答；关闭后恢复', async () => {
+    const { host, done, session } = setup({
+      queue: [mkItem('甲', 'a.md')],
+      questionsOf: () => [mkQ('唯一题？', [0])],
+      app: vaultApp(),
+    });
+    await sleep(30);
+    host.querySelector<HTMLElement>('[data-sq-preview="a.md"]')!.click();
+    await sleep(10);
+    // 弹窗开着：document 层按键不路由作答
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }));
+    await sleep(10);
+    expect(host.querySelector('.bz-sprint-opt.is-sel')).toBeNull();
+    expect(host.querySelector('.bz-sprint-opt.is-correct')).toBeNull();
+    // 关弹窗（onClose 复位 previewing）后：同键可作答
+    const mask = document.querySelector('.bz-review-preview-pop')!.closest('.bz-overlay-mask') as HTMLElement;
+    mask.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await sleep(10);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '1' }));
+    await sleep(10);
+    expect(host.querySelector('.bz-sprint-opt.is-correct')).not.toBeNull(); // 选项 1 = 正确项，答对亮绿
+    session.destroy();
+    expect(await settled(done)).not.toBe('UNSETTLED'); // 已结算（清理，不追究退出原因）
+  });
+
+  it('文件缺失：点预览 → 提示不弹窗，会话不受影响', async () => {
+    const { host, done, session } = setup({
+      queue: [mkItem('亡篇', 'gone.md'), mkItem('乙', 'b.md')],
+      questionsOf: () => [mkQ('唯一题？', [0])],
+      app: vaultApp(),
+    });
+    await sleep(30);
+    host.querySelector<HTMLElement>('[data-sq-preview="gone.md"]')!.click();
+    await sleep(10);
+    expect(document.querySelector('.bz-review-preview-pop')).toBeNull();
+    expect(hasNotice(/文件已删除/)).toBe(true);
+    expect(host.querySelector('.bz-sprint-qtext')).not.toBeNull();
+    session.destroy();
+    expect(await settled(done)).not.toBe('UNSETTLED'); // 已结算（清理，不追究退出原因）
   });
 });

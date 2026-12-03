@@ -186,8 +186,18 @@
 .bz-sq-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--bz-space-sm); }
 .bz-sq-head b { font-size: var(--bz-font-meta); color: var(--bz-text-1); }
 .bz-sq-list { flex: 1; overflow-y: auto; }
-.bz-sq-item { padding: 6px var(--bz-space-sm); border-radius: 6px; background: var(--bz-surface-2); border: 1px solid var(--bz-border); margin-bottom: 5px; }
-.bz-sq-item .nm { font-size: var(--bz-font-meta); color: var(--bz-text-1); word-break: break-word; } /* 标题不截断（issue 254 迭代）：换行完整展示 */
+.bz-sq-item { padding: 6px var(--bz-space-sm); border-radius: 6px; background: var(--bz-surface-2); border: 1px solid var(--bz-border); margin-bottom: 5px; display: flex; align-items: flex-start; gap: 4px; }
+.bz-sq-item .nm { font-size: var(--bz-font-meta); color: var(--bz-text-1); word-break: break-word; flex: 1; min-width: 0; } /* 标题不截断（issue 254 迭代）：换行完整展示 */
+/* 票 566：右栏预览钮——显隐同票 565 口径：悬停设备桌面 hover/聚焦浮现，触屏常驻 */
+.bz-sq-act { appearance: none; border: none; background: transparent; color: var(--bz-text-3); cursor: pointer; padding: 0 2px; line-height: 1; flex-shrink: 0; }
+.bz-sq-act .bz-sprint-ic { width: 13px; height: 13px; }@media (hover: hover) {
+
+.bz-sq-item:hover .bz-sq-act,
+.bz-sq-item:focus-within .bz-sq-act { color: var(--bz-brand); }
+.bz-sq-item .bz-sq-act { opacity: 0; transition: opacity var(--bz-dur-fast); }
+.bz-sq-item:hover .bz-sq-act,
+.bz-sq-item:focus-within .bz-sq-act { opacity: 1; }
+}
 .bz-sq-item.doing { border-color: var(--bz-brand); }
 .bz-sq-item.passed { opacity: .8; }
 .bz-sq-item.passed .nm s { color: var(--bz-text-3); }

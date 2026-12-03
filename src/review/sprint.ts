@@ -28,6 +28,7 @@ import type { ReviewItem } from './data';
 import type { QuizQuestion } from './quiz-core/manager';
 import type { QuizMasterUI } from './quiz-core/session';
 import { RATING_NAMES } from './stats'; // A6：评级中文名单源（「简单」，与评级条/统计一致），本地「轻松」映射已删
+import { showNotePreview } from './preview';
 import {
   sprintHeadHtml, sprintLoadingHtml, sprintQuestionHtml, sprintBodyHtml,
   sprintResultHtml, sprintSummaryHtml, futureInLabel,
@@ -120,6 +121,9 @@ export class SprintSession {
   /** 取题发号（review-deep U2）：runNext 每次进入递增；await fetchQuestions 返回后
    *  seq 不等当前号即丢弃——loading 中「跳过此篇」触发的并发取题不再顶掉新视图 */
   private runSeq = 0;
+  /** 票 566：右栏预览弹窗在途（true = document 键盘路由挂起——弹窗开着时 1-4/a-d 不再
+   *  隐形作答后台题面；uiModal onClose 复位，遮罩/ESC/代码关都覆盖） */
+  private previewing = false;
   private resolveDone: ((reason: 'done' | 'quit' | 'fail') => void) | null = null;
   private started = false;
 
@@ -235,6 +239,8 @@ export class SprintSession {
   private handleKey(e: KeyboardEvent): void {
     // U1：确认框在途一律放行（不 preventDefault、不路由）——确认框按钮的原生 Enter=click 优先
     if (this.finished || this.confirming) return;
+    // 票 566：预览弹窗在途挂起路由——同 U1 逻辑，按键不放行就会隔着弹窗隐形作答后台题面
+    if (this.previewing) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
     // G2：焦点在选项上按 Enter/空格——选项自身 keydown 已处理作答（renderQuestion 绑定），
@@ -527,8 +533,8 @@ export class SprintSession {
     this.bindTop();
   }
 
-  private asideStates(): Array<{ name: string; state: string }> {
-    return this.entries.map((e) => ({ name: stripTitleMarks(e.item.name), state: e.state }));
+  private asideStates(): Array<{ name: string; state: string; path: string }> {
+    return this.entries.map((e) => ({ name: stripTitleMarks(e.item.name), state: e.state, path: e.item.filePath }));
   }
 
   private renderQuestion(): void {
@@ -624,10 +630,34 @@ export class SprintSession {
     motionSummary(this.opts.host, failed === 0 ? '优' : '完成'); // 朱批大章：全对=优
   }
 
-  /** 顶部/队列共同动作（跳过此篇 / 退出按钮） */
+  /** 顶部/队列共同动作（跳过此篇 / 退出按钮 / 右栏预览钮） */
   private bindTop(): void {
     // ✕ 一击直退（issue 254 迭代拍板：放弃确认弹窗退役，未完成篇目按既有 quit 路径结算）；ESC 仍走 requestQuit 确认
     this.opts.host.querySelector('[data-action="quit"]')?.addEventListener('click', () => this.finish('quit'));
     this.opts.host.querySelector('[data-action="skip"]')?.addEventListener('click', () => this.skipCurrent());
+    // 票 566：右栏「本轮队列」预览钮——只读弹窗不推进会话；Enter 走按钮原生 click
+    // （handleKey 对 BUTTON 早放行），无需另绑 keydown
+    this.opts.host.querySelectorAll<HTMLElement>('[data-sq-preview]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const path = btn.dataset.sqPreview || '';
+        const name = this.entries.find((e) => e.item.filePath === path)?.item.name || path;
+        this.previewEntry(path, name);
+      });
+    });
+  }
+
+  // ================= 右栏预览原文（票 566） =================
+
+  /** 预览原文：只读阅读弹窗（复用笔记内嵌预览），不推进复习流程不写盘。
+   *  打开期间挂起 document 键盘路由（previewing），uiModal onClose 复位；
+   *  文件缺失给提示不弹空窗（同队列卡预览口径） */
+  private previewEntry(path: string, name: string): void {
+    const file = this.opts.app.vault.getAbstractFileByPath(path);
+    if (!file) {
+      notice(`笔记「${name}」的文件已删除`, 'warning');
+      return;
+    }
+    this.previewing = true;
+    void showNotePreview(this.opts.app, path, name, { onClose: () => { this.previewing = false; } });
   }
 }

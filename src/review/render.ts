@@ -372,15 +372,20 @@ export function sprintQuestionHtml(
       </div>`;
 }
 
-/** 右栏「本轮队列」 */
-export function sprintAsideHtml(entries: Array<{ name: string; state: string }>): string {
+/** 右栏「本轮队列」（票 566：行带 path 时挂预览钮——做题中途点开原文只读弹窗，不推进会话；
+ *  不加做题钮：冲刺进行中单条做题被「本轮复习进行中」拦截，是死钮） */
+export function sprintAsideHtml(entries: Array<{ name: string; state: string; path?: string }>): string {
   const rows = entries
     .map((e) => {
       const name = esc(e.name);
-      if (e.state === 'passed') return `<div class="bz-sq-item passed"><span class="nm"><s>${name}</s></span></div>`;
-      if (e.state === 'failed') return `<div class="bz-sq-item failed"><span class="nm">${name}</span></div>`;
-      if (e.state === 'doing') return `<div class="bz-sq-item doing"><span class="nm">${name}</span></div>`;
-      return `<div class="bz-sq-item"><span class="nm">${name}</span></div>`;
+      // data-sq-preview 全值 = 笔记路径（路径可能含 `:`，不做 `动作:id` 拆分）；显隐同票 565 口径
+      const act = e.path
+        ? `<button type="button" class="bz-sq-act bz-touch-target--sm" data-sq-preview="${esc(e.path)}" aria-label="预览原文" title="预览原文">${iconSpan('book-open', 'bz-sprint-ic')}</button>`
+        : '';
+      if (e.state === 'passed') return `<div class="bz-sq-item passed"><span class="nm"><s>${name}</s></span>${act}</div>`;
+      if (e.state === 'failed') return `<div class="bz-sq-item failed"><span class="nm">${name}</span>${act}</div>`;
+      if (e.state === 'doing') return `<div class="bz-sq-item doing"><span class="nm">${name}</span>${act}</div>`;
+      return `<div class="bz-sq-item"><span class="nm">${name}</span>${act}</div>`;
     })
     .join('');
   return `
@@ -389,7 +394,7 @@ export function sprintAsideHtml(entries: Array<{ name: string; state: string }>)
 }
 
 /** 冲刺主体壳（左内容 + 右本轮队列） */
-export function sprintBodyHtml(mainHtml: string, entries: Array<{ name: string; state: string }>): string {
+export function sprintBodyHtml(mainHtml: string, entries: Array<{ name: string; state: string; path?: string }>): string {
   return `
       <div class="bz-sprint-body">
         <div class="bz-sprint-main">${mainHtml}</div>
