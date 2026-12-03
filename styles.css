@@ -14062,6 +14062,9 @@ input.bz-people-supp-qts.bz-people-supp-qts { font-size: var(--f-mid); }
 
 /* ---- 笔记内嵌预览（bz-review-preview-pop） ---- */
 .bz-review-preview-md { max-height: 60vh; overflow-y: auto; font-size: 14px; }
+/* 票 567：容器挂 markdown-preview-view 标准类（主题图片规则/笔记自带遮罩片段的作用域），
+   其阅读视图文件边距在弹窗里归零保持紧凑 */
+.bz-review-preview-md.markdown-preview-view { padding: 0; }
 .bz-review-preview-plain { max-height: 60vh; overflow-y: auto; white-space: pre-wrap; font-size: 13px; opacity: .9; }
 
 /* ==================== 复习轮次（ADR-0298） ==================== */
