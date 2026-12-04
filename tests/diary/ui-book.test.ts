@@ -20,7 +20,7 @@ import { setApp, getApp } from '../../src/core/app';
 import { applyDirectories } from '../../src/diary/config';
 import { serializeDiaryEntryFile } from '../../src/core/diary-format';
 import { MockVault, mockAppWithVault } from '../mock-vault';
-import { resetObsidianMocks, clearNotices, getNoticeMessages, Platform } from '../mock-obsidian-entry';
+import { resetObsidianMocks, clearNotices, getNoticeMessages, hasNotice, Platform } from '../mock-obsidian-entry';
 import { DiaryAppController } from '../../src/diary/ui';
 import {
   collectPhotoRefs,
@@ -500,6 +500,24 @@ describe('render 纯层：命名空间与零内联视觉样式', () => {
     // 失败时要换上的类名以完整类名写出（ui 侧按值换 className）
     expect(joined).toContain('data-media-err="bz-diary-ph-empty"');
     expect(joined).toContain('data-media-err="bz-diary-ex-nothing"');
+  });
+
+  it('海报 / 封面解析不到（手机端没同步到/fm 指向缺失文件）：不出 img，只留干净占位', () => {
+    /* 2026-12-04 手机端实测：`src=""` 的破图图标会压在斜纹占位上来——解析不到就别摆 img */
+    const missCtx: RenderCtx = { mediaSrc: () => '', lbIndexOf: () => 0 };
+    const movie = mk({ date: '2026-08-19', kind: 'movie', extra: { title: '某片', poster: '缺失.png' } });
+    const movieHtml = entryBlockHTMLs(movie, missCtx).join('\n');
+    expect(movieHtml).not.toContain('<img');
+    expect(movieHtml).toContain('bz-diary-tk-poster bz-diary-ph-empty');
+
+    const book = mk({ date: '2026-08-19', kind: 'book', extra: { title: '某书', cover: '缺失.jpg' } });
+    const bookHtml = entryBlockHTMLs(book, missCtx).join('\n');
+    expect(bookHtml).not.toContain('<img');
+    expect(bookHtml).toContain('bz-diary-ex-nothing');
+
+    // 解析得到时照旧出真图（失败态交给 data-media-err）
+    const okHtml = entryBlockHTMLs(movie, CTX).join('\n');
+    expect(okHtml).toContain('class="bz-diary-tk-poster" data-media-err="bz-diary-ph-empty"');
   });
 
   it('正文里的 markdown 外链渲染成一行可点的字，不是那串语法', () => {
@@ -1483,7 +1501,11 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     expect(created[0][1]).toContain('今天猫又把杯子推下去了');
     expect(created[0][1]).toContain('# 日程规划'); // 缺日文件 → 按模板（测试环境=内置兜底）铺骨架再插块
     expect(lastFlip().items.length).toBe(pagesBefore); // 块不进条目模型：书页数不变
-    expect(q('.bz-diary-toast').textContent).toContain('记下了');
+    /* 回执（2026-12-04）：书本来开着的这一支只收纸、书留在原位；成功回执挂「再写一条」。
+       今天日文件不存在 → 回执用建档文案（异常落点文案），故这里按两类收口文案断言 */
+    expect(q('.bz-diary-scene').style.display).toBe('flex');
+    expect(getNoticeMessages().some((m) => /记下了，盖了章|已保存日记/.test(m))).toBe(true);
+    expect(document.querySelector('.bz-notice-action')?.textContent).toBe('再写一条');
   });
 
   it('落笔：选「股票」贴纸 → 落进 # 股票 小节（插在 # 随笔 上面，ADR-0302）', async () => {
@@ -1532,6 +1554,53 @@ describe('DiaryAppController · 写作内页（ADR-0233）', () => {
     const created = [...vault.files.entries()].filter(([p]) => p.startsWith('我的/日记/') && !before.has(p));
     expect(created.length).toBe(1);
     expect(created[0][1]).toMatch(/\*\*📖 \d{2}:\d{2}\*\*/); // 无贴纸兜底「日记」，正文空 → 只有块首行
+  });
+
+  it('写日记入口新开的整本：落笔成功即整本收起（ADR-0233 补记）；「再写一条」重摊的纸沿用日子与贴纸', async () => {
+    const c = DiaryAppController.getInstance();
+    c.openWrite();
+    await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(false));
+    const area = q<HTMLTextAreaElement>('.bz-diary-wsp-area');
+    /* 日文件预先铺好 # 股票 小节：落点走「本节落块」，回执才是「记下了，盖了章」而不是建档文案 */
+    vault.files.set('我的/日记/2024-12-31.md', '# 股票\n\n# 随笔\n\n# 日程规划\n');
+    inner(c).draft = { ...inner(c).draft!, date: '2024-12-31', time: '09:00' };
+    area.value = '先写一条';
+    const chip = qa('.bz-diary-wsp-chip').find((el) => (el.textContent || '').includes('股票'))!;
+    chip.click();
+
+    q('[data-wact="save"]').click();
+    await vi.waitFor(() => expect(q('.bz-diary-scene').style.display).toBe('none'));
+
+    expect(vault.files.get('我的/日记/2024-12-31.md')).toContain('先写一条');
+    expect(hasNotice('记下了，盖了章')).toBe(true);
+    const act = document.querySelector<HTMLElement>('.bz-notice-action');
+    expect(act?.textContent).toBe('再写一条');
+
+    act!.click();
+    await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(false));
+    expect(q('.bz-diary-scene').style.display).toBe('flex');
+    const d = inner(c).draft!;
+    expect(d.date).toBe('2024-12-31'); // 日子沿用（补记场景连着补同一天）
+    expect(d.tags).toEqual(['股票']); // 贴纸沿用
+    expect(d.time).toMatch(/^\d{2}:\d{2}$/); // 时辰取此刻，不照抄纸上的 09:00
+  });
+
+  it('空正文落笔（bz 语义开当天 md）：整本照样收起，回执不挂「再写一条」', async () => {
+    const c = DiaryAppController.getInstance();
+    c.openWrite();
+    await vi.waitFor(() => expect(q('.bz-diary-wsp').hidden).toBe(false));
+    const today = new Date();
+    const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
+      today.getDate()
+    ).padStart(2, '0')}`;
+    vault.files.set(`我的/日记/${key}.md`, '# 随笔\n\n# 日程规划\n');
+
+    q('[data-wact="save"]').click();
+    await vi.waitFor(() => expect(q('.bz-diary-scene').style.display).toBe('none'));
+
+    expect(vault.files.get(`我的/日记/${key}.md`)).toContain('**📖');
+    expect(hasNotice('记下了，盖了章')).toBe(true);
+    expect(document.querySelector('.bz-notice-action')).toBeNull(); // 人已经进了 md，不再摊纸
   });
 
   it('写了一半点「揉掉」：先在纸条层问一句，确认了才收纸', async () => {

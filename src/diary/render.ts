@@ -333,9 +333,12 @@ export function ticketHTML(e: WallEntry, ctx: RenderCtx): string {
   const score = meta['豆瓣评分']
     ? '<span class="bz-diary-tk-score">★ ' + esc(meta['豆瓣评分']) + '</span>'
     : '';
-  const poster = x.poster
+  /* 海报解析不到（手机端没同步到/文件缺）就**不摆 img**：`src=""` 的破图图标会压在
+     斜纹占位上来（2026-12-04 手机端实测）。解析到的才出真图，失败态仍由 data-media-err 兜。 */
+  const posterSrc = x.poster ? ctx.mediaSrc(x.poster) : '';
+  const poster = posterSrc
     ? '<img class="bz-diary-tk-poster" data-media-err="bz-diary-ph-empty" src="' +
-      esc(ctx.mediaSrc(x.poster)) +
+      esc(posterSrc) +
       '" loading="lazy" alt="">'
     : '<i class="bz-diary-tk-poster bz-diary-ph-empty"></i>';
   return (
@@ -370,9 +373,10 @@ export function ticketHTML(e: WallEntry, ctx: RenderCtx): string {
 /** 藏书票（书） */
 export function exlibrisHTML(e: WallEntry, ctx: RenderCtx): string {
   const x = e.extra || {};
-  const cover = x.cover
+  const coverSrc = x.cover ? ctx.mediaSrc(x.cover) : '';
+  const cover = coverSrc
     ? '<img class="bz-diary-ex-cover" data-media-err="bz-diary-ex-nothing" src="' +
-      esc(ctx.mediaSrc(x.cover)) +
+      esc(coverSrc) +
       '" loading="lazy" alt="">'
     : '<i class="bz-diary-ex-nothing"></i>';
   const byline = x.author
