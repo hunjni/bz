@@ -32,7 +32,7 @@ import { guardIdleWrites } from './flip-idle-guard';
 import { registerPanelEsc, unregisterPanelEsc } from '../core/esc-manager';
 import { topifyZ } from '../core/dom';
 import { uiSetupScreen } from '../core/ui/setup-screen';
-import { notice } from '../core/notice';
+import { notice, notify } from '../core/notice';
 import { getApp } from '../core/app';
 import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { escapeHtml, stripMdExt } from '../core/utils';
@@ -389,6 +389,8 @@ export interface WritePreset {
   content?: string;
   /** 落点小节（缺省 `# 随笔`；触动点记录传 `# 当日触动点`） */
   section?: string;
+  /** 纸的默认日子（缺省 = 今天；回执「再写一条」沿用刚写那张的日子，补记场景能连着写） */
+  date?: string;
 }
 
 export class DiaryAppController {
@@ -523,6 +525,13 @@ export class DiaryAppController {
    * 写完一篇就该落第 0 页，这条意图不该靠一个可被第三方改写的游标去推断，故显式记一笔。
    */
   private pendingHome = false;
+  /**
+   * 本次整本是「写日记」入口新开的（`openWrite()` 里书还没摊开的那一支）。
+   * 落笔成功即整本收起：写日记是一次「来写就走」的会话，别把一张旧日卷留在人眼前，
+   * 再让人多点一次关闭（2026-12-04 用户实测反馈）。书本来开着（人点铅笔写）则只收纸、
+   * 书留在原页（桌面端同款）。口径见 ADR-0233 补记。
+   */
+  private writeSessionOpenedBook = false;
   private cal = { year: 2026, month: 1 };
   /** 台历当前模式：跳日（文具「跳」）或写作内页的改日子·时辰 */
   private calMode: 'jump' | 'write' = 'jump';
@@ -2991,7 +3000,7 @@ export class DiaryAppController {
     }
     const now = new Date();
     this.draft = {
-      date: `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`,
+      date: preset?.date ?? `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`,
       time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
       tags: preset?.tags ? [...preset.tags] : [],
       section: preset?.section,
@@ -3140,16 +3149,27 @@ export class DiaryAppController {
       const res = await writeDiaryEntry(getApp(), d.date, section, tags, d.time, text, {
         seedWhenMissing: diaryTemplateSeed(d.date), // 缺日文件 → 按模板铺骨架再插块（2026-11-05 修订）
       });
+      /* 「再写一条」的预填先记下（dropWrite 之后草稿就没了）：日子与贴纸沿用刚写这张，
+         时辰让新纸取此刻——照抄上一张的时辰会撞序 */
+      const again: WritePreset = { date: d.date, tags: [...tags], section };
+      const openedForWrite = this.writeSessionOpenedBook;
+      this.writeSessionOpenedBook = false;
       this.dropWrite();
       emitDomainEvent('diary:section-written', { date: d.date, time: d.time, tags });
-      if (res.placed !== 'section' || res.created) {
-        notice(writeNoticeText(res, d.date, section), res.placed === 'append-end' ? 'warning' : 'success');
-      }
+      /* 回执一张：落点正常 → 「记下了，盖了章」；小节缺失 / 新建日文件 → 用落点文案（原口径）。
+         正文非空才挂「再写一条」——正文留空那条已把人送进当天日记文件，不必再摊纸（2026-12-04 拍板）。 */
+      const abnormal = res.placed !== 'section' || res.created;
+      notify(abnormal ? writeNoticeText(res, d.date, section) : '记下了，盖了章', {
+        type: res.placed === 'append-end' ? 'warning' : 'success',
+        duration: 6000, // 挂着动作，得给足点它的时间（success 缺省 3s 太短）
+        action: text.trim() ? { label: '再写一条', onClick: () => this.openWrite(again) } : undefined,
+      });
       if (!text.trim()) {
         // bz 默认行为（diaryJumpToEditAfterSave）：正文留空 → 落块后打开当天日记文件接着写
         await (getApp() as any).workspace?.openLinkText?.(stripMdExt(res.path), '', false, { active: true });
       }
-      this.toast('记下了，盖个章');
+      /* 整本是「写日记」入口新开的：落笔即收场，别把一张旧日卷留在人眼前（ADR-0233 补记） */
+      if (openedForWrite) this.hide();
       return true;
     } catch (e) {
       console.error('落笔失败:', e);
@@ -3797,6 +3817,7 @@ export class DiaryAppController {
     const reopen = this._shownOnce;
     this._shownOnce = true;
     this._hideMotion = false;
+    this.writeSessionOpenedBook = false; // 常规开册：不继承上一次「写日记」会话的收场旗（openWrite 在 show 之后重设）
     this.root!.style.display = 'flex';
     topifyZ(this.root!); // ADR-0067：域根层级动态发号
     this._allowCacheNext = true;
@@ -3876,6 +3897,9 @@ export class DiaryAppController {
   openWrite(preset?: WritePreset): void {
     const already = this.root?.style.display === 'flex';
     this.show();
+    /* 书是这次才开的 = 一次「写日记」会话：落笔成功就整本收起（ADR-0233 补记）。
+       书本来就开着（人点铅笔写）不算——写完只收纸，书留在原页（桌面端同款）。 */
+    this.writeSessionOpenedBook = !already;
     if (already) {
       this.startWrite(preset);
       return;
@@ -4022,6 +4046,7 @@ export class DiaryAppController {
     }
     this.setToolsShown(false);
     this._hideMotion = false;
+    this.writeSessionOpenedBook = false; // 收起即会话结束：下次开册不再按旧旗收场
     this.root.style.display = 'none';
   }
 
