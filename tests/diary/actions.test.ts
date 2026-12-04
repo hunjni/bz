@@ -107,6 +107,8 @@ function fixtureFiles(): Record<string, string> {
       '---',
       '',
     ].join('\n'),
+    // 海报文件本身也要在库里：媒体地址解析得到才出 img（解析不到走占位，2026-12-04 口径）
+    'poster.png': '',
   };
 }
 
@@ -501,6 +503,14 @@ describe('媒体失败态与显影', () => {
     expect(poster.className).toBe('bz-diary-ph-empty');
     expect(poster.getAttribute('src')).toBeNull();
     expect(poster.hasAttribute('data-media-err')).toBe(false); // 只换一次
+  });
+
+  it('海报文件解析不到 → 不摆 img（`src=""` 的破图图标不许压上占位斜纹）', async () => {
+    vault.files.delete('poster.png'); // 手机端没同步到海报的现场：fm 有值、库里没文件
+    await openBook();
+    const poster = q<HTMLElement>('.bz-diary-tk-poster');
+    expect(poster.tagName).toBe('I'); // 直接就是斜纹占位，没有 img 可出破图
+    expect(poster.classList.contains('bz-diary-ph-empty')).toBe(true);
   });
 
   it('正文照片加载失败 → 相纸位留一句「相片未冲出」', async () => {
