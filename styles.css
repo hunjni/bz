@@ -22053,16 +22053,18 @@ canvas { display: block; }
 }
 
 @media (max-width: 768px) {
+  /* 真全屏 = 只改几何、不动 position（归物 .bz-bel-report 先例）：遮罩有 backdrop-filter，
+     会给 fixed 后代换包含块（不再相对视口）——写 fixed/inset 反而错位成半宽左贴（2026-12-06
+     真机截图踩坑）。popup 留在遮罩 flex 流里铺满即可；max-width 需 !important 压过 uiModal
+     传 maxWidth 时写进 style 属性的内联值。高度接 --bz-vvh（软键盘收缩，memo/belongings 同源）。 */
   .bz-newslog-panel {
-    position: fixed;
-    inset: 0;
     width: 100vw;
-    height: 100vh;
     height: var(--bz-vvh, 100vh);
     max-width: none !important;
-    max-height: none;
+    max-height: var(--bz-vvh, 100vh);
     border: none;
     border-radius: 0;
+    padding: 0;
   }
 }
 
