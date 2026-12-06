@@ -108,17 +108,22 @@ const MIRROR_ONLY_DAY = [
   '',
 ].join('\n');
 
-describe('scanDayFile：按节扫块', () => {
-  it('块计数与节归属：随笔/股票/触动点分节、行为行含投影、双链剥别名去重、代办勾选 2/3', () => {
+describe('scanDayFile：按主贴纸类型归组', () => {
+  it('块计数与类型归属：节自有标签优先（股票/触动点节）、emoji 认主贴纸、行为行含投影、双链剥别名去重、代办勾选 2/3', () => {
     const s = scanDayFile(RICH_DAY);
-    expect(s.blocks).toBe(4); // 随笔 2 + 股票 1 + 触动点 1（行为行不是块）
-    expect(s.essayBlocks).toBe(2);
-    expect(s.stockBlocks).toBe(1);
-    expect(s.reviewBlocks).toBe(1);
+    expect(s.blocks).toBe(4); // 随笔 1 + 梦 1 + 股票 1 + 触动点 1（行为行不是块）
+    expect(s.typeCounts).toEqual({ 随笔: 1, 梦: 1, 股票: 1, 触动点: 1 }); // 🌙 块落随笔节但主类型是梦
     expect(s.activityRows).toBe(2); // `- 1.` 快录 + `- [x] 2.` 投影
     expect(s.links).toEqual(['2606131223', '好或坏的东载']);
     expect(s.checkDone).toBe(2);
     expect(s.checkTotal).toBe(3);
+  });
+
+  it('emoji 主类型：多贴纸连写取清单序首个、ZWJ 长序列不咬短序列、认不出退随笔', () => {
+    const s = scanDayFile(
+      ['# 随笔', '', '**✍️🌙 20:30**', '又写随笔记了梦', '', '**🧑‍🎨 21:00**', '画展', '', '**❓ 08:00**', '手打标签', ''].join('\n')
+    );
+    expect(s.typeCounts).toEqual({ 随笔: 2, 艺术: 1 }); // ✍️🌙 → 随笔（清单序首个）；🧑‍🎨 → 艺术（不咬 🎨）；❓ → 缺省随笔
   });
 
   it('口径铁律：镜像勾选不算落笔、recap 单井号块不算、骨架块为零', () => {
@@ -210,38 +215,36 @@ describe('collectWrittenDates：落库', () => {
     vault.files.set('我的/日记/2026-12-06.md', RICH_DAY);
     const app = mockAppWithVault(vault) as never;
     expect(await readDayScan(app, { diaryDir: '我的/日记', date: '2026-12-06' })).toMatchObject({
-      essayBlocks: 2,
+      blocks: 4,
       checkTotal: 3,
     });
     expect(await readDayScan(app, { diaryDir: '我的/日记', date: '2026-12-01' })).toBeNull();
   });
 });
 
-describe('combineTodayDetail：今日明细七项（issue 571）', () => {
-  it('节块 + 条目 type 合并随笔；打卡 勾/总；没建档全回落 0', () => {
+describe('combineTodayDetail：今日明细动态清单（有的才上纸）', () => {
+  it('块 + 条目两形态合并、按写日记贴纸清单序出 >0 的类型；没建档全空', () => {
     const d = combineTodayDetail(scanDayFile(RICH_DAY), [
       { tags: ['随笔'] },
       { tags: ['日记'] },
-      { tags: ['随笔', '股票'] },
+      { tags: ['随笔', '股票'] }, // 主类型取首值
     ]);
-    expect(d).toEqual({
-      checkDone: 2,
-      checkTotal: 3,
-      essay: 4, // 节块 2 + 条目 type 含随笔 2（两形态合并同口径）
-      stock: 1,
-      review: 1,
-      activity: 2,
-      entries: 3,
-      links: 2,
-    });
+    expect(d.checkDone).toBe(2);
+    expect(d.checkTotal).toBe(3);
+    expect(d.types).toEqual([
+      ['日记', 1], // 贴纸清单序：日记最先
+      ['触动点', 1],
+      ['随笔', 3], // 块 1 + 条目 2（两形态合并同口径）
+      ['梦', 1],
+      ['股票', 1],
+    ]);
+    expect(d.activity).toBe(2);
+    expect(d.links).toBe(2);
     expect(combineTodayDetail(null, [])).toEqual({
       checkDone: 0,
       checkTotal: 0,
-      essay: 0,
-      stock: 0,
-      review: 0,
+      types: [],
       activity: 0,
-      entries: 0,
       links: 0,
     });
   });

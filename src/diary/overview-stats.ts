@@ -18,32 +18,31 @@ import type { App, TFile } from 'obsidian';
 import { DIARY_BLOCK_HEAD_RE, DIARY_DAY_FILE_RE, diaryDateFromEntryPath } from '../core/diary-format';
 import { localDayKey } from '../core/ui/str';
 import { ACTIVITY_HEADING, ESSAY_HEADING, REVIEW_HEADING, TODO_HEADING } from './section-write';
-import { sectionForTags } from './config';
+import { emojiToTagMap, getSortedTagsForAddDialog, sectionForTags } from './config';
 
 /** 节标题裸名（常量带井号，统计只比对文字，层级无关） */
 const bare = (h: string): string => h.replace(/^#+\s*/, '').trim();
-const ESSAY_SECTION = bare(ESSAY_HEADING);
+const ESSAY_TAG = bare(ESSAY_HEADING); // 「随笔」：小节缺省落点，也是块主类型的缺省
 const REVIEW_SECTION = bare(REVIEW_HEADING);
 const ACTIVITY_SECTION = bare(ACTIVITY_HEADING);
 const TODO_SECTION = bare(TODO_HEADING);
-/** 股票小节名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
-const STOCK_SECTION = bare(sectionForTags(['股票']) ?? '# 股票');
+const REVIEW_TAG = '触动点'; // 「# 当日触动点」节对应的贴纸名（节名带「当日」前缀，标签不带）
+/** 股票小节/标签名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
+const STOCK_TAG = bare(sectionForTags(['股票']) ?? '# 股票');
 
 /** 块首行正则单源在 core/diary-format（`DIARY_BLOCK_HEAD_RE`，与首页时间线共用） */
 const ACTIVITY_ROW_RE = /^\s*-\s(?:\[( |x|X)\]\s*)?\d+\.\s/;
 const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]/;
 const WIKI_LINK_RE = /\[\[([^\]\n]+?)\]\]/g;
 
-/** 一份日文件的扫描结果（571 明细七项的读侧基座） */
+/** 一份日文件的扫描结果（今日明细的读侧基座） */
 export interface DayFileScan {
-  /** 亲手落的块总数（全部节，含随笔/触动点/股票/其他贴纸块） */
+  /** 亲手落的块总数（全部节；「写过」与主钮两态的判据） */
   blocks: number;
-  /** `# 随笔` 节块数 */
-  essayBlocks: number;
-  /** `# 股票` 节块数 */
-  stockBlocks: number;
-  /** `# 当日触动点` 节块数 */
-  reviewBlocks: number;
+  /** 按主贴纸类型归组的块数：标签名 → 块数。主类型 = 节自有标签（股票/触动点节）
+   *  > 块首行首个可识别 emoji（写日记贴纸那套，写日记有多少类型这里就跟多少）
+   *  > 缺省「随笔」（小节缺省落点）。清单外类型自动跟，无 hardcode。 */
+  typeCounts: Record<string, number>;
   /** `# 日常行为记录` 行数（快录 `- N.` 与备忘录投影 `- [x] N.` 同计） */
   activityRows: number;
   /** 日文件里的 `[[双链]]` 目标（剥别名后去重） */
@@ -53,13 +52,31 @@ export interface DayFileScan {
   checkTotal: number;
 }
 
+/**
+ * 块的主贴纸类型：节自有标签优先（股票/触动点节是写层的落点契约，节名说了算）；
+ * 否则认块首行的贴纸 emoji——**最长匹配优先**（防 🧑‍🎨 咬到 🎨），同长按贴纸清单序
+ * （首个贴纸 = 主类型，与块首 emoji 连写顺序同源）；认不出（手打非 emoji 标签）退缺省「随笔」。
+ */
+function primaryTagOf(headLine: string, h1: string): string {
+  if (h1 === STOCK_TAG) return STOCK_TAG;
+  if (h1 === REVIEW_SECTION) return REVIEW_TAG;
+  const text = headLine
+    .replace(/^(\*\*|#+\s*)/, '')
+    .replace(/\*\*$/, '')
+    .replace(/\s*\d{1,2}:\d{2}\s*$/, '')
+    .trim();
+  const keys = Object.keys(emojiToTagMap).sort((a, b) => b.length - a.length);
+  for (const k of keys) {
+    if (text.includes(k)) return emojiToTagMap[k];
+  }
+  return ESSAY_TAG;
+}
+
 /** 扫一份日文件内容（纯函数，node 可测） */
 export function scanDayFile(raw: string): DayFileScan {
   const out: DayFileScan = {
     blocks: 0,
-    essayBlocks: 0,
-    stockBlocks: 0,
-    reviewBlocks: 0,
+    typeCounts: {},
     activityRows: 0,
     links: [],
     checkDone: 0,
@@ -69,12 +86,12 @@ export function scanDayFile(raw: string): DayFileScan {
   let h1 = '';
   let h2 = '';
   for (const line of (raw || '').replace(/\r\n/g, '\n').split('\n')) {
+    const trimmed = line.trim();
     // 块首行先认（`## emoji HH:mm` 本身也是标题行，认完照样参与标题跟踪）
-    if (DIARY_BLOCK_HEAD_RE.test(line.trim())) {
+    if (DIARY_BLOCK_HEAD_RE.test(trimmed)) {
       out.blocks++;
-      if (h1 === ESSAY_SECTION) out.essayBlocks++;
-      else if (h1 === STOCK_SECTION) out.stockBlocks++;
-      else if (h1 === REVIEW_SECTION) out.reviewBlocks++;
+      const tag = primaryTagOf(trimmed, h1);
+      out.typeCounts[tag] = (out.typeCounts[tag] ?? 0) + 1;
     }
     const head = /^#{1,6}\s+(.*)$/.exec(line);
     if (head) {
@@ -161,38 +178,46 @@ export function computePaceRows(writtenDates: Iterable<string>, now: Date): Pace
 
 /* ---------- 今日明细（issue 571） ---------- */
 
-/** 今日明细七项（Q10 清单）。随笔 = 节块 + 条目 type 合并（两形态同口径）；其余出自当日日文件扫描。 */
+/** 今日明细（动态清单，用户拍板 2026-12-06：有的才上纸，类型跟着写日记贴纸走，不写死）。 */
 export interface TodayDetail {
-  /** 打卡：勾/总（日文件「## 代办事项」checkbox；总 0 = 今天没镜像出计划） */
+  /** 打卡：勾/总（日文件「## 代办事项」checkbox；总 0 = 今天没镜像出计划 → 不上纸） */
   checkDone: number;
   checkTotal: number;
-  essay: number;
-  stock: number;
-  review: number;
+  /** 有落笔的类型清单：[标签名, 笔数]，按写日记贴纸清单序（清单外类型殿后），只含 >0 的 */
+  types: [string, number][];
+  /** 行为记录条数（快录 + 备忘录投影；0 → 不上纸） */
   activity: number;
-  /** 今天新写的条目文件数（题目日期 = 今天） */
-  entries: number;
-  /** 引用双链数（日文件 `[[ ]]` 去重） */
+  /** 引用双链数（0 → 不上纸） */
   links: number;
 }
 
 /**
  * 组合今日明细（纯函数）：当日日文件扫描（可 null = 今天还没建档）+ 今天的条目文件（kind=diary，
- * 只带用到的字段）。不复用 recap `summary.diary`——那只数条目文件，口径缺小节块一半。
+ * 只带用到的字段，主类型 = type 首值、空缺回落「日记」）。块与条目两形态合并同口径；
+ * 不复用 recap `summary.diary`——那只数条目文件，口径缺小节块一半。
  */
 export function combineTodayDetail(
   scan: DayFileScan | null,
   diaryEntriesToday: { tags: string[] }[]
 ): TodayDetail {
-  const essayEntries = diaryEntriesToday.filter((e) => e.tags.includes('随笔')).length;
+  const counts: Record<string, number> = { ...(scan?.typeCounts ?? {}) };
+  for (const e of diaryEntriesToday) {
+    const t = e.tags[0] || '日记';
+    counts[t] = (counts[t] ?? 0) + 1;
+  }
+  const order = getSortedTagsForAddDialog();
+  const types = Object.entries(counts)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => {
+      const ia = order.indexOf(a[0]);
+      const ib = order.indexOf(b[0]);
+      return (ia < 0 ? order.length : ia) - (ib < 0 ? order.length : ib);
+    });
   return {
     checkDone: scan?.checkDone ?? 0,
     checkTotal: scan?.checkTotal ?? 0,
-    essay: (scan?.essayBlocks ?? 0) + essayEntries,
-    stock: scan?.stockBlocks ?? 0,
-    review: scan?.reviewBlocks ?? 0,
+    types,
     activity: scan?.activityRows ?? 0,
-    entries: diaryEntriesToday.length,
     links: scan?.links.length ?? 0,
   };
 }
