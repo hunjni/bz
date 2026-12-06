@@ -76,12 +76,14 @@ import {
   weekdayOf,
   writeDaystampHTML,
   overviewDaystampHTML,
+  overviewDetailHTML,
+  overviewPaceHTML,
   WEEK,
   type RenderCtx,
 } from './render';
 import { runTaskCheck } from './daily';
 import { openActivityCapture } from './quick-capture';
-import { collectWrittenDates, computePaceRows } from './overview-stats';
+import { collectWrittenDates, combineTodayDetail, computePaceRows, readDayScan } from './overview-stats';
 import {
   findDiaryEntry,
   removeDiaryEntries,
@@ -4024,10 +4026,16 @@ export class DiaryAppController {
     if (!this.ovEl) return;
     const token = (this.ovStatsToken = {});
     const now = new Date();
+    const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
     try {
       const dates = await collectWrittenDates(this.app(), { diaryDir: DIARY_DIRECTORY, year: now.getFullYear() });
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       this.ovPaceEl.innerHTML = overviewPaceHTML(computePaceRows(dates, now));
+      /* 今日明细（571）：当日日文件扫描 + 今天的条目文件（墙数据已在手，零额外读盘） */
+      const scan = await readDayScan(this.app(), { diaryDir: DIARY_DIRECTORY, date: today });
+      if (this.ovStatsToken !== token || this.ovEl.hidden) return;
+      const todayEntries = this.entries.filter((e) => e.kind === 'diary' && e.date === today);
+      this.ovDetailEl.innerHTML = overviewDetailHTML(combineTodayDetail(scan, todayEntries));
     } catch (e) {
       console.error('概览统计失败:', e);
     }

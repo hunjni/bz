@@ -9,8 +9,10 @@ import { describe, expect, it } from 'vitest';
 import { MockVault, mockAppWithVault } from '../mock-vault';
 import {
   collectWrittenDates,
+  combineTodayDetail,
   computePaceRows,
   dayWrittenFromScan,
+  readDayScan,
   scanDayFile,
 } from '../../src/diary/overview-stats';
 
@@ -180,5 +182,46 @@ describe('collectWrittenDates：落库', () => {
       year: 2026,
     });
     expect([...dates].sort()).toEqual(['2026-06-13', '2026-12-06']);
+  });
+
+  it('readDayScan：当日没建档 → null；有档 → 扫描结果', async () => {
+    const vault = new MockVault();
+    vault.files.set('我的/日记/2026-12-06.md', RICH_DAY);
+    const app = mockAppWithVault(vault) as never;
+    expect(await readDayScan(app, { diaryDir: '我的/日记', date: '2026-12-06' })).toMatchObject({
+      essayBlocks: 2,
+      checkTotal: 3,
+    });
+    expect(await readDayScan(app, { diaryDir: '我的/日记', date: '2026-12-01' })).toBeNull();
+  });
+});
+
+describe('combineTodayDetail：今日明细七项（issue 571）', () => {
+  it('节块 + 条目 type 合并随笔；打卡 勾/总；没建档全回落 0', () => {
+    const d = combineTodayDetail(scanDayFile(RICH_DAY), [
+      { tags: ['随笔'] },
+      { tags: ['日记'] },
+      { tags: ['随笔', '股票'] },
+    ]);
+    expect(d).toEqual({
+      checkDone: 2,
+      checkTotal: 3,
+      essay: 4, // 节块 2 + 条目 type 含随笔 2（两形态合并同口径）
+      stock: 1,
+      review: 1,
+      activity: 2,
+      entries: 3,
+      links: 2,
+    });
+    expect(combineTodayDetail(null, [])).toEqual({
+      checkDone: 0,
+      checkTotal: 0,
+      essay: 0,
+      stock: 0,
+      review: 0,
+      activity: 0,
+      entries: 0,
+      links: 0,
+    });
   });
 });

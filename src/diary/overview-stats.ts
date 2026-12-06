@@ -158,6 +158,59 @@ export function computePaceRows(writtenDates: Iterable<string>, now: Date): Pace
   };
 }
 
+/* ---------- 今日明细（issue 571） ---------- */
+
+/** 今日明细七项（Q10 清单）。随笔 = 节块 + 条目 type 合并（两形态同口径）；其余出自当日日文件扫描。 */
+export interface TodayDetail {
+  /** 打卡：勾/总（日文件「## 代办事项」checkbox；总 0 = 今天没镜像出计划） */
+  checkDone: number;
+  checkTotal: number;
+  essay: number;
+  stock: number;
+  review: number;
+  activity: number;
+  /** 今天新写的条目文件数（题目日期 = 今天） */
+  entries: number;
+  /** 引用双链数（日文件 `[[ ]]` 去重） */
+  links: number;
+}
+
+/**
+ * 组合今日明细（纯函数）：当日日文件扫描（可 null = 今天还没建档）+ 今天的条目文件（kind=diary，
+ * 只带用到的字段）。不复用 recap `summary.diary`——那只数条目文件，口径缺小节块一半。
+ */
+export function combineTodayDetail(
+  scan: DayFileScan | null,
+  diaryEntriesToday: { tags: string[] }[]
+): TodayDetail {
+  const essayEntries = diaryEntriesToday.filter((e) => e.tags.includes('随笔')).length;
+  return {
+    checkDone: scan?.checkDone ?? 0,
+    checkTotal: scan?.checkTotal ?? 0,
+    essay: (scan?.essayBlocks ?? 0) + essayEntries,
+    stock: scan?.stockBlocks ?? 0,
+    review: scan?.reviewBlocks ?? 0,
+    activity: scan?.activityRows ?? 0,
+    entries: diaryEntriesToday.length,
+    links: scan?.links.length ?? 0,
+  };
+}
+
+/** 读当日日文件的扫描；没建档 / 读不到 → null（明细各口回落 0） */
+export async function readDayScan(
+  app: App,
+  opts: { diaryDir: string; date: string }
+): Promise<DayFileScan | null> {
+  const path = `${(opts.diaryDir || '').replace(/\/+$/, '')}/${opts.date}.md`;
+  const f = app.vault.getAbstractFileByPath(path);
+  if (!f) return null;
+  try {
+    return scanDayFile(await app.vault.cachedRead(f));
+  } catch {
+    return null;
+  }
+}
+
 /* ---------- 落库：把「写过」的天数集从 vault 里收出来 ---------- */
 
 /**

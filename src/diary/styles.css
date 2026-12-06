@@ -458,6 +458,11 @@
 .bz-diary-ov-row-k { color: var(--bz-diary-ink-soft); font-size: 13px; letter-spacing: 3px; }
 .bz-diary-ov-row-v { font-variant-numeric: tabular-nums; color: var(--bz-diary-ink); }
 .bz-diary-ov-row-v b { font-size: 20px; font-weight: 700; color: var(--bz-diary-seal-red); }
+/* 今日明细（issue 571）：`打卡 5/10 · 随笔 3 笔 …` 一排小签，超宽换行 */
+.bz-diary-ov-detail-row { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px; }
+.bz-diary-ov-chip { font-size: 14px; color: var(--bz-diary-ink); }
+.bz-diary-ov-chip i { font-style: normal; font-size: 13px; color: var(--bz-diary-ink-soft); margin-right: 4px; }
+.bz-diary-ov-chip b { font-weight: 700; }
 /* 触屏档同书页：正文不许被系统文本选择浮标掐死长按（issue 217 同款教训）——
    但写作这一页**是**输入面，选择必须留着，故只对纸上的非输入件收回选择 */
 @media (pointer: coarse) {

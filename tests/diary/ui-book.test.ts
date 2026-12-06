@@ -2269,5 +2269,15 @@ describe('今日概览纸（ADR-0307）', () => {
     );
     expect(q('.bz-diary-ov').hidden).toBe(true);
   });
+
+  it('节奏三行与今日明细上纸：七枚小签齐、打卡没镜像出计划显「—」', async () => {
+    await openBook();
+    await vi.waitFor(() => expect(qa('.bz-diary-ov-row').length).toBe(3)); // 年/月/周
+    await vi.waitFor(() => expect(qa('.bz-diary-ov-chip').length).toBe(7));
+    expect(qa('.bz-diary-ov-chip').map((el) => el.querySelector('i')!.textContent)).toEqual([
+      '打卡', '随笔', '股票', '触动点', '行为', '条目', '引用',
+    ]);
+    expect(q('.bz-diary-ov-detail-row').textContent).toContain('—'); // 夹具当天没镜像出计划
+  });
 });
 

@@ -18,7 +18,7 @@
  */
 import { esc, iconSpan } from '../core/ui/str';
 import type { WallEntry, WallMedia } from './types';
-import type { PaceRow, PaceRows } from './overview-stats';
+import type { PaceRow, PaceRows, TodayDetail } from './overview-stats';
 
 // ===== 媒体地址解析（纯层不碰 vault：回调由 ui 侧给） =====
 
@@ -615,6 +615,25 @@ export function overviewPaceHTML(rows: PaceRows): string {
   const row = (label: string, r: PaceRow): string =>
     `<div class="bz-diary-ov-row" title="写过/总天数-应到（欠账 = 应到 − 写过）"><span class="bz-diary-ov-row-k">${label}</span><span class="bz-diary-ov-row-v"><b>${r.written}</b>/${r.total}-${r.due}</span></div>`;
   return row('今年', rows.year) + row('本月', rows.month) + row('本周', rows.week);
+}
+
+/**
+ * 概览今日明细（ADR-0307 / issue 571）：`打卡 5/10 · 随笔 3 笔 · … · 引用 2` 一排小签。
+ * 打卡没镜像出计划（总 0）显「—」：不是 0 打卡，是今天没这页账。
+ */
+export function overviewDetailHTML(d: TodayDetail): string {
+  const chip = (k: string, v: string | number): string =>
+    `<span class="bz-diary-ov-chip"><i>${k}</i><b>${v}</b></span>`;
+  const parts = [
+    chip('打卡', d.checkTotal > 0 ? `${d.checkDone}/${d.checkTotal}` : '—'),
+    chip('随笔', `${d.essay} 笔`),
+    chip('股票', `${d.stock} 笔`),
+    chip('触动点', `${d.review} 笔`),
+    chip('行为', `${d.activity} 条`),
+    chip('条目', `${d.entries} 条`),
+    chip('引用', d.links),
+  ];
+  return `<div class="bz-diary-ov-detail-row">${parts.join('')}</div>`;
 }
 
 /** 文件名（信笺标题用）：取路径末段去扩展名 */
