@@ -15,7 +15,8 @@
  *  - 不复用 recap `summary.diary`（只数条目文件，口径缺小节块一半）。
  * ============================================================ */
 import type { App, TFile } from 'obsidian';
-import { diaryDateFromEntryPath } from '../core/diary-format';
+import { DIARY_BLOCK_HEAD_RE, DIARY_DAY_FILE_RE, diaryDateFromEntryPath } from '../core/diary-format';
+import { localDayKey } from '../core/ui/str';
 import { ACTIVITY_HEADING, ESSAY_HEADING, REVIEW_HEADING, TODO_HEADING } from './section-write';
 import { sectionForTags } from './config';
 
@@ -28,15 +29,10 @@ const TODO_SECTION = bare(TODO_HEADING);
 /** 股票小节名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
 const STOCK_SECTION = bare(sectionForTags(['股票']) ?? '# 股票');
 
-/**
- * 块首行正则：`**emoji… HH:mm**` 加粗行 / `## emoji HH:mm` 二级标题——
- * 与首页时间线扫描同一族（故意不被条目解析认出，ADR-0283）；单井号不认（见头部口径注）。
- */
-const BLOCK_HEAD_RE = /^(?:\*\*[^*\n]+?\s+(\d{1,2}:\d{2})\*\*|##\s+[^\n]*?\s+(\d{1,2}:\d{2}))\s*$/;
+/** 块首行正则单源在 core/diary-format（`DIARY_BLOCK_HEAD_RE`，与首页时间线共用） */
 const ACTIVITY_ROW_RE = /^\s*-\s(?:\[( |x|X)\]\s*)?\d+\.\s/;
 const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]/;
 const WIKI_LINK_RE = /\[\[([^\]\n]+?)\]\]/g;
-const DAY_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/;
 
 /** 一份日文件的扫描结果（571 明细七项的读侧基座） */
 export interface DayFileScan {
@@ -74,7 +70,7 @@ export function scanDayFile(raw: string): DayFileScan {
   let h2 = '';
   for (const line of (raw || '').replace(/\r\n/g, '\n').split('\n')) {
     // 块首行先认（`## emoji HH:mm` 本身也是标题行，认完照样参与标题跟踪）
-    if (BLOCK_HEAD_RE.test(line.trim())) {
+    if (DIARY_BLOCK_HEAD_RE.test(line.trim())) {
       out.blocks++;
       if (h1 === ESSAY_SECTION) out.essayBlocks++;
       else if (h1 === STOCK_SECTION) out.stockBlocks++;
@@ -126,11 +122,17 @@ export interface PaceRows {
 
 const DAY_MS = 86400000;
 const pad2 = (n: number): string => String(n).padStart(2, '0');
-const ymd = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/** 本周一（周一始，周一=1 … 周日=7 往回退）：节奏周行与落库窗口共用这一个起点 */
+export function weekStartDate(now: Date): Date {
+  const isoDow = now.getDay() === 0 ? 7 : now.getDay();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - (isoDow - 1));
+}
 
 /**
- * 节奏三行（纯函数）。周界**周一始**（Q5 拍板口径：`本周 2/7-4` 的 4 = 周一到当天第 4 天）。
- * 周内「写过」= 集合里落在 [本周一, 今天] 的去重天数；年/月同构。
+ * 节奏三行（纯函数）。周界**周一始**（Q5 拍板口径：`本周 2/7-4` 的 4 = 周一到当天第 4 天；
+ * 与首页活动河的「滚近 7 天」是两种窗口，不同源）。周内「写过」= 集合里落在
+ * [本周一, 今天] 的去重天数——跨年那一周由落库窗口（collectWrittenDates 的 since）保证不漏。
  */
 export function computePaceRows(writtenDates: Iterable<string>, now: Date): PaceRows {
   const dates = new Set(writtenDates);
@@ -139,13 +141,12 @@ export function computePaceRows(writtenDates: Iterable<string>, now: Date): Pace
   const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   const dueYear = Math.floor((new Date(y, m, now.getDate()).getTime() - new Date(y, 0, 1).getTime()) / DAY_MS) + 1;
   const isoDow = now.getDay() === 0 ? 7 : now.getDay(); // 周一=1 … 周日=7
-  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (isoDow - 1));
   let yearWritten = 0;
   let monthWritten = 0;
   let weekWritten = 0;
   const monthPrefix = `${y}-${pad2(m + 1)}-`;
-  const weekLo = ymd(weekStart);
-  const weekHi = ymd(now);
+  const weekLo = localDayKey(weekStartDate(now));
+  const weekHi = localDayKey(now);
   for (const d of dates) {
     if (d.startsWith(`${y}-`)) yearWritten++;
     if (d.startsWith(monthPrefix)) monthWritten++;
@@ -214,7 +215,9 @@ export async function readDayScan(
 /* ---------- 落库：把「写过」的天数集从 vault 里收出来 ---------- */
 
 /**
- * 收集「写过」的日期集（`YYYY-MM-DD`）。只看指定年份（节奏三行最远只回溯到元旦）：
+ * 收集「写过」的日期集（`YYYY-MM-DD`）。窗口 [since, until] 由调用方给：
+ * 年行的最远边界是元旦，周行的最远边界是本周一——跨年那一周（如 1 月 1 日是周
+ * 五）要数到上个年末的日子，所以窗口取两者更早者，不能只按年收（issue 570 规格轴审查补）。
  *  - 日文件（`{日记目录}/YYYY-MM-DD.md`）：逐份扫内容，`dayWrittenFromScan` 判真才算——
  *    空骨架 / 纯镜像勾选的文件在这里被剔除，所以必须读内容、不能只看文件名；
  *  - 条目文件（题目 `YYMMDDHHmm`）：文件名即日期，不读内容。
@@ -222,17 +225,15 @@ export async function readDayScan(
  */
 export async function collectWrittenDates(
   app: App,
-  opts: { diaryDir: string; year: number }
+  opts: { diaryDir: string; since: string; until: string }
 ): Promise<Set<string>> {
   const out = new Set<string>();
   const prefix = (opts.diaryDir || '').replace(/\/+$/, '') + '/';
-  const lo = `${opts.year}-01-01`;
-  const hi = `${opts.year}-12-31`;
   for (const f of app.vault.getMarkdownFiles()) {
     if (!f.path.startsWith(prefix) || f.path.slice(prefix.length).includes('/')) continue;
-    const day = DAY_FILE_RE.exec(f.path.slice(prefix.length));
+    const day = DIARY_DAY_FILE_RE.exec(f.path.slice(prefix.length));
     if (day) {
-      if (day[1] < lo || day[1] > hi) continue;
+      if (day[1] < opts.since || day[1] > opts.until) continue;
       try {
         const raw = await app.vault.cachedRead(f);
         if (dayWrittenFromScan(scanDayFile(raw))) out.add(day[1]);
@@ -242,7 +243,7 @@ export async function collectWrittenDates(
       continue;
     }
     const date = diaryDateFromEntryPath(f.path);
-    if (date && date >= lo && date <= hi) out.add(date);
+    if (date && date >= opts.since && date <= opts.until) out.add(date);
   }
   return out;
 }

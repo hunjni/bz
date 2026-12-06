@@ -23,6 +23,20 @@ export const DIARY_LEGACY_FILE_RE = /^(\d{4})-(\d{2})-(\d{2})\.md$/;
 export const DIARY_DATE_KEY = 'date';
 export const DIARY_TYPE_KEY = 'type';
 
+/**
+ * 「一天一文件」日文件名（ADR-0283 小节落盘的落位，`{日记目录}/YYYY-MM-DD.md`）。
+ * 形态与 LEGACY 同，但**捕获组只有一个 = 整段日期**（消费方取 `m[1]` 当日期键；
+ * LEGACY 是年/月/日三组，语义不同不能混用）——正则收这里单源防漂移。
+ */
+export const DIARY_DAY_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/;
+
+/**
+ * 「一天一文件」小节块首行（ADR-0283）：`**emoji HH:mm**` 加粗行 / `## emoji HH:mm` 时间分隔标题。
+ * 首页时间线扫描与日记概览统计共用这一族——单源防口径漂移（ADR-0307）；
+ * 故意不被 parseDiaryEntryFile 认出（小节块不进条目模型），单井号（recap「# 📖 HH:mm」）也不在其中。
+ */
+export const DIARY_BLOCK_HEAD_RE = /^(?:\*\*[^*\n]+?\s+(\d{1,2}:\d{2})\*\*|##\s+[^\n]*?\s+(\d{1,2}:\d{2}))\s*$/;
+
 /** 条目文件的 frontmatter 元数据（日期+时间合并值 `YYYY-MM-DD HH:mm`） */
 export interface DiaryEntryMeta {
   /** 日期 YYYY-MM-DD */

@@ -21,7 +21,7 @@ import { storageFile } from '../core/storage';
 import { localDayKey } from '../core/utils';
 import { pad2 } from '../core/ui/str';
 import { settingDir, fileIfExists, readJsonIfExists } from '../recap/aggregate';
-import { diaryMetaFromEntryPath, parseDiaryEntryFile } from '../core/diary-format';
+import { DIARY_BLOCK_HEAD_RE, DIARY_DAY_FILE_RE, diaryMetaFromEntryPath, parseDiaryEntryFile } from '../core/diary-format';
 import { achRowFromText } from '../gameshelf/steam';
 import { readAccountingIfExists } from '../accounting/data';
 import { aggregateByActionDay } from '../accounting/stats';
@@ -144,13 +144,11 @@ function fmValue(raw: string, key: string): string {
 async function collectDiary(ctx: Ctx): Promise<void> {
   const diaryDir = settingDir(['diaryDirectory'], '');
   const prefix = diaryDir + '/';
-  const dayFileRe = /^(\d{4}-\d{2}-\d{2})\.md$/;
-  const blockHeadRe = /^(?:\*\*[^*\n]+?\s+(\d{1,2}:\d{2})\*\*|##\s+[^\n]*?\s+(\d{1,2}:\d{2}))\s*$/;
   for (const f of ctx.mdFiles) {
     if (!f.path.startsWith(prefix) || f.path.slice(prefix.length).includes('/')) continue;
-    const day = dayFileRe.exec(f.path.slice(prefix.length));
+    const day = DIARY_DAY_FILE_RE.exec(f.path.slice(prefix.length));
     if (day) {
-      // 日文件：逐行扫块首行，每块一条「写了日记」痕迹（时刻取块内 HH:mm）
+      // 日文件：逐行扫块首行（正则单源 core/diary-format，与概览统计同族），每块一条「写了日记」痕迹（时刻取块内 HH:mm）
       let raw = '';
       try {
         raw = await ctx.app.vault.cachedRead(f);
@@ -158,7 +156,7 @@ async function collectDiary(ctx: Ctx): Promise<void> {
         continue;
       }
       for (const line of raw.split('\n')) {
-        const m = blockHeadRe.exec(line.trim());
+        const m = DIARY_BLOCK_HEAD_RE.exec(line.trim());
         if (!m) continue;
         const hm = m[1] || m[2];
         const [hh, mm] = hm.split(':').map(Number);

@@ -1534,8 +1534,7 @@ async function hookReviewReference(item: CinemaItem, app: App): Promise<void> {
   if (!item.review || !item.file) return;
   try {
     const today = localNow().slice(0, 10);
-    const base = item.file.path.split('/').pop()!.replace(/\.md$/, '');
-    await appendReferenceToDiary(app, today, base, { seedWhenMissing: diaryTemplateSeed(today) });
+    await appendReferenceToDiary(app, today, item.file.basename, { seedWhenMissing: diaryTemplateSeed(today) });
   } catch (e) {
     console.error('[cinema] 影评引用挂接失败:', e);
   }

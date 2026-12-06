@@ -36,6 +36,7 @@ import { notice, notify } from '../core/notice';
 import { getApp } from '../core/app';
 import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { escapeHtml, stripMdExt } from '../core/utils';
+import { localDayKey } from '../core/ui/str';
 import { openFlowDialog } from '../core/flow-dialog';
 import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog, sectionForTags } from './config';
 import {
@@ -83,7 +84,7 @@ import {
 } from './render';
 import { runTaskCheck } from './daily';
 import { openActivityCapture } from './quick-capture';
-import { collectWrittenDates, combineTodayDetail, computePaceRows, readDayScan } from './overview-stats';
+import { collectWrittenDates, combineTodayDetail, computePaceRows, readDayScan, weekStartDate } from './overview-stats';
 import {
   findDiaryEntry,
   removeDiaryEntries,
@@ -3852,6 +3853,7 @@ export class DiaryAppController {
        后者照常开册、由册子自己的空态说话，不带设置按钮。 */
     if (needsFolderSetup('diary')) {
       this.showFolderGate();
+      this.ovSuppressOnce = false; // 早退路径不欠旗：下次开册概览照盖（规格局审查补）
       return;
     }
     this.clearFolderGate();
@@ -3880,6 +3882,7 @@ export class DiaryAppController {
       /* 读盘期间被收起（点了遮罩 / Esc）：这一册不必再排，下一次 show 重来 */
       if (this.root?.style.display !== 'flex') {
         this.hideLoading();
+        this.ovSuppressOnce = false; // 早退路径不欠旗
         return;
       }
       /* 期间又 show 过一次（命令连点）：这一轮已经过期，让位给新的那一轮——
@@ -3889,6 +3892,7 @@ export class DiaryAppController {
         // 兜底纸已经摆出来了：别再写「正在装订… 共 0 则」自相矛盾
         this.hideLoading();
         this.toast('这一册没读出来');
+        this.ovSuppressOnce = false; // 早退路径不欠旗
         return;
       }
       this.setLoadingBinding();
@@ -4007,10 +4011,7 @@ export class DiaryAppController {
       return;
     }
     if (!this.ovEl || this.hasDraft()) return; // 写作纸摊着：概览不抢戏
-    const now = new Date();
-    this.ovDayEl.innerHTML = overviewDaystampHTML(
-      `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
-    );
+    this.ovDayEl.innerHTML = overviewDaystampHTML(localDayKey());
     this.ovPaceEl.innerHTML = '';
     this.ovDetailEl.innerHTML = '';
     this.ovEl.hidden = false;
@@ -4026,9 +4027,13 @@ export class DiaryAppController {
     if (!this.ovEl) return;
     const token = (this.ovStatsToken = {});
     const now = new Date();
-    const today = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const today = localDayKey(now);
     try {
-      const dates = await collectWrittenDates(this.app(), { diaryDir: DIARY_DIRECTORY, year: now.getFullYear() });
+      /* 落库窗口：年行最远回元旦、周行最远回本周一，取更早者（跨年那周不漏上年天数） */
+      const jan1 = `${now.getFullYear()}-01-01`;
+      const weekLo = localDayKey(weekStartDate(now));
+      const since = jan1 < weekLo ? jan1 : weekLo;
+      const dates = await collectWrittenDates(this.app(), { diaryDir: DIARY_DIRECTORY, since, until: today });
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       this.ovPaceEl.innerHTML = overviewPaceHTML(computePaceRows(dates, now));
       /* 今日明细（571）：当日日文件扫描 + 今天的条目文件（墙数据已在手，零额外读盘） */
@@ -4151,6 +4156,7 @@ export class DiaryAppController {
     this.setToolsShown(false);
     this._hideMotion = false;
     this.writeSessionOpenedBook = false; // 收起即会话结束：下次开册不再按旧旗收场
+    this.ovSuppressOnce = false; // 没消费掉的 suppress 旗随书收走（下次开册概览照盖）
     this.root.style.display = 'none';
   }
 

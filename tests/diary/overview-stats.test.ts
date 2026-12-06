@@ -161,6 +161,13 @@ describe('computePaceRows：节奏三行', () => {
     expect(rows2.week).toEqual({ written: 7, total: 7, due: 7 }); // 一天不落，账清
   });
 
+  it('跨年那一周：元旦落在周中，上年 12 月的日子也进本周账（规格轴审查补）', () => {
+    // 2027-01-01 是周五：本周一 = 2026-12-28，周五 = 本周第 5 天
+    const rows = computePaceRows(['2026-12-28', '2026-12-30', '2027-01-01'], new Date(2027, 0, 1));
+    expect(rows.week).toEqual({ written: 3, total: 7, due: 5 });
+    expect(rows.year).toEqual({ written: 1, total: 365, due: 1 }); // 年行只认今年
+  });
+
   it('闰年 366、二月 29 天', () => {
     const rows = computePaceRows(['2028-02-28'], new Date(2028, 1, 28));
     expect(rows.year).toEqual({ written: 1, total: 366, due: 31 + 28 });
@@ -169,19 +176,33 @@ describe('computePaceRows：节奏三行', () => {
 });
 
 describe('collectWrittenDates：落库', () => {
-  it('日文件读内容判真、条目文件名直取、年份窗外与嵌套目录不收', async () => {
+  it('日文件读内容判真、条目文件名直取、窗口外与嵌套目录不收', async () => {
     const vault = new MockVault();
     vault.files.set('我的/日记/2026-12-06.md', RICH_DAY);
     vault.files.set('我的/日记/2026-12-05.md', SKELETON_DAY);
     vault.files.set('我的/日记/2026-12-04.md', MIRROR_ONLY_DAY);
-    vault.files.set('我的/日记/2025-12-06.md', RICH_DAY); // 去年：窗外
+    vault.files.set('我的/日记/2025-12-06.md', RICH_DAY); // 窗口前：不收
     vault.files.set('我的/日记/2606131223.md', '---\ndate: 2026-06-13 12:23\ntype: 日记\n---\n旧条目');
     vault.files.set('我的/日记/子/2026-12-06.md', RICH_DAY); // 嵌套：不归日记目录根管
     const dates = await collectWrittenDates(mockAppWithVault(vault) as never, {
       diaryDir: '我的/日记',
-      year: 2026,
+      since: '2026-01-01',
+      until: '2026-12-31',
     });
     expect([...dates].sort()).toEqual(['2026-06-13', '2026-12-06']);
+  });
+
+  it('跨年窗口：since 早于元旦时，上年末的日子照收（周行不漏，规格轴审查补）', async () => {
+    const vault = new MockVault();
+    vault.files.set('我的/日记/2026-12-29.md', RICH_DAY.replace(/2026-12-06/g, '2026-12-29'));
+    vault.files.set('我的/日记/2027-01-01.md', SKELETON_DAY.replace(/2026-12-05/g, '2027-01-01'));
+    vault.files.set('我的/日记/2612310900.md', '---\ndate: 2026-12-31 09:00\ntype: 日记\n---\n跨年条目');
+    const dates = await collectWrittenDates(mockAppWithVault(vault) as never, {
+      diaryDir: '我的/日记',
+      since: '2026-12-28', // 2027-01-01（周五）的本周一
+      until: '2027-01-01',
+    });
+    expect([...dates].sort()).toEqual(['2026-12-29', '2026-12-31']); // 骨架日文件不算
   });
 
   it('readDayScan：当日没建档 → null；有档 → 扫描结果', async () => {

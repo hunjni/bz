@@ -376,13 +376,16 @@ export async function appendReferenceToDiary(
   const linkLine = `- [[${entryName}]]`;
   let appended = false; // transform 在串行队列里跑，闭包记旗不参与类型面
   const res = await writeDiarySection(app, dateStr, (existing) => {
-    const spot = locateSection(existing.replace(/\r\n?/g, '\n').split('\n'), REFERENCE_HEADING);
+    const lines = existing.replace(/\r\n?/g, '\n').split('\n');
+    const spot = locateSection(lines, REFERENCE_HEADING);
     if (spot) {
-      const inSection = existing
-        .replace(/\r\n?/g, '\n')
-        .split('\n')
+      // 去重按链接目标比对（剥 [[]] 与别名、去空白）：手写 `[[名|别名]]` 等形同样认得，不重挂
+      const inSection = lines
         .slice(spot.markerIdx + 1, spot.sectionEnd)
-        .some((l) => l.trim() === linkLine);
+        .some((l) => {
+          const m = /\[\[([^\]\n]+?)\]\]/.exec(l);
+          return !!m && m[1].split('|')[0].trim() === entryName;
+        });
       if (inSection) {
         appended = false;
         return { content: existing, placed: 'section' as SectionBlockPlaced };

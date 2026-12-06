@@ -562,10 +562,10 @@ export function daystampHTML(date: string, count: number): string {
 }
 
 /**
- * 写作内页的日戳（ADR-0233）：与正文日戳**同源同款**（大日号 + 月/星期 + 年份 + 一道水纹），
- * 只把「N 则」那句换成「改日子 · 时辰」那枚小签——写作时它是可点的，读的时候它是计数。
+ * 日戳内构（大日号 + 月/星期 + 年份 + 一道水纹），`em` 槽各视图自填：
+ * 正文页 = 「N 则」计数；写作内页（ADR-0233）= 「改日子 · 时辰」小签；概览纸（ADR-0307）= 「今日」。
  */
-export function writeDaystampHTML(date: string): string {
+function dstampHTML(date: string, emSlot: string): string {
   const [y, m, dd] = date.split('-');
   return (
     '<div class="bz-diary-dstamp">' +
@@ -576,7 +576,9 @@ export function writeDaystampHTML(date: string): string {
     parseInt(m, 10) +
     '月</b><i>' +
     weekdayOf(date) +
-    '</i><em><span class="bz-diary-wsp-datebtn">改日子 · 时辰</span></em></span>' +
+    '</i><em>' +
+    emSlot +
+    '</em></span>' +
     '<span class="bz-diary-ds-year">' +
     esc(y) +
     '</span></div>' +
@@ -584,27 +586,14 @@ export function writeDaystampHTML(date: string): string {
   );
 }
 
-/**
- * 今日概览纸的日戳（ADR-0307）：与书页/写作页**同源同款**（大日号 + 月/星期 + 年份 + 一道水纹），
- * 「N 则」那句换成「今日」——账目数字由 ui 侧在统计区另填，这里不预支口径。
- */
+/** 写作内页的日戳（ADR-0233）：与正文日戳同源同款，「N 则」槽换成可点的「改日子 · 时辰」小签 */
+export function writeDaystampHTML(date: string): string {
+  return dstampHTML(date, '<span class="bz-diary-wsp-datebtn">改日子 · 时辰</span>');
+}
+
+/** 今日概览纸的日戳（ADR-0307）：同源同款，「N 则」槽换「今日」——账目数字 ui 侧在统计区另填 */
 export function overviewDaystampHTML(date: string): string {
-  const [y, m, dd] = date.split('-');
-  return (
-    '<div class="bz-diary-dstamp">' +
-    '<span class="bz-diary-ds-day">' +
-    Number(dd) +
-    '</span>' +
-    '<span class="bz-diary-ds-side"><b>' +
-    parseInt(m, 10) +
-    '月</b><i>' +
-    weekdayOf(date) +
-    '</i><em>今日</em></span>' +
-    '<span class="bz-diary-ds-year">' +
-    esc(y) +
-    '</span></div>' +
-    '<div class="bz-diary-ds-wave"></div>'
-  );
+  return dstampHTML(date, '今日');
 }
 
 /**

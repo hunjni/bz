@@ -69,4 +69,12 @@ describe('appendReferenceToDiary：`# 引用` 唯一写口', () => {
     expect(res.appended).toBe(false);
     expect(vault.files.get('我的/日记/2026-12-06.md')).toBe(before);
   });
+
+  it('手写 `[[名|别名]]` 变体同样认得出目标：去重不重挂（规格轴审查补）', async () => {
+    const before = `${SEED}\n# 引用\n\n- [[《沙丘》|沙丘电影]]\n`;
+    vault.files.set('我的/日记/2026-12-06.md', before);
+    const res = await appendReferenceToDiary(app, '2026-12-06', '《沙丘》');
+    expect(res.appended).toBe(false);
+    expect(vault.files.get('我的/日记/2026-12-06.md')).toBe(before);
+  });
 });
