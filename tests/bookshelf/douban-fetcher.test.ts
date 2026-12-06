@@ -309,6 +309,38 @@ describe('单本编排（fillBookDouban）', () => {
     expect(rNet).toMatchObject({ ok: false, reason: 'network' });
   });
 
+  it('EPUB：文字写 BsMark + 封面下载落 EPUB COVER/<title>.jpg 并回写 mark.coverPath（2026-12-06 补）', async () => {
+    const vault = new MockVault();
+    const app = makeApp(vault);
+    const deps = mkDeps({ routes: {
+      'https://book.douban.com/j/subject_suggest?q=E': JSON.stringify([{ title: 'E', type: 'b', id: '9', author_name: '丙', year: '2017', pic: '' }]),
+      'https://m.douban.com/rexxar/api/v2/subject/9': INFO_JSON,
+      'https://m.douban.com/rexxar/api/v2/subject/9/tags': TAGS_JSON,
+      'https://book.douban.com/subject/9/': ISBN_HTML,
+    } });
+    (deps as any).downloadBinary = async () => new Uint8Array([1, 2, 3]); // 封面下载成功
+    (deps as any).mkdir = async () => {};
+    (deps as any).writeBinary = async (p: string, buf: any) => { vault.files.set(p, `binary:${buf.length}`); };
+    const r = await fillBookDouban(app, { title: 'E', isEpub: true, epubVaultPath: '书库/E.epub' }, deps);
+    expect(r.ok).toBe(true);
+    const coverFile = [...vault.files.keys()].find((k) => k.includes('EPUB COVER/E.jpg'));
+    expect(coverFile).toBeTruthy();
+    const marksPath = [...vault.files.keys()].find((k) => k.endsWith('bookshelf.json'))!;
+    const marks = JSON.parse(vault.files.get(marksPath)!);
+    expect(marks['书库/E.epub'].coverPath).toBe('CONFIG/BOOK/EPUB COVER/E.jpg');
+    // 下载失败（binary null）→ 不回写、不误报
+    const failDeps = mkDeps({ routes: {
+      'https://book.douban.com/j/subject_suggest?q=F': JSON.stringify([{ title: 'F', type: 'b', id: '8', author_name: '', year: '', pic: '' }]),
+      'https://m.douban.com/rexxar/api/v2/subject/8': INFO_JSON,
+      'https://m.douban.com/rexxar/api/v2/subject/8/tags': TAGS_JSON,
+      'https://book.douban.com/subject/8/': ISBN_HTML,
+    } });
+    (failDeps as any).downloadBinary = async () => null;
+    const r2 = await fillBookDouban(app, { title: 'F', isEpub: true, epubVaultPath: '书库/F.epub' }, failDeps);
+    expect(r2.ok).toBe(true);
+    expect([...vault.files.keys()].some((k) => k.includes('EPUB COVER/F.jpg'))).toBe(false);
+  });
+
   it('批量补全（fillShelfDouban）：只扫缺豆瓣链接的书；单目标无间隔等待即完成', async () => {
     const vault = new MockVault();
     vault.files.set('书库/A.md', '---\ntags: [book]\n---');
