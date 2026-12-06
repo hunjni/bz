@@ -21,7 +21,7 @@ import { storageFile } from '../core/storage';
 import { localDayKey } from '../core/utils';
 import { pad2 } from '../core/ui/str';
 import { settingDir, fileIfExists, readJsonIfExists } from '../recap/aggregate';
-import { diaryMetaFromEntryPath } from '../core/diary-format';
+import { diaryMetaFromEntryPath, parseDiaryEntryFile } from '../core/diary-format';
 import { achRowFromText } from '../gameshelf/steam';
 import { readAccountingIfExists } from '../accounting/data';
 import { aggregateByActionDay } from '../accounting/stats';
@@ -130,12 +130,6 @@ async function readStorageJson(app: App, fileName: string): Promise<unknown> {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-/** 正文字数（去掉 frontmatter 与空白） */
-function bodyChars(raw: string): number {
-  const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
-  return [...body.replace(/\s+/g, '')].length;
-}
-
 /** 从 frontmatter 里取一个字符串字段（轻量正则，不引 YAML 解析器） */
 function fmValue(raw: string, key: string): string {
   const m = new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(raw.slice(0, 4000));
@@ -184,8 +178,10 @@ async function collectDiary(ctx: Ctx): Promise<void> {
     let chars = 0;
     try {
       const raw = await ctx.app.vault.cachedRead(f);
-      kind = fmValue(raw, 'category') || '日记';
-      chars = bodyChars(raw);
+      // kind 走 ADR-0131 契约键 type（单源解析；列表取首值），旧中文键按「属性不可信」不认
+      const parsed = parseDiaryEntryFile(raw);
+      kind = parsed.tags[0] || '日记';
+      chars = [...parsed.body.replace(/\s+/g, '')].length;
     } catch {
       /* 读不到就只报「写了一段日记」 */
     }

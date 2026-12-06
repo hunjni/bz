@@ -93,6 +93,26 @@ describe('collectTimelineEvents：从各域数据文件算事件', () => {
     expect(cinema[0].timeLabel).toBe('21:12');
   });
 
+  it('日记条目：kind 读 frontmatter type（ADR-0131 契约键），列表取首值，旧中文键不算', async () => {
+    const vault = new MockVault();
+    vault.files.set('我的/日记/2609060930.md', '---\ntype: 随笔\n---\n今天想通了一件事。');
+    vault.files.set('我的/日记/2609071010.md', '---\ntype:\n  - 随笔\n  - 股票\n---\n记一笔。');
+    vault.files.set('我的/日记/2609071200.md', '---\ncategory: 随笔\n---\n旧键不算数');
+    setSettingsProvider(() => ({
+      ...DEFAULT_SETTINGS,
+      storagePath: 'CONFIG/STORAGE',
+      cinemaFolderPath: '我的/影视',
+      diaryDirectory: '我的/日记',
+    }));
+    const events = await collectTimelineEvents(app(vault), WIN);
+    const diary = events.filter((e) => e.domain === 'diary');
+    expect(diary.map((e) => e.text)).toEqual([
+      '写了一段随笔，9 字',
+      '写了一段随笔，4 字',
+      '写了一段日记，5 字',
+    ]);
+  });
+
   it('窗口外的事件不进', async () => {
     const vault = new MockVault();
     vault.files.set('CONFIG/STORAGE/memo.json', JSON.stringify([
