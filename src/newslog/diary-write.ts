@@ -70,6 +70,13 @@ export function diaryKeyOf(it: Pick<NewsItem, 'url' | 'title'>): string {
   return u ? `url:${u}` : `title:${normalizeTitle(it.title)}`;
 }
 
+/** 条目是否已在该键集里（URL 规范化优先，标题兜底） */
+export function isNewsInDiary(it: Pick<NewsItem, 'url' | 'title'>, keys: ReadonlySet<string>): boolean {
+  const u = normalizeUrl(it.url);
+  if (u && keys.has(`url:${u}`)) return true;
+  return keys.has(`title:${normalizeTitle(it.title)}`);
+}
+
 /** 从日记原文的新闻小节提取已有条目键（URL + 标题双收；无小节 → 空集） */
 export function collectDiaryNewsKeys(text: string): Set<string> {
   const keys = new Set<string>();

@@ -100,6 +100,8 @@ const EXPECTED_COMMAND_IDS = [
   'bz-cinema-export', 'bz-cinema-dedupe',
   // 日常收集域（自 bz fork 整体移植 2026-11-05）
   'bz-collect-open', 'bz-collect-capture', 'bz-collect-selection',
+  // 新闻记录（newslog 域，ADR-0309）
+  'bz-newslog-open',
   // 游戏架（gameshelf 域，issue 368：Steam 直连自动拉库）
   'bz-gameshelf-open',
   // 立即同步 / 数据统计（2026-09-17 首页入口菜单：前者不开面板直接拉，后者开面板落统计页）

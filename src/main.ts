@@ -46,6 +46,7 @@ import { openClipbook, markAllUnreadRead, openReadingPress, unloadClipbook, ensu
 import { maybeFetchNews, fetchNowNews, notifyManualFetchResult } from './clipbook/news-fetcher';
 // 新闻记录（newslog 域，ADR-0309）：当天 RSS 候选 → 勾选写日记 / 收集
 import { openNewslog, closeNewslogPanel } from './newslog';
+import { startupNewslogPrompt } from './newslog/startup';
 // 统一保险库（encrypt 域，ADR-0085）：密码管理已并入 encrypt，旧 password-vault 域已删除
 // 日记本（diary 域，ADR-0115：原回忆墙升格正名，旧编辑域退役；媒体墙 + 写链路单一 UI）
 import {
@@ -650,6 +651,8 @@ export default class BzPlugin extends Plugin {
       void ensurePomodoro(this.app);
       // 聚合讯自动抓取（issue 302 / ADR-0128）：启动延迟一拍后台抓一轮（间隔判定在 fetcher 内）
       setTimeout(() => { if (!this.unloaded) void maybeFetchNews(); }, 0);
+      // 新闻记录启动补抓（ADR-0309 决策 8）：错开聚合讯一拍；今天已记/当天已抓/提示关闭都不动
+      setTimeout(() => { if (!this.unloaded) void startupNewslogPrompt(this.app); }, 3000);
       // 游戏库启动静默同步（2026-11-02 用户点版）：首页时间线里那条「玩了 X」读的是游戏笔记的
       // `最后游玩`，不开游戏库就永远是旧的。
       // 时机 = 首屏空闲（`requestIdleCallback`，拿不到就 8 秒兜底）：这趟要先读一遍全库笔记的

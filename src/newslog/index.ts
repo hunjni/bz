@@ -6,7 +6,9 @@ import { getApp } from '../core/app';
 import { openNewslogPanel } from './ui';
 
 export { openNewslogPanel, closeNewslogPanel, refreshNewslog, renderNewslogBody } from './ui';
-export { newslogSettingsSchema } from './settings';
+export { newslogSettingsSchema, openNewslogSettings, newslogSettingsSnapshot } from './settings';
+export { shouldStartupFetch, startupNewslogPrompt } from './startup';
+export type { StartupNewslogDeps } from './startup';
 export {
   NEWS_CATEGORIES, NEWSLOG_JSON, DEFAULT_NEWS_SOURCES, DEFAULT_PER_CATEGORY,
   PER_CATEGORY_MIN, PER_CATEGORY_MAX, NEWS_WINDOW_MS,

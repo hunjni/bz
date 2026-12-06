@@ -73,7 +73,8 @@
   gap: 8px;
 }
 
-.bz-newslog-refresh {
+.bz-newslog-refresh,
+.bz-newslog-settings {
   font-size: 13px;
   padding: 4px 12px;
   border-radius: 6px;
@@ -81,11 +82,6 @@
   background: var(--background-secondary);
   color: var(--text-normal);
   cursor: pointer;
-}
-
-.bz-newslog-refresh:hover:not(:disabled) {
-  border-color: var(--interactive-accent);
-  color: var(--interactive-accent);
 }
 
 .bz-newslog-refresh:disabled {
@@ -221,11 +217,6 @@
   cursor: pointer;
 }
 
-.bz-newslog-collect-one:hover {
-  border-color: var(--interactive-accent);
-  color: var(--interactive-accent);
-}
-
 .bz-newslog-collected {
   display: inline-block;
   margin-left: 6px;
@@ -234,10 +225,6 @@
   font-size: 10px;
   color: var(--text-accent);
   border: 1px solid var(--interactive-accent);
-}
-
-.bz-newslog-item-link:hover {
-  background: var(--background-modifier-hover);
 }
 
 /* ── 吸底动作条 ── */
@@ -268,10 +255,6 @@
   cursor: pointer;
 }
 
-.bz-newslog-write:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
 .bz-newslog-write:disabled {
   opacity: 0.45;
   cursor: default;
@@ -293,11 +276,6 @@
   background: var(--background-secondary);
   color: var(--text-normal);
   cursor: pointer;
-}
-
-.bz-newslog-collect-batch:hover:not(:disabled) {
-  border-color: var(--interactive-accent);
-  color: var(--interactive-accent);
 }
 
 .bz-newslog-dialog .bz-newslog-collect {
@@ -386,4 +364,119 @@
 .bz-newslog-collect-ok:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+/* ── 设置：新闻源编辑器（579） ── */
+.bz-newslog-src-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.bz-newslog-src-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.bz-newslog-src-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(140px, 2fr) 92px auto auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.bz-newslog-src-row input[type="text"],
+.bz-newslog-src-row select {
+  min-width: 0;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
+.bz-newslog-src-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bz-newslog-src-del {
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-newslog-src-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bz-newslog-src-add,
+.bz-newslog-src-restore,
+.bz-newslog-src-save {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
+.bz-newslog-src-save {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-src-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+@media (max-width: 560px) {
+  .bz-newslog-src-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bz-newslog-src-url {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 触屏粘滞防护（核心范式）：所有 :hover 只在真鼠标环境生效 */
+@media (hover: hover) {
+  .bz-newslog-refresh:hover:not(:disabled),
+  .bz-newslog-settings:hover,
+  .bz-newslog-collect-one:hover,
+  .bz-newslog-item-link:hover,
+  .bz-newslog-write:hover:not(:disabled),
+  .bz-newslog-collect-batch:hover:not(:disabled),
+  .bz-newslog-src-del:hover {
+    border-color: var(--interactive-accent);
+    color: var(--interactive-accent);
+  }
+
+  .bz-newslog-item-link:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .bz-newslog-write:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  .bz-newslog-src-del:hover {
+    border-color: var(--text-error);
+    color: var(--text-error);
+  }
 }

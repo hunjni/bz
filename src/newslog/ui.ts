@@ -27,6 +27,7 @@ import {
 import { createNewsHttpGet, fetchFromSources } from './fetch';
 import {
   diaryKeyOf,
+  isNewsInDiary,
   readExistingNewsKeys,
   writeNewsToDiary,
 } from './diary-write';
@@ -35,6 +36,7 @@ import {
   collectNews,
   defaultCollectCategory,
 } from './collect-write';
+import { openNewslogSettings } from './settings';
 
 interface PanelRefs {
   root: HTMLElement;
@@ -84,7 +86,7 @@ function timeLabel(it: NewsItem): string {
 }
 
 function inDiary(it: NewsItem, keys: ReadonlySet<string>): boolean {
-  return keys.has(`title:${normalizeTitle(it.title)}`) || (!!it.url && keys.has(`url:${normalizeUrl(it.url)}`));
+  return isNewsInDiary(it, keys);
 }
 
 function visibleItems(state: PanelState): NewsItem[] {
@@ -405,6 +407,11 @@ function buildShell(state: PanelState, root: HTMLElement): void {
   head.appendChild(titleBox);
 
   const actions = el('div', 'bz-newslog-head-actions');
+  const settingsBtn = el('button', 'bz-newslog-settings', '设置') as HTMLButtonElement;
+  settingsBtn.type = 'button';
+  settingsBtn.setAttribute('aria-label', '新闻记录设置');
+  settingsBtn.addEventListener('click', () => openNewslogSettings());
+  actions.appendChild(settingsBtn);
   refs.refreshBtn = el('button', 'bz-newslog-refresh', '刷新') as HTMLButtonElement;
   refs.refreshBtn.type = 'button';
   refs.refreshBtn.addEventListener('click', () => void load(state, true));
