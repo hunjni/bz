@@ -28,6 +28,8 @@ import { mountIcons, openLightbox, uiSuggest, uiResizable } from '../core/ui';
 import { syncSlidePills, type BzSlidePillTarget } from '../core/ui/slide-pill';
 import { iconSpan, esc, localNow } from '../core/ui/str';
 import { openExternalUrl, sleep } from '../core/utils';
+import { appendReferenceToDiary } from '../diary/section-write';
+import { diaryTemplateSeed } from '../diary/daily';
 import { bindFormSubmit } from '../core/ui/modal';
 import { stripMdExt } from '../core/ui/str';
 import {
@@ -1476,6 +1478,7 @@ async function persistItem(item: CinemaItem, app: App, edit?: { prevName: string
         }
       });
     }
+    void hookReviewReference(item, app); // 后台挂接，不挡保存动效（失败自吞，见函数注）
     return;
   }
   if (edit && item.name !== edit.prevName) {
@@ -1514,8 +1517,28 @@ async function persistItem(item: CinemaItem, app: App, edit?: { prevName: string
       fm['tags'] = tags;
     }
   });
+  void hookReviewReference(item, app); // 后台挂接，不挡保存动效（失败自吞，见函数注）
   // 内存标志与盘上同步（紧跟的 renderAll 走内存态：转在看/已看后要立刻在正常视图出现）
   item.shelvedOnly = item.status === STATUS_WANT && item.shelvedOnly;
+}
+
+/* ---------- 影评引用帮手（ADR-0307 / issue 572） ---------- */
+
+/**
+ * 影评非空 → 把条目双链挂进**当天**日文件 `# 引用`（写了影评算写日记，Q6/Q8 拍板）。
+ * 唯一写口 = diary 侧 `appendReferenceToDiary`（节内去重、缺失建节、缺日文件铺骨架）；
+ * 这边只递条目名（文件名去 `《》` 包装前的 basename，链接要能解析回笔记）与今天。
+ * 失败不拖垮影评本身——引用是锦上添花，console 留痕即可，账不因它错。
+ */
+async function hookReviewReference(item: CinemaItem, app: App): Promise<void> {
+  if (!item.review || !item.file) return;
+  try {
+    const today = localNow().slice(0, 10);
+    const base = item.file.path.split('/').pop()!.replace(/\.md$/, '');
+    await appendReferenceToDiary(app, today, base, { seedWhenMissing: diaryTemplateSeed(today) });
+  } catch (e) {
+    console.error('[cinema] 影评引用挂接失败:', e);
+  }
 }
 
 /** 打开添加弹窗（命令 bz-cinema-add 直达；未开主面板则先建） */

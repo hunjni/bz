@@ -353,6 +353,48 @@ export async function captureActivityToDiarySection(
   );
 }
 
+/** 影评引用的落点小节（ADR-0307）：影院保存影评 → 当天日文件；日后书/信的引用帮手同节复用 */
+export const REFERENCE_HEADING = '# 引用';
+
+/** 引用追加结果：appended = 假表示该链接节内已有（去重，原文件一字不动） */
+export interface ReferenceAppendResult extends DiaryCaptureResult {
+  appended: boolean;
+}
+
+/**
+ * 影院保存影评 → 把条目双链挂进当天日文件 `# 引用`（ADR-0307 决策 6 / issue 572）：
+ * 节内追加一行 `- [[条目名]]`，同一链接已存在即去重不动；节缺失文末建节（placed 照实报）；
+ * 日文件缺失按 seedWhenMissing 铺骨架再插节。这是影院 → 日记的**唯一写口**——
+ * 影院侧只调用本函数，不自己拼文件；概览统计只认 `[[ ]]`，不区分手写与自动。
+ */
+export async function appendReferenceToDiary(
+  app: any,
+  dateStr: string,
+  entryName: string,
+  opts: { seedWhenMissing?: SectionSeed } = {}
+): Promise<ReferenceAppendResult> {
+  const linkLine = `- [[${entryName}]]`;
+  let appended = false; // transform 在串行队列里跑，闭包记旗不参与类型面
+  const res = await writeDiarySection(app, dateStr, (existing) => {
+    const spot = locateSection(existing.replace(/\r\n?/g, '\n').split('\n'), REFERENCE_HEADING);
+    if (spot) {
+      const inSection = existing
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .slice(spot.markerIdx + 1, spot.sectionEnd)
+        .some((l) => l.trim() === linkLine);
+      if (inSection) {
+        appended = false;
+        return { content: existing, placed: 'section' as SectionBlockPlaced };
+      }
+    }
+    appended = true;
+    const next = insertBlockIntoSection(existing, REFERENCE_HEADING, linkLine, { createIfNotFound: true });
+    return { content: next.content, placed: next.placed };
+  }, opts);
+  return { ...res, appended };
+}
+
 /** 多行块写入日记小节（写日记 / 触动点记录用；createIfNotFound 决定未命中是否现场建节，createAboveEssay 改锚 `# 随笔` 上面） */
 export async function writeBlockToDiarySection(
   app: any,
