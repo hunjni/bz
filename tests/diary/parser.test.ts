@@ -252,6 +252,32 @@ describe('A1 回归：特殊条目时分不再取 ctime（ADR-0157 补记口径�
     expect(e!.time).toBe('00:00');
     expect(e!.timeValue).toBe(0);
   });
+
+  it('书：封面双字段——`封面` 唯一路径优先；裸 cover 限定 CONFIG/BOOK/<title>/ 下；author 字面量 undefined 不显示', async () => {
+    // 真库实况（issue 574 系列）：豆瓣补全占位 cover: "douban-cover.jpg" 每本同值，
+    // 裸名按 basename 全库解析 → 跨书同图；书架墙同款规则限定到 CONFIG/BOOK/<title>/ 子目录。
+    mockApp(
+      {},
+      {
+        '书库/读完/甲.md': {
+          bookReview: '甲的评',
+          completionDate: '2024-02-03',
+          '封面': 'CONFIG/BOOK COVER/甲_1790156021245.jpg',
+          cover: 'douban-cover.jpg',
+          author: 'undefined',
+          category: '投资',
+        },
+        '书库/读完/乙.md': { bookReview: '乙的评', completionDate: '2024-02-03', cover: 'douban-cover.jpg' },
+      }
+    );
+    const a = await parseBookFile(makeFile('书库/读完/甲.md', 0), app);
+    expect(a!.content).toContain('![[CONFIG/BOOK COVER/甲_1790156021245.jpg]]'); // 唯一路径优先
+    expect(a!.extra!.author).toBeUndefined(); // 字面量 "undefined" 不当作者名
+    expect(a!.extra!.cover).toBe('CONFIG/BOOK COVER/甲_1790156021245.jpg');
+    const b = await parseBookFile(makeFile('书库/读完/乙.md', 0), app);
+    expect(b!.content).toContain('![[CONFIG/BOOK/乙/douban-cover.jpg]]'); // 裸名限定到本书子目录，不跨书撞图
+    expect(b!.extra!.cover).toBe('CONFIG/BOOK/乙/douban-cover.jpg');
+  });
 });
 
 describe('parseNaturalTime', () => {
