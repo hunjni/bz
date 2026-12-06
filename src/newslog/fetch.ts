@@ -66,11 +66,15 @@ export function toNewsItem(
   if (ts < now - windowMs || ts > now + 10 * 60 * 1000) return null;
   const rawSummary = plainText(it.summary || it.content, 80);
   const summary = rawSummary && rawSummary !== title ? rawSummary : '';
+  /* 正文（2026-12-06）：RSS content:encoded/description 的完整纯文本，条目内阅读用。
+     源只给摘要时就等于摘要；≤2000 字防缓存体积失控 */
+  const content = plainText(it.content || it.summary, 2000);
   return {
     id: itemId(url, title),
     title: title || url,
     url,
     summary,
+    content,
     source: feed.name,
     category: feed.category as NewsCategory,
     publishedAt: ts,

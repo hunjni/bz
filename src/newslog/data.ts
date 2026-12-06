@@ -45,6 +45,9 @@ export interface NewsItem {
   url: string;
   /** 纯文本摘要（≤80 字；与标题相同则留空） */
   summary: string;
+  /** 正文纯文本（RSS content:encoded/description 全文；≤2000 字。2026-12-06 加：
+   *  面板内可直接读正文，不再只有「原文」外链。旧缓存无此字段 = 无正文，兼容） */
+  content?: string;
   /** 源名 */
   source: string;
   category: NewsCategory;

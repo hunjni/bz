@@ -159,6 +159,22 @@ function renderItem(
     });
     acts.appendChild(collect);
   }
+  if (it.content) {
+    /* 正文（2026-12-06）：面板内直接读——展开/收起条目内联正文块（不跳浏览器） */
+    const read = el('button', 'bz-newslog-read-one', '正文') as HTMLButtonElement;
+    read.type = 'button';
+    const body = el('div', 'bz-newslog-item-body');
+    body.textContent = it.content;
+    body.hidden = true;
+    read.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      body.hidden = !body.hidden;
+      read.textContent = body.hidden ? '正文' : '收起';
+    });
+    acts.appendChild(read);
+    row.dataset.newslogHasBody = '1';
+    row.appendChild(body);
+  }
   if (it.url) {
     const link = document.createElement('a');
     link.className = 'bz-newslog-item-link';
@@ -172,7 +188,8 @@ function renderItem(
 
   row.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
-    if (target.closest('a,button,input')) return;
+    // 正文块内点击（阅读中）不切换选中——只有按钮/链接/复选框与正文阅读区以外才触发
+    if (target.closest('a,button,input,.bz-newslog-item-body')) return;
     const next = !box.checked;
     box.checked = next;
     onToggle?.(it.id, next);
