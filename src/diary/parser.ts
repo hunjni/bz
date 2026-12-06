@@ -327,6 +327,47 @@ export async function parseBookFile(file: any, app: any): Promise<DiaryEntry | n
   }
 }
 
+/** 剪藏条目（ADR-0309）：`articleDirectory` 里 frontmatter 带 `url`（官方 Web Clipper 的
+ *  `source` 同义回落）+ 合法 `created` 的 .md → 一张剪藏票。标题 = 文件名；
+ *  摘要 = description 优先、无则留白（完整原文留在剪藏文件里，票面只做卡片）。
+ *  无 frontmatter 的非剪藏文件（手机截图落进目录之类）一律跳过。 */
+export async function parseClipEntry(file: any, app: any): Promise<DiaryEntry | null> {
+  try {
+    const fm = getFileFrontmatter(file, app);
+    if (!fm) return null;
+    const url = String(fm['url'] ?? fm['source'] ?? '').trim();
+    if (!url) return null;
+    const dateStr = movieDateOf(fm['created']);
+    if (!dateStr) return null;
+    let host = '';
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      /* 非法 url 忽略域名 */
+    }
+    const summary = String(fm['description'] ?? '').trim();
+    return {
+      date: dateStr,
+      time: FALLBACK_TIME,
+      timeValue: FALLBACK_TIME_VALUE,
+      tags: ['剪藏'],
+      emoji: '',
+      content: summary,
+      filename: file.path,
+      lineNumber: 0,
+      id: makeEntryId('clip', file, dateStr),
+      extra: {
+        title: file.basename,
+        url,
+        site: host,
+      },
+    } as unknown as DiaryEntry;
+  } catch (err) {
+    console.error(`解析剪藏文件失败 ${file.path}:`, err);
+    return null;
+  }
+}
+
 // ===== 自然语言时间解析（issue 256 随写链路自旧 diary/parser 迁入） =====
 
 /** 解析自然语言日期时间；失败返回 null */

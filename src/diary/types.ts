@@ -61,6 +61,10 @@ export interface DiaryEntryExtra {
   author?: string;
   /** 书：分类（藏书票 `ex-author` 后段，与作者以 ` · ` 相接） */
   category?: string;
+  /** 剪藏：原文链接（剪藏票点击跳转） */
+  url?: string;
+  /** 剪藏：来源域名（剪藏票站点章） */
+  site?: string;
 }
 
 /**
@@ -96,7 +100,7 @@ export interface WallMedia {
 }
 
 /** 条目来源类型（UI 渲染/跳转区分用：日记 filename=dateStr，影视/信/书 filename=完整 vault 路径） */
-export type WallEntryKind = 'diary' | 'movie' | 'letter' | 'book';
+export type WallEntryKind = 'diary' | 'movie' | 'letter' | 'book' | 'clip';
 
 /** 内容段：文字段（markdown，已去媒体嵌入）或单个媒体段 */
 export type WallSegment = { kind: 'text'; text: string } | { kind: 'media'; media: WallMedia };

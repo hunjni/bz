@@ -463,6 +463,7 @@ export function entryBlockHTMLs(
 
   if (e.kind === 'movie') return out.concat(wrap('bz-diary-b-ticket', ticketHTML(e, ctx)));
   if (e.kind === 'book') return out.concat(wrap('bz-diary-b-exlibris', exlibrisHTML(e, ctx)));
+  if (e.kind === 'clip') return out.concat(wrap('bz-diary-b-clip', clipHTML(e)));
   /* 信：题目印一次就够。`parseLetterFile` 把 `**题目**` 拼在正文头（誊录/检索要用它），
      这里的标题行又是同一行字 —— 真机于是「第11封信：…」上下各一遍。正文那行合成的粗体题目
      在这一层吃掉，只留标题行（用户 2026-10-26：「信，有两个标题，去掉第一个大标题」）。
@@ -621,6 +622,28 @@ export function overviewDetailHTML(d: TodayDetail): string {
   if (d.news > 0) parts.push(chip('新闻', `${d.news} 条`));
   if (d.links > 0) parts.push(chip('引用', d.links));
   return `<div class="bz-diary-ov-detail-row">${parts.join('')}</div>`;
+}
+
+/** 剪藏票（网页剪藏，ADR-0309）：标题链接跳原文、站点章、摘要截断；无海报栏。
+ *  摘要/content 即收录时抽出的纯文本；url/site 在 extra（parser.parseClipEntry）。 */
+export function clipHTML(e: WallEntry): string {
+  const x = (e.extra ?? {}) as { title?: string; url?: string; site?: string };
+  const url = String(x.url ?? '');
+  const site = String(x.site ?? '');
+  const title = String(x.title ?? '') || site || '未命名剪藏';
+  const summary = String(e.text ?? e.content ?? '').trim();
+  const shown = summary.length > 120 ? summary.slice(0, 120) + '…' : summary;
+  const link = url
+    ? '<a class="bz-diary-cp-link" href="' + esc(url) + '" target="_blank" rel="noopener" title="打开原文">' + esc(title) + '</a>'
+    : esc(title);
+  return (
+    '<div class="bz-diary-cp-card">' +
+    '<span class="bz-diary-cp-kind">剪藏' + (site ? ' · ' + esc(site) : '') + '</span>' +
+    '<div class="bz-diary-cp-title">' + link + '</div>' +
+    '<div class="bz-diary-cp-summary">' + esc(shown) + '</div>' +
+    '<div class="bz-diary-cp-date">' + esc(e.date) + '</div>' +
+    '</div>'
+  );
 }
 
 /** 文件名（信笺标题用）：取路径末段去扩展名 */

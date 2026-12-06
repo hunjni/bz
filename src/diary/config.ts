@@ -10,6 +10,7 @@
  */
 import type { SubTagConfig, TagConfig } from './types';
 import { resolveCinemaFolderPath } from '../cinema/state';
+import { tryGetSettings } from '../core/settings-provider';
 import { resolveFolderPath as resolveBookshelfFolderPath } from '../bookshelf/data';
 
 // ===== 可变常量（设置应用时更新） =====
@@ -27,6 +28,17 @@ export function movieDirectory(): string {
 export function bookDirectory(): string {
   return safeResolve(resolveBookshelfFolderPath, '书库');
 }
+/** 剪藏目录（ADR-0309 剪藏票数据源）：剪藏域设置键 `articleDirectory`（网页剪藏落点）。
+ *  未配置（空）= 本源不参与书页——与信目录缺失同一处理，绝不回落字面量（ADR-0274 口径）。 */
+export function articleDirectory(): string {
+  try {
+    const s = tryGetSettings() as Record<string, unknown>;
+    const v = typeof s.articleDirectory === 'string' ? s.articleDirectory.trim() : '';
+    return v;
+  } catch (e) {
+    return '';
+  }
+}
 
 /** 跨域目录解析兜底：对域设置未注入/抛错时回落本域默认，绝不让目录应用整体失败 */
 function safeResolve(resolver: () => string, fallback: string): string {
@@ -43,7 +55,7 @@ function safeResolve(resolver: () => string, fallback: string): string {
  * ui 层 vault 订阅/引用同步共用，避免同一判定散落三份（改口径只动这里）。
  */
 export function inWallDirs(p: string): boolean {
-  return [DIARY_DIRECTORY, movieDirectory(), LETTER_DIRECTORY, bookDirectory()].some(
+  return [DIARY_DIRECTORY, movieDirectory(), LETTER_DIRECTORY, bookDirectory(), articleDirectory()].some(
     (d) => p.startsWith(d + '/') || p === d + '.md'
   );
 }

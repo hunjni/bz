@@ -2,7 +2,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { setApp } from '../../src/core/app';
 import { buildTagMaps } from '../../src/diary/config';
-import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile, parseNaturalTime, isEncryptedEntry } from '../../src/diary/parser';
+import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile, parseClipEntry, parseNaturalTime, isEncryptedEntry } from '../../src/diary/parser';
 import { serializeDiaryEntryFile } from '../../src/core/diary-format';
 
 /** 构造测试用 mock app（同时挂到 core/app 供域内 getApp 路径使用，并返回实例供解析函数显式传入） */
@@ -277,6 +277,34 @@ describe('A1 回归：特殊条目时分不再取 ctime（ADR-0157 补记口径�
     const b = await parseBookFile(makeFile('书库/读完/乙.md', 0), app);
     expect(b!.content).toContain('![[CONFIG/BOOK/乙/douban-cover.jpg]]'); // 裸名限定到本书子目录，不跨书撞图
     expect(b!.extra!.cover).toBe('CONFIG/BOOK/乙/douban-cover.jpg');
+  });
+});
+
+describe('parseClipEntry（ADR-0309 剪藏票）', () => {
+  it('url+created → 剪藏票条目（source 回落、域名、摘要）；缺任一或无 frontmatter 跳过', async () => {
+    mockApp(
+      {},
+      {
+        '归档/网页剪藏/甲站文章.md': { url: 'https://jia.example/a', created: '2025-01-20', description: '甲站摘要' },
+        '归档/网页剪藏/乙站文章.md': { source: 'https://yi.example/b', created: '2025-03-21' },
+        '归档/网页剪藏/无日期.md': { url: 'https://x.example/c' },
+        '归档/网页剪藏/无链接.md': { created: '2025-05-01' },
+        '归档/网页剪藏/纯截图.md': undefined,
+      }
+    );
+    const a = await parseClipEntry(makeFile('归档/网页剪藏/甲站文章.md', 0), app);
+    expect(a!.date).toBe('2025-01-20');
+    expect(a!.tags).toEqual(['剪藏']);
+    expect(a!.content).toBe('甲站摘要');
+    expect(a!.extra!.url).toBe('https://jia.example/a');
+    expect(a!.extra!.site).toBe('jia.example');
+    expect(a!.extra!.title).toBe('甲站文章');
+    const b = await parseClipEntry(makeFile('归档/网页剪藏/乙站文章.md', 0), app);
+    expect(b!.date).toBe('2025-03-21'); // source 键同义回落（Web Clipper 默认模板）
+    expect(b!.extra!.url).toBe('https://yi.example/b');
+    expect(await parseClipEntry(makeFile('归档/网页剪藏/无日期.md', 0), app)).toBeNull();
+    expect(await parseClipEntry(makeFile('归档/网页剪藏/无链接.md', 0), app)).toBeNull();
+    expect(await parseClipEntry(makeFile('归档/网页剪藏/纯截图.md', 0), app)).toBeNull();
   });
 });
 

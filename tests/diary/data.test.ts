@@ -259,6 +259,21 @@ describe('loadWallEntries', () => {
     expect(entries[0].content).toContain('好信正文');
     warnSpy.mockRestore();
   });
+
+  it('第五源剪藏（ADR-0309）：articleDirectory 里的 url+created 剪藏按收藏日期进墙；无 frontmatter 截图页跳过', async () => {
+    setSettingsProvider(() => ({ articleDirectory: '归档/网页剪藏' }) as never);
+    const app = makeApp({
+      '归档/网页剪藏/甲站文章.md': '---\nurl: "https://jia.example/a"\ncreated: 2025-01-20\ndescription: 甲站摘要\n---\n',
+      '归档/网页剪藏/纯截图.md': '![[Screenshot.jpg]]',
+    });
+    const entries = await loadWallEntries(app);
+    const clips = entries.filter((e) => e.kind === 'clip');
+    expect(clips).toHaveLength(1);
+    expect(clips[0].date).toBe('2025-01-20');
+    expect(clips[0].extra!.url).toBe('https://jia.example/a');
+    expect(clips[0].extra!.site).toBe('jia.example');
+    expect(clips[0].content).toContain('甲站摘要');
+  });
 });
 
 describe('groupByMonth', () => {

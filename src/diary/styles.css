@@ -789,6 +789,32 @@
   background: var(--bz-diary-paper); box-shadow: inset 0 2px 4px rgba(90,60,20,.3);
 }
 .bz-diary-ticket::before { left: -7px; top: 50%; transform: translateY(-50%); }
+
+/* ---------- 剪藏票（ADR-0309）：网页剪藏上书，卡片同票根家族、无海报栏 ---------- */
+.bz-diary-clip {
+  display: flex; flex-direction: column; position: relative;
+  background: linear-gradient(160deg, #f6ecd2, #efe1bc 60%, #e6d5a8);
+  border-radius: 6px;
+  box-shadow: 0 8px 18px rgba(60, 40, 15, .3);
+  transform: rotate(.5deg);
+  padding: 14px 18px 12px;
+}
+.bz-diary-clip::before, .bz-diary-clip::after {
+  content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--bz-diary-paper); box-shadow: inset 0 2px 4px rgba(90,60,20,.3);
+}
+.bz-diary-clip::before { left: -7px; top: 50%; transform: translateY(-50%); }
+.bz-diary-clip::after { right: -7px; top: 50%; transform: translateY(-50%); }
+.bz-diary-cp-kind { font-size: 12.5px; letter-spacing: 2px; color: #8a6a33; }
+.bz-diary-cp-title { margin-top: 6px; font-size: 18px; font-weight: 700; color: var(--bz-diary-ink); }
+.bz-diary-cp-link { color: inherit; text-decoration: none; border-bottom: 1px dashed rgba(107, 95, 76, .55); }
+.bz-diary-cp-link:hover { color: var(--bz-diary-seal-red); }
+@media (hover: none) { .bz-diary-cp-link:hover { color: inherit; } }
+.bz-diary-cp-summary {
+  margin-top: 8px; font-size: 14.5px; line-height: 23px; color: var(--bz-diary-ink-soft);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.bz-diary-cp-date { margin-top: 8px; font-size: 13px; color: #8a6a33; letter-spacing: 1px; text-align: right; }
 .bz-diary-ticket::after { right: -7px; top: 50%; transform: translateY(-50%); }
 .bz-diary-tk-main { flex: 1; padding: 14px 16px 12px; min-width: 0; }
 .bz-diary-tk-stub {

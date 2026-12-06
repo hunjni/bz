@@ -17,9 +17,9 @@
  * 在后台读完——数据层最终是全量，只摊开哪一卷由 UI 的分卷（`./volume`）决定。
  */
 import type { App, TFile } from 'obsidian';
-import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile } from './parser';
+import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile, parseClipEntry } from './parser';
 import { diaryMetaFromEntryPath } from '../core/diary-format';
-import { DIARY_DIRECTORY, LETTER_DIRECTORY, movieDirectory, bookDirectory, inWallDirs } from './config';
+import { DIARY_DIRECTORY, LETTER_DIRECTORY, movieDirectory, bookDirectory, articleDirectory, inWallDirs } from './config';
 import { onDomainEvent } from '../core/domain-bus';
 import { tryGetSettings } from '../core/settings-provider';
 import type { DiaryEntry } from './types';
@@ -354,12 +354,13 @@ async function loadSpecialEntries(
  * 排序与全墙同口径：date 降序、time 降序。
  */
 async function loadOtherEntries(app: App): Promise<WallEntry[]> {
-  const [movieE, letterE, bookE] = await Promise.all([
+  const [movieE, letterE, bookE, clipE] = await Promise.all([
     loadSpecialEntries(app, movieDirectory(), 'movie', parseMovieFile),
     loadSpecialEntries(app, LETTER_DIRECTORY, 'letter', parseLetterFile),
     loadSpecialEntries(app, bookDirectory(), 'book', parseBookFile),
+    loadSpecialEntries(app, articleDirectory(), 'clip', parseClipEntry),
   ]);
-  const entries = [...movieE, ...letterE, ...bookE];
+  const entries = [...movieE, ...letterE, ...bookE, ...clipE];
   entries.sort((a, b) => cmpDesc(a.date, a.time, b.date, b.time));
   return entries;
 }
