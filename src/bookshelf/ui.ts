@@ -27,7 +27,8 @@ import { esc } from '../core/ui/str';
 import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate, type DoubanBookInfo } from './douban-fetcher';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
-import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory } from './data';
+import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory } from './data'
+import { saveBookReview } from './data';
 import { localDayKey } from '../core/utils';
 import {
   detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
@@ -320,6 +321,24 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
         .catch(() => notice('珍藏标记没写成，再点一次试试', 'warning'));
     });
   });
+  /* 写书评（2026-12-06 用户拍板）：textarea 弹窗（预填已有书评）→ processFrontMatter 直写
+     bookReview → 借书卡引文原位换字（有评换引文、没评换占位）。面板是唯一编辑器，
+     镜像已改「只填空」不会顶掉这里写的内容。 */
+  popup.querySelector('[data-bs-d-review]')?.addEventListener('click', () => {
+    openReasonDialog('书评', it.bookReview || '', (review) => {
+      void saveBookReview(app, it, review)
+        .then((ok) => {
+          if (!ok) { notice('只有书库里的 md 书能写书评', 'warning'); return; }
+          const qEl = popup.querySelector('.bz-bs-d-quote');
+          if (qEl) {
+            qEl.classList.toggle('dim', !review);
+            qEl.textContent = review ? `“${review}”` : '——尚无书评——';
+          }
+          notice(review ? '书评已贴到藏书票上' : '书评已清空', 'success');
+        })
+        .catch(() => notice('书评没写成，再试一次', 'warning'));
+    }, '写书评（贴到藏书票上；清空并保存 = 撤下书评）');
+  });
   // 标记读完：写 frontmatter（completionDate + progress=100，内存先行同步改）→ 关卡 + 墙重排
   popup.querySelector('[data-bs-d-done]')?.addEventListener('click', () => {
     void markBookDone(app, it)
@@ -469,7 +488,7 @@ function rederiveStatus(it: BookshelfItem): string {
 /** 必填理由输入框：穿本域皮（bz-bs-reason-popup + 书架墙肤类），空值确认钮置灰；
  *  预填旧理由便于修改；Ctrl/⌘+Enter 提交（textarea 单行回车换行不拦，core bindFormSubmit）。
  *  「取消珍藏」「改回在读」这类撤销动作不走本框——正面动作收理由、撤销直执行。 */
-function openReasonDialog(title: string, initial: string, onConfirm: (reason: string) => void): void {
+function openReasonDialog(title: string, initial: string, onConfirm: (reason: string) => void, placeholder = '写一句理由（必填）——为什么珍藏 / 为什么读不下去'): void {
   const body = document.createElement('div');
   body.className = 'bz-bs-reason';
   const label = document.createElement('div');
@@ -478,7 +497,7 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
   const area = document.createElement('textarea');
   area.className = 'bz-bs-reason-area';
   area.rows = 4;
-  area.placeholder = '写一句理由（必填）——为什么珍藏 / 为什么读不下去';
+  area.placeholder = placeholder;
   area.value = initial;
   body.appendChild(label);
   body.appendChild(area);

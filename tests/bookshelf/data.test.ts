@@ -10,7 +10,7 @@ import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory, saveBookReview,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
@@ -504,6 +504,22 @@ describe('bookshelf 数据层', () => {
     const epub = items.find((i) => i.title === '百年孤独')!;
     expect(await markBookDone(app, epub)).toBe(false);
     expect(epub.status).toBe('在读');
+  });
+
+  it('saveBookReview（借书卡「写书评」，2026-12-06）：md 书直写 bookReview 进 frontmatter + 内存同步；EPUB 不受理', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nbookReview: 旧评\n---');
+    vault.files.set('书库/EPUB书.epub', 'binary');
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    const md = items.find((i) => i.title === '认知觉醒')!;
+    expect(await saveBookReview(app, md, '新评')).toBe(true);
+    expect(md.bookReview).toBe('新评');
+    const fm = parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!;
+    expect(fm.bookReview).toBe('新评');
+    // EPUB 无 md 笔记：不受理（其书评无处展示）
+    const epub = items.find((i) => i.isEpub)!;
+    expect(epub ? await saveBookReview(app, epub, 'x') : false).toBe(false);
   });
 
   it('开始阅读（ADR-0290）：md 未读书补写 readingDate=今天并翻在读；已有日期的不动（EPUB 靠 Weave 派生无需写）', async () => {
