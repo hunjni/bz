@@ -2220,11 +2220,11 @@ describe('DiaryAppController · 开册进度（读盘 → 成册）', () => {
 // ============================================================
 
 describe('今日概览纸（ADR-0307）', () => {
-  it('markup：概览层排在写作内页之前（写作纸压概览），三枚功能键齐、默认 hidden', () => {
+  it('markup：概览层排在写作内页之前（写作纸压概览），四枚功能键齐、默认 hidden', () => {
     const html = bookPanelHTML();
     expect(html).toContain('class="bz-diary-ov" hidden');
     expect(html.indexOf('bz-diary-ov')).toBeLessThan(html.indexOf('bz-diary-wsp" hidden'));
-    for (const k of ['write', 'check', 'capture', 'reveal']) {
+    for (const k of ['write', 'today', 'check', 'capture', 'reveal']) {
       expect(html).toContain(`data-ov="${k}"`);
     }
     expect(html).not.toContain('data-ov="again"'); // 主钮两态合一（用户拍板）：再记一笔不再单独占键
@@ -2279,6 +2279,16 @@ describe('今日概览纸（ADR-0307）', () => {
     await vi.waitFor(() =>
       expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true)
     );
+    expect(q('.bz-diary-ov').hidden).toBe(true);
+  });
+
+  it('「打开今日日记」键：收起整本、按模板建档并打开今天的日记文件', async () => {
+    const today = localDayKey();
+    const c = await openBook();
+    expect(vault.files.has(`我的/日记/${today}.md`)).toBe(false);
+    q('[data-ov="today"]').click();
+    await vi.waitFor(() => expect(vault.files.has(`我的/日记/${today}.md`)).toBe(true));
+    expect(q('.bz-diary-scene').style.display).toBe('none'); // 整本收起：编辑器露出来
     expect(q('.bz-diary-ov').hidden).toBe(true);
   });
 

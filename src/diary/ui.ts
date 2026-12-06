@@ -82,7 +82,7 @@ import {
   WEEK,
   type RenderCtx,
 } from './render';
-import { runTaskCheck } from './daily';
+import { runTaskCheck, openTodayDiary } from './daily';
 import { openActivityCapture } from './quick-capture';
 import { collectWrittenDates, combineTodayDetail, computePaceRows, readDayScan, weekStartDate } from './overview-stats';
 import {
@@ -4076,6 +4076,12 @@ export class DiaryAppController {
         /* 主钮两态：「再记一笔」= 沿用上一张的贴纸与落点小节（日子取今天，时辰取此刻）；
            「写日记」= 白纸起。今天没写过时即便有 lastAgain（昨天写的）也不沿用。 */
         this.openWrite(this.ovWriteAgain && this.lastAgain ? { tags: [...this.lastAgain.tags], section: this.lastAgain.section } : undefined);
+      }
+      else if (k === 'today') {
+        /* 打开今日日记：收起整本（编辑器在书底下，不收看不见）再开今天的日记文件
+           （缺则按模板建档 + 顺手对账计划镜像）。 */
+        this.hide();
+        void openTodayDiary();
       }
       else if (k === 'check') void runTaskCheck();
       else if (k === 'capture') openActivityCapture();
