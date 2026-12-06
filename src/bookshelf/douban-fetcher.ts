@@ -386,11 +386,17 @@ export async function applyDoubanFieldsMd(app: any, file: { path: string }, info
   await app.vault.process(realFile, (c: string) => updateFrontmatterFields(c, fields));
 }
 
-/** md 封面下载（CONFIG/BOOK/<书名>/douban-cover.jpg；文件已存在跳过） */
-export async function downloadBookCover(deps: DoubanBookDeps, title: string, coverUrl: string): Promise<boolean> {
+/** md 封面下载（CONFIG/BOOK/<书名>/douban-cover.jpg；文件已存在跳过）。
+ *  opts 可改落点目录与文件名（EPUB 补全封面落 EPUB COVER/<title>.jpg，2026-12-06 补）。 */
+export async function downloadBookCover(
+  deps: DoubanBookDeps,
+  title: string,
+  coverUrl: string,
+  opts: { dir?: string; filename?: string } = {}
+): Promise<boolean> {
   if (!coverUrl) return false;
-  const dir = `CONFIG/BOOK/${title}`;
-  const path = `${dir}/douban-cover.jpg`;
+  const dir = opts.dir ?? `CONFIG/BOOK/${title}`;
+  const path = `${dir}/${opts.filename ?? 'douban-cover.jpg'}`;
   const buf = await deps.downloadBinary(coverUrl, doubanHeaders('https://book.douban.com/', { doubanCookie: deps.doubanCookie } as never));
   if (!buf) return false;
   try {
@@ -400,6 +406,20 @@ export async function downloadBookCover(deps: DoubanBookDeps, title: string, cov
   } catch {
     return false;
   }
+}
+
+/** EPUB 书的 marks 回写封面路径（resolveEpubCoverPath 第一顺位认它；issue 574 系列） */
+export async function applyDoubanCoverPathMark(app: any, key: string, coverPath: string): Promise<void> {
+  if (!key || !coverPath) return;
+  const filePath = storageFile('bookshelf.json');
+  await enqueueFileTask(filePath, async () => {
+    const data = await jsonFileStore<Record<string, unknown>>(filePath, { defaultValue: {}, app }).read();
+    const raw = data[key];
+    const mark: Record<string, unknown> = raw && typeof raw === 'object' ? { ...(raw as Record<string, unknown>) } : {};
+    mark.coverPath = coverPath;
+    data[key] = mark;
+    await jsonFileStore<Record<string, unknown>>(filePath, { defaultValue: {}, app }).write(data);
+  });
 }
 
 // ---------- 运行时 deps（requestUrl + vault adapter；影院 douban-queue 同款构造） ----------
@@ -619,6 +639,16 @@ export async function fillBookDouban(app: any, it: BookshelfItemLike, deps: Doub
     if (!info) return { ok: false, reason: 'blocked' }; // HTTP 4xx/5xx 或登录墙 = 风控
     if (it.isEpub) {
       await applyDoubanFieldsMark(app, it.epubVaultPath || '', info, it.category);
+      /* EPUB 补全封面（2026-12-06 补：此前 EPUB 分支只补文字不下载封面，借书卡恒「无封面」）。
+         落 CONFIG/BOOK/EPUB COVER/<title>.jpg（resolveEpubCoverPath 候选位）+ 回写 mark.coverPath 双保险。 */
+      if (!it.cover && info.coverUrl) {
+        const filename = `${it.title}.jpg`;
+        const ok = await downloadBookCover(deps, it.title, info.coverUrl, {
+          dir: 'CONFIG/BOOK/EPUB COVER',
+          filename,
+        });
+        if (ok) await applyDoubanCoverPathMark(app, it.epubVaultPath || '', `CONFIG/BOOK/EPUB COVER/${filename}`);
+      }
     } else if (it.file) {
       await applyDoubanFieldsMd(app, it.file, info, Boolean(it.cover));
       if (!it.cover && info.coverUrl) await downloadBookCover(deps, it.title, info.coverUrl);
