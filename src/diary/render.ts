@@ -607,21 +607,18 @@ export function overviewPaceHTML(rows: PaceRows): string {
 }
 
 /**
- * 概览今日明细（ADR-0307 / issue 571）：`打卡 5/10 · 随笔 3 笔 · … · 引用 2` 一排小签。
- * 打卡没镜像出计划（总 0）显「—」：不是 0 打卡，是今天没这页账。
+ * 概览今日明细（ADR-0307 / issue 571 + 用户拍板 2026-12-06）：**有的才上纸**——
+ * 打卡有计划才显、类型跟写日记贴纸清单动态出（今天写了哪类显哪类）、行为/引用有数才显；
+ * 今天一笔皆无 → 整排空。
  */
 export function overviewDetailHTML(d: TodayDetail): string {
   const chip = (k: string, v: string | number): string =>
     `<span class="bz-diary-ov-chip"><i>${k}</i><b>${v}</b></span>`;
-  const parts = [
-    chip('打卡', d.checkTotal > 0 ? `${d.checkDone}/${d.checkTotal}` : '—'),
-    chip('随笔', `${d.essay} 笔`),
-    chip('股票', `${d.stock} 笔`),
-    chip('触动点', `${d.review} 笔`),
-    chip('行为', `${d.activity} 条`),
-    chip('条目', `${d.entries} 条`),
-    chip('引用', d.links),
-  ];
+  const parts: string[] = [];
+  if (d.checkTotal > 0) parts.push(chip('打卡', `${d.checkDone}/${d.checkTotal}`));
+  for (const [tag, n] of d.types) parts.push(chip(tag, `${n} 笔`));
+  if (d.activity > 0) parts.push(chip('行为', `${d.activity} 条`));
+  if (d.links > 0) parts.push(chip('引用', d.links));
   return `<div class="bz-diary-ov-detail-row">${parts.join('')}</div>`;
 }
 
