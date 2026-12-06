@@ -62,6 +62,12 @@ const RICH_DAY = [
   '',
   '参考 [[2606131223|旧日记]] 与 [[好或坏的东载]]',
   '',
+  '# 新闻联播内容记录',
+  '',
+  '## 财经',
+  '',
+  '- [“后量子加密”紧迫度急升](https://wallstreetcn.com/articles/3787450) —— AI 拉高 PQC 优先级',
+  '',
 ].join('\n');
 
 /** 空骨架：打开就自动建档的那种（fallback 模板的节标题骨架） */
@@ -114,6 +120,7 @@ describe('scanDayFile：按主贴纸类型归组', () => {
     expect(s.blocks).toBe(4); // 随笔 1 + 梦 1 + 股票 1 + 触动点 1（行为行不是块）
     expect(s.typeCounts).toEqual({ 随笔: 1, 梦: 1, 股票: 1, 触动点: 1 }); // 🌙 块落随笔节但主类型是梦
     expect(s.activityRows).toBe(2); // `- 1.` 快录 + `- [x] 2.` 投影
+    expect(s.newsItems).toBe(1); // 新闻联播单行条目
     expect(s.links).toEqual(['2606131223', '好或坏的东载']);
     expect(s.checkDone).toBe(2);
     expect(s.checkTotal).toBe(3);
@@ -144,6 +151,13 @@ describe('scanDayFile：按主贴纸类型归组', () => {
   it('行为行只在「日常行为记录」节里数；别节的 `- 1.` 不串', () => {
     const s = scanDayFile(['# 日程规划', '', '- 1. 这不是行为行', '', '# 日常行为记录', '', '- 2. 这才是', ''].join('\n'));
     expect(s.activityRows).toBe(1);
+  });
+
+  it('新闻联播单行也算「写过」（新闻记录工作流的落笔，ADR-0307 决策 4 补记）', () => {
+    const s = scanDayFile(['# 新闻联播内容记录', '', '## 财经', '', '- [某新闻](https://a.example/x) —— 摘要', ''].join('\n'));
+    expect(s.newsItems).toBe(1);
+    expect(dayWrittenFromScan(s)).toBe(true);
+    expect(s.blocks).toBe(0); // 不冒充贴纸块
   });
 });
 
@@ -239,12 +253,14 @@ describe('combineTodayDetail：今日明细动态清单（有的才上纸）', (
       ['股票', 1],
     ]);
     expect(d.activity).toBe(2);
+    expect(d.news).toBe(1); // 新闻联播单行条目（RICH_DAY 里 1 条）
     expect(d.links).toBe(2);
     expect(combineTodayDetail(null, [])).toEqual({
       checkDone: 0,
       checkTotal: 0,
       types: [],
       activity: 0,
+      news: 0,
       links: 0,
     });
   });
