@@ -81,6 +81,7 @@ import {
 } from './render';
 import { runTaskCheck } from './daily';
 import { openActivityCapture } from './quick-capture';
+import { collectWrittenDates, computePaceRows } from './overview-stats';
 import {
   findDiaryEntry,
   removeDiaryEntries,
@@ -4011,6 +4012,25 @@ export class DiaryAppController {
     this.ovPaceEl.innerHTML = '';
     this.ovDetailEl.innerHTML = '';
     this.ovEl.hidden = false;
+    void this.fillOverviewStats();
+  }
+
+  /**
+   * 概览统计现算（ADR-0307 / issue 570）：读近一年日文件内容 + 条目文件名 → 节奏三行。
+   * 收纸/换轮即弃：回填前先对令牌与显隐，过期结果不落纸（概览没有自己的缓存，每次打开重算）。
+   */
+  private ovStatsToken: object | null = null;
+  private async fillOverviewStats(): Promise<void> {
+    if (!this.ovEl) return;
+    const token = (this.ovStatsToken = {});
+    const now = new Date();
+    try {
+      const dates = await collectWrittenDates(this.app(), { diaryDir: DIARY_DIRECTORY, year: now.getFullYear() });
+      if (this.ovStatsToken !== token || this.ovEl.hidden) return;
+      this.ovPaceEl.innerHTML = overviewPaceHTML(computePaceRows(dates, now));
+    } catch (e) {
+      console.error('概览统计失败:', e);
+    }
   }
 
   /** 收纸见书：概览没有可丢的状态，纯显隐（草稿、统计都各自有自己的家）。 */

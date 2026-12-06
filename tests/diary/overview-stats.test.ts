@@ -1,0 +1,184 @@
+// @vitest-environment node
+/**
+ * 今日概览统计读侧（ADR-0307 · issue 570）：
+ * - scanDayFile 按节扫块与口径铁律（镜像勾选不算、recap 块不算、空骨架不算写过）；
+ * - computePaceRows 节奏三行（`写过/总-应到`，周界周一始、闰年 366）；
+ * - collectWrittenDates 落库：日文件读内容判真、条目文件名直取、年份窗外不收。
+ */
+import { describe, expect, it } from 'vitest';
+import { MockVault, mockAppWithVault } from '../mock-vault';
+import {
+  collectWrittenDates,
+  computePaceRows,
+  dayWrittenFromScan,
+  scanDayFile,
+} from '../../src/diary/overview-stats';
+
+const RICH_DAY = [
+  '---',
+  'date: 2026-12-06',
+  '---',
+  '',
+  '# 睡眠相关',
+  '',
+  '# 随笔',
+  '',
+  '**✍️ 09:30**',
+  '今天想通了一件事',
+  '',
+  '**🌙 23:10**',
+  '梦到考试',
+  '',
+  '# 股票',
+  '',
+  '**📈 10:00**',
+  '轻仓试探',
+  '',
+  '# 当日触动点',
+  '',
+  '## 🪞 12:20',
+  '楼下桂花开了',
+  '',
+  '# 日常行为记录',
+  '',
+  '- 1. 跑步-07:30',
+  '- [x] 2. 记账-09:00',
+  '',
+  '# 日程规划',
+  '',
+  '## 完成情况跟踪',
+  '',
+  '- [x] 复盘',
+  '',
+  '## 代办事项',
+  '',
+  '- [x] 八段锦 1次',
+  '- [ ] 做卫生',
+  '- [x] 拉伸第1次',
+  '',
+  '## 备注',
+  '',
+  '参考 [[2606131223|旧日记]] 与 [[好或坏的东载]]',
+  '',
+].join('\n');
+
+/** 空骨架：打开就自动建档的那种（fallback 模板的节标题骨架） */
+const SKELETON_DAY = [
+  '---',
+  'date: 2026-12-05',
+  '---',
+  '',
+  '# 睡眠相关',
+  '',
+  '# 随笔',
+  '',
+  '# 新闻联播内容记录',
+  '',
+  '# 日常行为记录',
+  '',
+  '# 日程规划',
+  '',
+  '## 完成情况跟踪',
+  '',
+  '## 代办事项',
+  '',
+  '## 备注',
+  '',
+].join('\n');
+
+/** 只有镜像勾选的日文件：计划同步刷进来的一层（ADR-0301） */
+const MIRROR_ONLY_DAY = [
+  '---',
+  'date: 2026-12-04',
+  '---',
+  '',
+  '# 日程规划',
+  '',
+  '## 完成情况跟踪',
+  '',
+  '- [x] 复盘',
+  '- [ ] 阅读',
+  '',
+  '## 代办事项',
+  '',
+  '- [x] 八段锦 1次',
+  '- [ ] 做卫生',
+  '',
+].join('\n');
+
+describe('scanDayFile：按节扫块', () => {
+  it('块计数与节归属：随笔/股票/触动点分节、行为行含投影、双链剥别名去重、代办勾选 2/3', () => {
+    const s = scanDayFile(RICH_DAY);
+    expect(s.blocks).toBe(4); // 随笔 2 + 股票 1 + 触动点 1（行为行不是块）
+    expect(s.essayBlocks).toBe(2);
+    expect(s.stockBlocks).toBe(1);
+    expect(s.reviewBlocks).toBe(1);
+    expect(s.activityRows).toBe(2); // `- 1.` 快录 + `- [x] 2.` 投影
+    expect(s.links).toEqual(['2606131223', '好或坏的东载']);
+    expect(s.checkDone).toBe(2);
+    expect(s.checkTotal).toBe(3);
+  });
+
+  it('口径铁律：镜像勾选不算落笔、recap 单井号块不算、骨架块为零', () => {
+    const mirror = scanDayFile(MIRROR_ONLY_DAY);
+    expect(mirror.blocks).toBe(0);
+    expect(mirror.activityRows).toBe(0);
+    expect(mirror.checkDone).toBe(1);
+    expect(mirror.checkTotal).toBe(2);
+    expect(dayWrittenFromScan(mirror)).toBe(false); // 纯镜像 = 没写过
+
+    const recap = scanDayFile(['# 📖 21:00', '今天共写三笔，状态不错。', ''].join('\n'));
+    expect(recap.blocks).toBe(0); // 单井号是生成的总结，不是落笔
+
+    expect(scanDayFile(SKELETON_DAY).blocks).toBe(0);
+    expect(dayWrittenFromScan(scanDayFile(SKELETON_DAY))).toBe(false); // 空骨架 = 没写过
+  });
+
+  it('行为行只在「日常行为记录」节里数；别节的 `- 1.` 不串', () => {
+    const s = scanDayFile(['# 日程规划', '', '- 1. 这不是行为行', '', '# 日常行为记录', '', '- 2. 这才是', ''].join('\n'));
+    expect(s.activityRows).toBe(1);
+  });
+});
+
+describe('computePaceRows：节奏三行', () => {
+  it('年/月/周同构（2026-12-06 周日：年内第 340 天、周一开始本周第 7 天）', () => {
+    const rows = computePaceRows(
+      ['2026-07-19', '2026-11-30', '2026-12-01', '2026-12-05', '2026-12-06', '2025-12-31'],
+      new Date(2026, 11, 6)
+    );
+    expect(rows.year).toEqual({ written: 5, total: 365, due: 340 }); // 2025 那天不进今年
+    expect(rows.month).toEqual({ written: 3, total: 31, due: 6 });
+    expect(rows.week).toEqual({ written: 4, total: 7, due: 7 }); // 周一 11-30 起：11-30 / 12-01 / 12-05 / 12-06
+  });
+
+  it('欠账与满账：账清时 written = due', () => {
+    const rows = computePaceRows(['2026-12-06'], new Date(2026, 11, 6));
+    expect(rows.week.written).toBe(1);
+    expect(rows.week.due).toBe(7); // 欠 6 天
+    const rows2 = computePaceRows(['2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'], new Date(2026, 11, 6));
+    expect(rows2.week).toEqual({ written: 7, total: 7, due: 7 }); // 一天不落，账清
+  });
+
+  it('闰年 366、二月 29 天', () => {
+    const rows = computePaceRows(['2028-02-28'], new Date(2028, 1, 28));
+    expect(rows.year).toEqual({ written: 1, total: 366, due: 31 + 28 });
+    expect(rows.month).toEqual({ written: 1, total: 29, due: 28 });
+  });
+});
+
+describe('collectWrittenDates：落库', () => {
+  it('日文件读内容判真、条目文件名直取、年份窗外与嵌套目录不收', async () => {
+    const vault = new MockVault();
+    vault.files.set('我的/日记/2026-12-06.md', RICH_DAY);
+    vault.files.set('我的/日记/2026-12-05.md', SKELETON_DAY);
+    vault.files.set('我的/日记/2026-12-04.md', MIRROR_ONLY_DAY);
+    vault.files.set('我的/日记/2025-12-06.md', RICH_DAY); // 去年：窗外
+    vault.files.set('我的/日记/2606131223.md', '---\ndate: 2026-06-13 12:23\ntype: 日记\n---\n旧条目');
+    vault.files.set('我的/日记/子/2026-12-06.md', RICH_DAY); // 嵌套：不归日记目录根管
+    const dates = await collectWrittenDates(mockAppWithVault(vault) as never, {
+      diaryDir: '我的/日记',
+      year: 2026,
+    });
+    expect([...dates].sort()).toEqual(['2026-06-13', '2026-12-06']);
+  });
+});

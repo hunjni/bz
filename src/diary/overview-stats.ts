@@ -1,0 +1,195 @@
+/* ============================================================
+ * bz · 今日概览统计读侧（ADR-0307 · issue 570/571）
+ *
+ * 纯读侧：日文件按节扫块、条目文件名按天去重、节奏三行（`写过/总天数-应到`）。
+ * 开概览时现算（近一年日文件 + 全部条目文件名），不建缓存、不回灌 home。
+ *
+ * 「写过」口径铁律（ADR-0307 决策 3，账要实）：
+ *  - 算：亲手落的块（块首行与首页时间线同一族正则）、`# 日常行为记录` 的行
+ *    （活动快录与备忘录投影——都源自当天的用户动作）、日文件里的 `[[双链]]`、
+ *    当天有题目条目文件；
+ *  - 不算：空骨架日文件（打开即自动建档那种）、plan-mirror 镜像的
+ *    「## 代办事项 / ## 完成情况跟踪」勾选（计划同步不许刷账）、
+ *    recap「今日回顾」块（`# 📖 HH:mm` 单井号——生成的总结不是落笔，
+ *    块首行正则故意只认 `##` 与加粗行，同族正则天然不含它）；
+ *  - 不复用 recap `summary.diary`（只数条目文件，口径缺小节块一半）。
+ * ============================================================ */
+import type { App } from 'obsidian';
+import { diaryDateFromEntryPath } from '../core/diary-format';
+import { ACTIVITY_HEADING, ESSAY_HEADING, REVIEW_HEADING, TODO_HEADING } from './section-write';
+import { sectionForTags } from './config';
+
+/** 节标题裸名（常量带井号，统计只比对文字，层级无关） */
+const bare = (h: string): string => h.replace(/^#+\s*/, '').trim();
+const ESSAY_SECTION = bare(ESSAY_HEADING);
+const REVIEW_SECTION = bare(REVIEW_HEADING);
+const ACTIVITY_SECTION = bare(ACTIVITY_HEADING);
+const TODO_SECTION = bare(TODO_HEADING);
+/** 股票小节名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
+const STOCK_SECTION = bare(sectionForTags(['股票']) ?? '# 股票');
+
+/**
+ * 块首行正则：`**emoji… HH:mm**` 加粗行 / `## emoji HH:mm` 二级标题——
+ * 与首页时间线扫描同一族（故意不被条目解析认出，ADR-0283）；单井号不认（见头部口径注）。
+ */
+const BLOCK_HEAD_RE = /^(?:\*\*[^*\n]+?\s+(\d{1,2}:\d{2})\*\*|##\s+[^\n]*?\s+(\d{1,2}:\d{2}))\s*$/;
+const ACTIVITY_ROW_RE = /^\s*-\s(?:\[( |x|X)\]\s*)?\d+\.\s/;
+const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]/;
+const WIKI_LINK_RE = /\[\[([^\]\n]+?)\]\]/g;
+const DAY_FILE_RE = /^(\d{4}-\d{2}-\d{2})\.md$/;
+
+/** 一份日文件的扫描结果（571 明细七项的读侧基座） */
+export interface DayFileScan {
+  /** 亲手落的块总数（全部节，含随笔/触动点/股票/其他贴纸块） */
+  blocks: number;
+  /** `# 随笔` 节块数 */
+  essayBlocks: number;
+  /** `# 股票` 节块数 */
+  stockBlocks: number;
+  /** `# 当日触动点` 节块数 */
+  reviewBlocks: number;
+  /** `# 日常行为记录` 行数（快录 `- N.` 与备忘录投影 `- [x] N.` 同计） */
+  activityRows: number;
+  /** 日文件里的 `[[双链]]` 目标（剥别名后去重） */
+  links: string[];
+  /** 「## 代办事项」checkbox：已勾 / 总数（Q9 口径：勾了 5 个共 10 个 = `5/10`） */
+  checkDone: number;
+  checkTotal: number;
+}
+
+/** 扫一份日文件内容（纯函数，node 可测） */
+export function scanDayFile(raw: string): DayFileScan {
+  const out: DayFileScan = {
+    blocks: 0,
+    essayBlocks: 0,
+    stockBlocks: 0,
+    reviewBlocks: 0,
+    activityRows: 0,
+    links: [],
+    checkDone: 0,
+    checkTotal: 0,
+  };
+  const links = new Set<string>();
+  let h1 = '';
+  let h2 = '';
+  for (const line of (raw || '').replace(/\r\n/g, '\n').split('\n')) {
+    // 块首行先认（`## emoji HH:mm` 本身也是标题行，认完照样参与标题跟踪）
+    if (BLOCK_HEAD_RE.test(line.trim())) {
+      out.blocks++;
+      if (h1 === ESSAY_SECTION) out.essayBlocks++;
+      else if (h1 === STOCK_SECTION) out.stockBlocks++;
+      else if (h1 === REVIEW_SECTION) out.reviewBlocks++;
+    }
+    const head = /^#{1,6}\s+(.*)$/.exec(line);
+    if (head) {
+      if (line.startsWith('##')) h2 = head[1].trim();
+      else {
+        h1 = head[1].trim();
+        h2 = '';
+      }
+      continue;
+    }
+    if (h1 === ACTIVITY_SECTION && ACTIVITY_ROW_RE.test(line)) out.activityRows++;
+    if (h2 === TODO_SECTION) {
+      const cb = CHECKBOX_RE.exec(line);
+      if (cb) {
+        out.checkTotal++;
+        if (cb[1] !== ' ') out.checkDone++;
+      }
+    }
+    for (const m of line.matchAll(WIKI_LINK_RE)) links.add(m[1].split('|')[0].trim());
+  }
+  out.links = [...links];
+  return out;
+}
+
+/** 这天算「写过」吗：亲手块 / 行为行 / 双链，任一即算（镜像勾选与空骨架天然不在数里） */
+export function dayWrittenFromScan(scan: DayFileScan): boolean {
+  return scan.blocks > 0 || scan.activityRows > 0 || scan.links.length > 0;
+}
+
+/* ---------- 节奏三行（`写过/总天数-应到`） ---------- */
+
+export interface PaceRow {
+  /** 写过的天数（按天去重） */
+  written: number;
+  /** 总天数：年 365/366、月当月天数、周 7 */
+  total: number;
+  /** 应到：年/月/周内第 N 天（理想节奏每天一篇）；欠账 = due − written */
+  due: number;
+}
+export interface PaceRows {
+  year: PaceRow;
+  month: PaceRow;
+  week: PaceRow;
+}
+
+const DAY_MS = 86400000;
+const pad2 = (n: number): string => String(n).padStart(2, '0');
+const ymd = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/**
+ * 节奏三行（纯函数）。周界**周一始**（Q5 拍板口径：`本周 2/7-4` 的 4 = 周一到当天第 4 天）。
+ * 周内「写过」= 集合里落在 [本周一, 今天] 的去重天数；年/月同构。
+ */
+export function computePaceRows(writtenDates: Iterable<string>, now: Date): PaceRows {
+  const dates = new Set(writtenDates);
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const dueYear = Math.floor((new Date(y, m, now.getDate()).getTime() - new Date(y, 0, 1).getTime()) / DAY_MS) + 1;
+  const isoDow = now.getDay() === 0 ? 7 : now.getDay(); // 周一=1 … 周日=7
+  const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (isoDow - 1));
+  let yearWritten = 0;
+  let monthWritten = 0;
+  let weekWritten = 0;
+  const monthPrefix = `${y}-${pad2(m + 1)}-`;
+  const weekLo = ymd(weekStart);
+  const weekHi = ymd(now);
+  for (const d of dates) {
+    if (d.startsWith(`${y}-`)) yearWritten++;
+    if (d.startsWith(monthPrefix)) monthWritten++;
+    if (d >= weekLo && d <= weekHi) weekWritten++;
+  }
+  return {
+    year: { written: yearWritten, total: isLeap ? 366 : 365, due: dueYear },
+    month: { written: monthWritten, total: new Date(y, m + 1, 0).getDate(), due: now.getDate() },
+    week: { written: weekWritten, total: 7, due: isoDow },
+  };
+}
+
+/* ---------- 落库：把「写过」的天数集从 vault 里收出来 ---------- */
+
+/**
+ * 收集「写过」的日期集（`YYYY-MM-DD`）。只看指定年份（节奏三行最远只回溯到元旦）：
+ *  - 日文件（`{日记目录}/YYYY-MM-DD.md`）：逐份扫内容，`dayWrittenFromScan` 判真才算——
+ *    空骨架 / 纯镜像勾选的文件在这里被剔除，所以必须读内容、不能只看文件名；
+ *  - 条目文件（题目 `YYMMDDHHmm`）：文件名即日期，不读内容。
+ * 旧模型 `YYYY-MM-DD.md` 整篇日记与新日文件同名同型，按新模型口径同路扫描（账从新模型起算）。
+ */
+export async function collectWrittenDates(
+  app: App,
+  opts: { diaryDir: string; year: number }
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const prefix = (opts.diaryDir || '').replace(/\/+$/, '') + '/';
+  const lo = `${opts.year}-01-01`;
+  const hi = `${opts.year}-12-31`;
+  for (const f of app.vault.getMarkdownFiles()) {
+    if (!f.path.startsWith(prefix) || f.path.slice(prefix.length).includes('/')) continue;
+    const day = DAY_FILE_RE.exec(f.path.slice(prefix.length));
+    if (day) {
+      if (day[1] < lo || day[1] > hi) continue;
+      try {
+        const raw = await app.vault.cachedRead(f);
+        if (dayWrittenFromScan(scanDayFile(raw))) out.add(day[1]);
+      } catch {
+        continue; // 读不到的当没写（宁缺勿假）
+      }
+      continue;
+    }
+    const date = diaryDateFromEntryPath(f.path);
+    if (date && date >= lo && date <= hi) out.add(date);
+  }
+  return out;
+}

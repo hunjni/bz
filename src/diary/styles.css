@@ -450,6 +450,14 @@
     user-select: none; -webkit-user-select: none;
   }
 }
+/* 节奏三行（issue 570）：`今年 150/365-200`——写过那笔用朱色放大，欠账一眼可见 */
+.bz-diary-ov-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 3px 0; font-size: 15px; color: var(--bz-diary-ink);
+}
+.bz-diary-ov-row-k { color: var(--bz-diary-ink-soft); font-size: 13px; letter-spacing: 3px; }
+.bz-diary-ov-row-v { font-variant-numeric: tabular-nums; color: var(--bz-diary-ink); }
+.bz-diary-ov-row-v b { font-size: 20px; font-weight: 700; color: var(--bz-diary-seal-red); }
 /* 触屏档同书页：正文不许被系统文本选择浮标掐死长按（issue 217 同款教训）——
    但写作这一页**是**输入面，选择必须留着，故只对纸上的非输入件收回选择 */
 @media (pointer: coarse) {

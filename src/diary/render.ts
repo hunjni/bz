@@ -18,6 +18,7 @@
  */
 import { esc, iconSpan } from '../core/ui/str';
 import type { WallEntry, WallMedia } from './types';
+import type { PaceRow, PaceRows } from './overview-stats';
 
 // ===== 媒体地址解析（纯层不碰 vault：回调由 ui 侧给） =====
 
@@ -604,6 +605,16 @@ export function overviewDaystampHTML(date: string): string {
     '</span></div>' +
     '<div class="bz-diary-ds-wave"></div>'
   );
+}
+
+/**
+ * 概览节奏三行（ADR-0307 / issue 570）：`写过/总天数-应到`，如 `今年 150/365-200`。
+ * 口径（应到 = 年内第 N 天、欠账 = 应到 − 写过）在 overview-stats.ts 单源，这里只管摆字。
+ */
+export function overviewPaceHTML(rows: PaceRows): string {
+  const row = (label: string, r: PaceRow): string =>
+    `<div class="bz-diary-ov-row" title="写过/总天数-应到（欠账 = 应到 − 写过）"><span class="bz-diary-ov-row-k">${label}</span><span class="bz-diary-ov-row-v"><b>${r.written}</b>/${r.total}-${r.due}</span></div>`;
+  return row('今年', rows.year) + row('本月', rows.month) + row('本周', rows.week);
 }
 
 /** 文件名（信笺标题用）：取路径末段去扩展名 */
