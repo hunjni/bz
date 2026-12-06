@@ -9,7 +9,7 @@
 ## 决策
 
 1. **第五源剪藏票**：墙数据层 `loadOtherEntries` 增第四路 `loadSpecialEntries(articleDirectory(), 'clip', parseClipEntry)`——`articleDirectory` 读剪藏域设置键（缺省空 = 本源不参与，不回落字面量，ADR-0274 口径）；`parseClipEntry` 要求 frontmatter 有 `url`（官方 Web Clipper 的 `source` 键同义回落）+ 合法 `created`，标题 = 文件名、域名 = url hostname、摘要 = description 优先（完整原文留在剪藏文件，票面只做卡片）；无 frontmatter 的截图落页正确跳过。
-2. **票面形态**：`bz-diary-clip` 卡片（票根家族同款：米黄纸、双侧打孔、微旋转）——「剪藏 · 域名」章 + 标题（点开原文链接，新标签）+ 摘要三行截断 + 收藏日期。无海报栏。
+2. **票面形态**：`bz-diary-clip` 卡片（票根家族同款：米黄纸、双侧打孔、微旋转）——「剪藏 · 域名」章 + 标题 + 摘要三行截断 + 收藏日期。无海报栏。**点整卡 = 在 Obsidian 内打开该剪藏的 md 笔记**（与票根/藏书票/信「打开笔记」同动线；2026-12-06 用户拍板，否决初稿的「标题外链跳浏览器」）。
 3. **按收藏日期落页**：`created` 就是落页日期，混排/则数/分卷全部自然成立。
 4. **概览纸不动**：剪藏不是「落笔」，不进「写过」账、不进主钮两态判定。
 5. 新闻与备忘录**明确不进书页**（本 ADR 记否决）；剪藏本面板仍是新闻流的家。
