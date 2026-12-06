@@ -203,6 +203,39 @@
   border-radius: 4px;
 }
 
+.bz-newslog-item-acts {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.bz-newslog-collect-one {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bz-newslog-collect-one:hover {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
+}
+
+.bz-newslog-collected {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--text-accent);
+  border: 1px solid var(--interactive-accent);
+}
+
 .bz-newslog-item-link:hover {
   background: var(--background-modifier-hover);
 }
@@ -249,4 +282,108 @@
   padding: 6px 2px 2px;
   font-size: 11px;
   color: var(--text-faint);
+}
+
+/* ── 收集到日常收集：批量按钮 + 弹窗（578） ── */
+.bz-newslog-collect-batch {
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.bz-newslog-collect-batch:hover:not(:disabled) {
+  border-color: var(--interactive-accent);
+  color: var(--interactive-accent);
+}
+
+.bz-newslog-dialog .bz-newslog-collect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bz-newslog-collect-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.bz-newslog-collect-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  max-height: 3.2em;
+  overflow: hidden;
+}
+
+.bz-newslog-collect-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bz-newslog-collect-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.bz-newslog-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bz-newslog-chip.is-on {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-collect-reason {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--font-text);
+  line-height: 1.5;
+}
+
+.bz-newslog-collect-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bz-newslog-collect-cancel,
+.bz-newslog-collect-ok {
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.bz-newslog-collect-cancel {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.bz-newslog-collect-ok {
+  border: 1px solid var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-collect-ok:disabled {
+  opacity: 0.55;
+  cursor: default;
 }

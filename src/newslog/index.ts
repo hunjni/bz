@@ -24,6 +24,11 @@ export {
   readExistingNewsKeys, writeNewsToDiary,
 } from './diary-write';
 export type { AppendNewsResult, DiaryWriteResult } from './diary-write';
+export {
+  collectCategoryOptions, defaultCollectCategory, rememberCollectCategory,
+  normalizeReason, buildCollectContent, collectNews,
+} from './collect-write';
+export type { CollectCategoryOption, CollectWriteResult } from './collect-write';
 
 /** 命令入口：打开新闻记录面板 */
 export function openNewslog(): void {

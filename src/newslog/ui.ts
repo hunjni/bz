@@ -30,6 +30,11 @@ import {
   readExistingNewsKeys,
   writeNewsToDiary,
 } from './diary-write';
+import {
+  collectCategoryOptions,
+  collectNews,
+  defaultCollectCategory,
+} from './collect-write';
 
 interface PanelRefs {
   root: HTMLElement;
@@ -38,6 +43,7 @@ interface PanelRefs {
   foot: HTMLElement;
   count: HTMLElement;
   writeBtn: HTMLButtonElement;
+  collectBtn: HTMLButtonElement;
   refreshBtn: HTMLButtonElement;
 }
 
@@ -50,6 +56,8 @@ interface PanelState {
   failed: string[];
   /** 勾选中的条目 id */
   selected: Set<string>;
+  /** 本次会话已收集的条目 id（面板打开期间标记；收集本身已落盘） */
+  collected: Set<string>;
   /** 当天 + 前一天日记里已有的条目键 */
   presentKeys: Set<string>;
   close: () => void;
@@ -90,7 +98,9 @@ export function renderNewslogBody(
   opts: {
     emptyText: string;
     selected?: ReadonlySet<string>;
+    collected?: ReadonlySet<string>;
     onToggle?: (id: string, checked: boolean) => void;
+    onCollect?: (item: NewsItem) => void;
   }
 ): void {
   body.replaceChildren();
@@ -108,14 +118,20 @@ export function renderNewslogBody(
     sec.appendChild(head);
     const list = el('div', 'bz-newslog-list');
     for (const it of group.items) {
-      list.appendChild(renderItem(it, selected.has(it.id), opts.onToggle));
+      list.appendChild(renderItem(it, selected.has(it.id), !!opts.collected?.has(it.id), opts.onToggle, opts.onCollect));
     }
     sec.appendChild(list);
     body.appendChild(sec);
   }
 }
 
-function renderItem(it: NewsItem, checked: boolean, onToggle?: (id: string, checked: boolean) => void): HTMLElement {
+function renderItem(
+  it: NewsItem,
+  checked: boolean,
+  collected: boolean,
+  onToggle?: (id: string, checked: boolean) => void,
+  onCollect?: (item: NewsItem) => void
+): HTMLElement {
   const row = el('article', 'bz-newslog-item' + (checked ? ' is-selected' : ''));
   row.dataset.newslogId = it.id;
   const box = document.createElement('input');
@@ -128,10 +144,22 @@ function renderItem(it: NewsItem, checked: boolean, onToggle?: (id: string, chec
 
   const main = el('div', 'bz-newslog-item-main');
   main.appendChild(el('div', 'bz-newslog-item-title', it.title));
-  main.appendChild(el('div', 'bz-newslog-item-meta', `${it.source} · ${timeLabel(it)}`));
+  const meta = el('div', 'bz-newslog-item-meta', `${it.source} · ${timeLabel(it)}`);
+  if (collected) meta.appendChild(el('span', 'bz-newslog-collected', '已收集'));
+  main.appendChild(meta);
   if (it.summary) main.appendChild(el('div', 'bz-newslog-item-sum', it.summary));
   row.appendChild(main);
 
+  const acts = el('div', 'bz-newslog-item-acts');
+  if (onCollect) {
+    const collect = el('button', 'bz-newslog-collect-one', '收集') as HTMLButtonElement;
+    collect.type = 'button';
+    collect.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      onCollect(it);
+    });
+    acts.appendChild(collect);
+  }
   if (it.url) {
     const link = document.createElement('a');
     link.className = 'bz-newslog-item-link';
@@ -139,8 +167,9 @@ function renderItem(it: NewsItem, checked: boolean, onToggle?: (id: string, chec
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     link.textContent = '原文';
-    row.appendChild(link);
+    acts.appendChild(link);
   }
+  row.appendChild(acts);
 
   row.addEventListener('click', (ev) => {
     const target = ev.target as HTMLElement;
@@ -165,6 +194,9 @@ function updateFoot(state: PanelState): void {
   refs.count.textContent = n ? `已选 ${n} 条` : `共 ${visibleItems(state).length} 条候选`;
   refs.writeBtn.disabled = state.writing || n === 0;
   refs.writeBtn.textContent = state.writing ? '写入中…' : `写入日记${n ? `（${n}）` : ''}`;
+  refs.collectBtn.hidden = n === 0;
+  refs.collectBtn.disabled = state.writing;
+  refs.collectBtn.textContent = `收集到日常收集（${n}）`;
 }
 
 function render(state: PanelState): void {
@@ -189,6 +221,7 @@ function render(state: PanelState): void {
   renderNewslogBody(refs.body, items, {
     emptyText: emptyTextFor(state),
     selected: state.selected,
+    collected: state.collected,
     onToggle: (id, checked) => {
       if (checked) state.selected.add(id);
       else state.selected.delete(id);
@@ -198,6 +231,7 @@ function render(state: PanelState): void {
       const box = row?.querySelector<HTMLInputElement>('.bz-newslog-check');
       if (box) box.checked = checked;
     },
+    onCollect: (it) => openCollectDialog(state, [it]),
   });
 }
 
@@ -295,6 +329,69 @@ async function writeSelected(state: PanelState): Promise<void> {
   }
 }
 
+function openCollectDialog(state: PanelState, items: NewsItem[]): void {
+  const opts = collectCategoryOptions();
+  if (!opts.length) {
+    notice('日常收集还没有分类，先去日常收集设置里添加', 'warning');
+    return;
+  }
+  let category = defaultCollectCategory();
+  const root = el('div', 'bz-newslog-collect');
+  root.appendChild(el('div', 'bz-newslog-collect-title', '收集到日常收集'));
+  root.appendChild(el('div', 'bz-newslog-collect-sub', items.length === 1 ? items[0].title : `已选 ${items.length} 条`));
+  root.appendChild(el('div', 'bz-newslog-collect-label', '选择分类'));
+  const chips = el('div', 'bz-newslog-collect-chips');
+  const chipBtns: HTMLButtonElement[] = [];
+  for (const o of opts) {
+    const b = el('button', 'bz-newslog-chip' + (o.name === category ? ' is-on' : ''), o.name) as HTMLButtonElement;
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      category = o.name;
+      for (const x of chipBtns) x.classList.toggle('is-on', x.textContent === category);
+    });
+    chipBtns.push(b);
+    chips.appendChild(b);
+  }
+  root.appendChild(chips);
+  root.appendChild(el('div', 'bz-newslog-collect-label', '收集理由（可留空）'));
+  const reason = document.createElement('textarea');
+  reason.className = 'bz-newslog-collect-reason';
+  reason.rows = 3;
+  reason.placeholder = '为什么收这条？会附在条目后面';
+  root.appendChild(reason);
+
+  const actions = el('div', 'bz-newslog-collect-actions');
+  let close: () => void = () => {};
+  const cancel = el('button', 'bz-newslog-collect-cancel', '取消') as HTMLButtonElement;
+  cancel.type = 'button';
+  cancel.addEventListener('click', () => close());
+  const ok = el('button', 'bz-newslog-collect-ok', items.length === 1 ? '收集' : '收集全部') as HTMLButtonElement;
+  ok.type = 'button';
+  ok.addEventListener('click', async () => {
+    ok.disabled = true;
+    try {
+      const res = await collectNews(state.app, items, category, reason.value);
+      if (!res) {
+        notice('收集失败：没有可写入的分类', 'warning');
+        ok.disabled = false;
+        return;
+      }
+      for (const it of items) state.collected.add(it.id);
+      notice(`已收集 ${res.count} 条到「${res.category}」`, 'success');
+      close();
+      if (!state.disposed) render(state);
+    } catch (e) {
+      notifyActionError(e, '收集到日常收集');
+      ok.disabled = false;
+    }
+  });
+  actions.append(cancel, ok);
+  root.appendChild(actions);
+
+  const modal = uiModal({ content: root, maxWidth: 460, className: 'bz-newslog-dialog', autofocus: false });
+  close = modal.close;
+}
+
 function buildShell(state: PanelState, root: HTMLElement): void {
   const { refs } = state;
   refs.root = root;
@@ -321,6 +418,14 @@ function buildShell(state: PanelState, root: HTMLElement): void {
   refs.foot = el('div', 'bz-newslog-foot');
   refs.count = el('span', 'bz-newslog-count', '共 0 条候选');
   refs.foot.appendChild(refs.count);
+  refs.collectBtn = el('button', 'bz-newslog-collect-batch', '收集到日常收集') as HTMLButtonElement;
+  refs.collectBtn.type = 'button';
+  refs.collectBtn.hidden = true;
+  refs.collectBtn.addEventListener('click', () => {
+    const items = visibleItems(state).filter((it) => state.selected.has(it.id));
+    if (items.length) openCollectDialog(state, items);
+  });
+  refs.foot.appendChild(refs.collectBtn);
   refs.writeBtn = el('button', 'bz-newslog-write', '写入日记') as HTMLButtonElement;
   refs.writeBtn.type = 'button';
   refs.writeBtn.disabled = true;
@@ -353,6 +458,7 @@ export function openNewslogPanel(app: any): void {
     writing: false,
     failed: [],
     selected: new Set(),
+    collected: new Set(),
     presentKeys: new Set(),
     close: modal.close,
     disposed: false,
