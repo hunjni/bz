@@ -625,21 +625,19 @@ export function overviewDetailHTML(d: TodayDetail): string {
 }
 
 /** 剪藏票（网页剪藏，ADR-0309）：标题链接跳原文、站点章、摘要截断；无海报栏。
- *  摘要/content 即收录时抽出的纯文本；url/site 在 extra（parser.parseClipEntry）。 */
+ *  摘要/content 即收录时抽出的纯文本；url/site 在 extra（parser.parseClipEntry）。
+ *  点整卡 = 在 Obsidian 内打开剪藏的 md 笔记（ui.ts bindBlockEvents → openEntryNote；
+ *  与票根/藏书票/信「书内打开笔记」同动线，不开外部浏览器——2026-12-06 用户拍板）。 */
 export function clipHTML(e: WallEntry): string {
   const x = (e.extra ?? {}) as { title?: string; url?: string; site?: string };
-  const url = String(x.url ?? '');
   const site = String(x.site ?? '');
   const title = String(x.title ?? '') || site || '未命名剪藏';
   const summary = String(e.text ?? e.content ?? '').trim();
   const shown = summary.length > 120 ? summary.slice(0, 120) + '…' : summary;
-  const link = url
-    ? '<a class="bz-diary-cp-link" href="' + esc(url) + '" target="_blank" rel="noopener" title="打开原文">' + esc(title) + '</a>'
-    : esc(title);
   return (
     '<div class="bz-diary-cp-card">' +
     '<span class="bz-diary-cp-kind">剪藏' + (site ? ' · ' + esc(site) : '') + '</span>' +
-    '<div class="bz-diary-cp-title">' + link + '</div>' +
+    '<div class="bz-diary-cp-title">' + esc(title) + '</div>' +
     '<div class="bz-diary-cp-summary">' + esc(shown) + '</div>' +
     '<div class="bz-diary-cp-date">' + esc(e.date) + '</div>' +
     '</div>'

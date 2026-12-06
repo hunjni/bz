@@ -806,8 +806,9 @@
 .bz-diary-clip::before { left: -7px; top: 50%; transform: translateY(-50%); }
 .bz-diary-clip::after { right: -7px; top: 50%; transform: translateY(-50%); }
 .bz-diary-cp-kind { font-size: 12.5px; letter-spacing: 2px; color: #8a6a33; }
+.bz-diary-cp-card { cursor: pointer; }
 .bz-diary-cp-title { margin-top: 6px; font-size: 18px; font-weight: 700; color: var(--bz-diary-ink); }
-.bz-diary-cp-link { color: inherit; text-decoration: none; border-bottom: 1px dashed rgba(107, 95, 76, .55); }
+.bz-diary-cp-card:hover .bz-diary-cp-title { color: var(--bz-diary-seal-red); }
 .bz-diary-cp-link:hover { color: var(--bz-diary-seal-red); }
 @media (hover: none) { .bz-diary-cp-link:hover { color: inherit; } }
 .bz-diary-cp-summary {

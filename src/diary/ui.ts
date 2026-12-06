@@ -1910,6 +1910,13 @@ export class DiaryAppController {
       }
       const ex = t.closest<HTMLElement>('.bz-diary-exlibris');
       if (ex) this.openReviewSheet(this.byEid.get(ex.dataset.eid || ''));
+      /* 剪藏票（ADR-0309）：点整卡在 Obsidian 内打开剪藏的 md 笔记——与票根/藏书票/信
+         「打开笔记」同动线，不开外部浏览器（2026-12-06 用户拍板）。 */
+      const cp = t.closest<HTMLElement>('.bz-diary-cp-card');
+      if (cp) {
+        const e = this.byEid.get(cp.closest<HTMLElement>('[data-eid]')?.dataset.eid || '');
+        if (e) void this.openEntryNote(e);
+      }
     });
   }
 
