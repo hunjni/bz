@@ -287,8 +287,13 @@ export async function parseBookFile(file: any, app: any): Promise<DiaryEntry | n
       content += `\n\n${String(review).trim()}`;
     }
 
-    // 封面：拼 `![[cover]]` 进 content（extractMedia 才能提取）；cover 可能带路径（如 CONFIG/BOOK/xx/cover.jpeg）
-    const cover = fm.cover;
+    // 封面：拼 `![[cover]]` 进 content（extractMedia 才能提取）。
+    // 书库双字段（ADR-0308 同批验尸，issue 574 系列）：`封面`（中文键，CONFIG/BOOK COVER/ 的
+    // 每本唯一路径）优先；`cover` 是豆瓣补全占位（8 本全是同值字面量 douban-cover.jpg），裸文件名
+    // 按 basename 全库解析会跨书同图 → 按书架墙同款规则限定 `CONFIG/BOOK/<title>/` 子目录。
+    let cover = fm['封面'] ?? fm.cover;
+    cover = cover && String(cover).trim() !== '' ? String(cover).trim() : '';
+    if (cover && !cover.includes('/')) cover = `CONFIG/BOOK/${title}/${cover}`;
     if (cover && String(cover).trim() !== '') {
       content += `\n\n![[${String(cover).trim()}]]`;
     }
@@ -312,7 +317,7 @@ export async function parseBookFile(file: any, app: any): Promise<DiaryEntry | n
         title,
         review: String(review).trim(),
         cover: cover && String(cover).trim() !== '' ? String(cover).trim() : undefined,
-        author: fm.author && String(fm.author).trim() ? String(fm.author).trim() : undefined,
+        author: fm.author && String(fm.author).trim() && String(fm.author).trim() !== 'undefined' ? String(fm.author).trim() : undefined,
         category: fm.category && String(fm.category).trim() ? String(fm.category).trim() : undefined,
       },
     };
