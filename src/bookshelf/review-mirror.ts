@@ -1,13 +1,14 @@
 /* ============================================================
- * 书评镜像（ADR-0308 / issue 574）：`我的/书籍` 手记 = 书评真相源，单向回流书库。
+ * 书评镜像（ADR-0308 / issue 574）：`我的/书籍` 手记 = 书评种子源，单向回流书库。
  *
  * 缘起：用户在 `我的/书籍/*.md` 手记读书笔记（中文键：书名/书评/开始日期/封面），
  * 而书架墙的「标记读完」写在 `书库` 目录树的 .md 里（英文键 `bookReview`）——书评永远落在
  * 藏书票不读的那边，日记墙只收 bookReview 非空的书，书页因此永远空一书评。
  *
  * 机制：按「书名 = basename / title（剥《》与 .md）」匹配书库对应笔记，把非空
- * `书评` 经 processFrontMatter 回流进 `bookReview`。面板只渲染不编辑该字段（全仓
- * 唯一编辑器就是本镜像），覆盖安全；`书评` 为空的源跳过（空 ≠ 想清空书库侧）；
+ * `书评` 经 processFrontMatter 回流进 `bookReview`。**只填空、不覆盖**（2026-12-06
+ * 真相源重裁：借书卡加了「写书评」编辑器，面板写的书评是最高真相；`我的/书籍` 只做
+ * 首次种子——字段非空一律尊重）。`书评` 为空的源跳过（空 ≠ 想清空书库侧）；
  * 匹配不上的源跳过（镜像只回流，不造笔记）。
  *
  * 读取走 cachedRead + readDiaryFrontmatterFieldRaw（不依赖 metadataCache 时序，
@@ -89,7 +90,7 @@ export async function syncBookReviews(app: App): Promise<number> {
     const target = await findTarget(app, s.name, folderPath);
     if (!target) continue;
     const current = await rawFmValue(app, target, 'bookReview');
-    if (current === s.review) continue; // 幂等：值相同不落盘
+    if (current) continue; // 只填空（2026-12-06 真相源重裁）：目标已有书评——面板「写书评」写的或此前回流的——一律尊重，不覆盖
     await app.fileManager.processFrontMatter(target, (fm: Record<string, unknown>) => {
       fm['bookReview'] = s.review;
     });

@@ -49,11 +49,11 @@ describe('syncBookReviews：书评真相源回流', () => {
     expect(await syncBookReviews(app)).toBe(0); // 幂等
   });
 
-  it('源书评更新 → 覆盖目标（书籍手记是真相源）', async () => {
+  it('源书评更新而目标非空 → 不覆盖（真相源重裁：面板/既有书评是最高真相，ADR-0308 补记）', async () => {
     vault.files.set('书库/读完/战胜一切市场的人.md', bookNote('战胜一切市场的人', '旧版书评'));
     vault.files.set('我的/书籍/《战胜一切市场的人》.md', sourceNote('新版书评'));
-    expect(await syncBookReviews(app)).toBe(1);
-    expect(vault.files.get('书库/读完/战胜一切市场的人.md')).toContain('bookReview: 新版书评');
+    expect(await syncBookReviews(app)).toBe(0);
+    expect(vault.files.get('书库/读完/战胜一切市场的人.md')).toContain('bookReview: 旧版书评');
   });
 
   it('源书评为空跳过（不清空书库侧）；匹配不上跳过（不造笔记）；目录未配置空跑', async () => {

@@ -520,6 +520,18 @@ export async function markBookDone(app: App, it: BookshelfItem): Promise<boolean
  *  （EPUB 开书后 Weave 自动报进度派生起读，md 没有阅读器只能界面写）+ 内存翻在读；
  *  EPUB 无需写。只处理没写过的——completionDate 已在（脏数据半成品书）只开不写，
  *  状态交还原派生口径。 */
+/** 书评写回（借书卡「写书评」入口，2026-12-06）：md 书 processFrontMatter 直写 bookReview——
+ *  面板是唯一编辑器（此前的空白就是「从没有 UI 能写」造成的，issue 574 系列）；
+ *  EPUB 无 md 笔记不受理（其书评无处展示）。内存条目同步改。 */
+export async function saveBookReview(app: App, it: BookshelfItem, review: string): Promise<boolean> {
+  if (it.isEpub || !it.file) return false;
+  await app.fileManager.processFrontMatter(it.file, (fm: Record<string, unknown>) => {
+    fm.bookReview = review;
+  });
+  it.bookReview = review;
+  return true;
+}
+
 export async function startBookReading(app: App, it: BookshelfItem): Promise<void> {
   if (it.isEpub || !it.file || it.readingDate || it.completionDate) return;
   const today = localDayKey(Date.now());

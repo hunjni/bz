@@ -151,6 +151,9 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
   const doneBtn = !it.isEpub && it.file && it.status === '在读'
     ? `<button type="button" class="bz-bs-d-act" data-bs-d-done title="标记读完">${iconSpan(ICON.done)}<span>标记读完</span></button>`
     : '';
+  const reviewBtn = !it.isEpub && it.file
+    ? `<button type="button" class="bz-bs-d-act" data-bs-d-review title="写书评（贴到藏书票上）">${iconSpan(ICON.review)}<span>写书评</span></button>`
+    : '';
   const doubanBtn = `<button type="button" class="bz-bs-d-act" data-bs-d-douban title="从豆瓣补全出版信息与评分">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
   const doubanScore = it.doubanScore
     ? `<tr><td>豆瓣评分</td><td>${esc(it.doubanScore)}${it.doubanCount ? `（${esc(it.doubanCount)} 人）` : ''}</td></tr>`
@@ -165,7 +168,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
       <div class="bz-bs-d-info">
         <h2 class="bz-bs-d-title">${esc(it.title)}</h2>
         <div class="bz-bs-d-sub">${esc(it.author)} · ${esc(it.category || '未分类')}${it.isEpub ? ' · EPUB' : ''}</div>
-        <div class="bz-bs-d-acts">${favBtn}${doneBtn}${doubanBtn}</div>
+        <div class="bz-bs-d-acts">${favBtn}${reviewBtn}${doneBtn}${doubanBtn}</div>
         <div class="bz-bs-d-body">
         ${review}
         <table class="bz-bs-d-ledger">

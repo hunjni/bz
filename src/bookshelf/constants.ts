@@ -39,6 +39,7 @@ export const ICON = {
   abandon: 'book-x',
   unabandon: 'undo-2',
   douban: 'cloud-download',
+  review: 'pen-line',
   category: 'tags',
 } as const;
 
