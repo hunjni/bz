@@ -181,7 +181,17 @@ async function collectMdPaths(app: App, dirPath: string): Promise<string[]> {
     try {
       listing = await app.vault.adapter.list(dir);
     } catch {
-      continue; // 目录不存在：跳过
+      /* 目录不存在：跳过。但**坏符号链接也会炸 list**——真库实况：`我的/娱乐` 里躺着
+         坏链接 `影视 -> ../影视`（旧目录改名后遗留），Obsidian 的 list 会对每个条目 stat，
+         一个 ENOENT 毙掉整目录调用 → 该源整个消失、书页空一源。此时退回 vault 的 md
+         索引按前缀收（索引由 Obsidian 自己维护，不受坏链接牵连），正常笔记一个不丢。 */
+      const prefix = (dir.endsWith('/') ? dir : dir + '/').toLowerCase();
+      const viaIndex = app.vault
+        .getMarkdownFiles()
+        .map((f) => f.path)
+        .filter((p) => p.toLowerCase().startsWith(prefix));
+      out.push(...viaIndex);
+      continue;
     }
     if (!listing) continue;
     for (const f of listing.files || []) {

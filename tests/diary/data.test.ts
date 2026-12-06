@@ -918,3 +918,37 @@ describe('pickOnThisDay（那年今天，增强 #5 数据口径）', () => {
     expect(pickOnThisDay([], '2026-09-04')).toEqual([]);
   });
 });
+
+describe('loadWallEntries：坏符号链接目录的索引兜底（真库实况）', () => {
+  it('adapter.list 对某源整目录 ENOENT（坏链接炸 stat）时，退回 md 索引按前缀收——该源不整源消失', async () => {
+    const app = makeApp({
+      '我的/娱乐/《好或坏的东载》.md': [
+        '---',
+        '名称: 好或坏的东载',
+        'tags:',
+        '  - 电视剧',
+        '观影日期: "2026-07-19"',
+        '影评: 感觉还挺好看的',
+        '---',
+        '',
+        '正文',
+      ].join('\n'),
+      '我的/日记/2401010800.md': entry('2024-01-01', '08:00', ['日记'], '第一篇'),
+    });
+    setSettingsProvider(() => ({ cinemaFolderPath: '我的/娱乐' }) as never);
+    // 真库实况：目录里躺着一个坏符号链接（影视 -> ../影视，目标已不存在），
+    // Obsidian 的 adapter.list 对条目逐一 stat，一个 ENOENT 毙掉整目录调用
+    const vaultAny = app.vault as unknown as {
+      adapter?: { list: (p: string) => Promise<unknown> };
+      list?: (p: string) => Promise<unknown>;
+    };
+    const listHost = vaultAny.adapter ?? vaultAny;
+    const origList = listHost.list.bind(listHost);
+    listHost.list = (p: string) =>
+      p === '我的/娱乐'
+        ? Promise.reject(Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }))
+        : origList(p);
+    const entries = await loadWallEntries(app);
+    expect(entries.map((e) => e.kind)).toEqual(['movie', 'diary']); // 影视源经索引兜底回来了，日记源不受牵连
+  });
+});
