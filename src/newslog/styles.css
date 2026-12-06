@@ -251,6 +251,14 @@
   background: var(--bz-surface-3, var(--background-primary));
 }
 
+/* 安卓系统导航栏不回报 safe-area inset（三键条直接压在 webview 底部，2026-12-06 真机截图）：
+   移动端给固定富余垫过导航条高度（三键约 48px、手势条约 24px，取中偏高）；env 有值的设备再叠加 */
+@media (max-width: 768px) {
+  .bz-newslog-foot {
+    padding-bottom: calc(10px + 40px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 .bz-newslog-count {
   margin-right: auto;
 }
