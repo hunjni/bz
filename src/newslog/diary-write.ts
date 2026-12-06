@@ -70,11 +70,16 @@ export function diaryKeyOf(it: Pick<NewsItem, 'url' | 'title'>): string {
   return u ? `url:${u}` : `title:${normalizeTitle(it.title)}`;
 }
 
-/** 条目是否已在该键集里（URL 规范化优先，标题兜底） */
+/** 条目是否已在该键集里：URL 命中或标题命中都算（同事件多源 URL 不同但标题相同）。 */
 export function isNewsInDiary(it: Pick<NewsItem, 'url' | 'title'>, keys: ReadonlySet<string>): boolean {
   const u = normalizeUrl(it.url);
   if (u && keys.has(`url:${u}`)) return true;
   return keys.has(`title:${normalizeTitle(it.title)}`);
+}
+
+/** 标题去重键（`title:` 前缀；ui 层写后回填 presentKeys 用） */
+export function titleKeyOf(title: string): string {
+  return `title:${normalizeTitle(title)}`;
 }
 
 /** 从日记原文的新闻小节提取已有条目键（URL + 标题双收；无小节 → 空集） */
@@ -201,6 +206,17 @@ export async function readExistingNewsKeys(app: any, now: number = Date.now()): 
     }
   }
   return keys;
+}
+
+/** **当天**日记是否已有新闻条目（启动补抓的「今天已记」判据；昨天不算） */
+export async function hasNewsToday(app: any, now: number = Date.now()): Promise<boolean> {
+  try {
+    const f = app?.vault?.getAbstractFileByPath?.(`${DIARY_DIRECTORY}/${localDateStr(now)}.md`);
+    if (!f) return false;
+    return collectDiaryNewsKeys(await app.vault.read(f)).size > 0;
+  } catch {
+    return false;
+  }
 }
 
 export interface DiaryWriteResult {

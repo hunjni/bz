@@ -92,14 +92,14 @@ export const DEFAULT_NEWS_SOURCES: ReadonlyArray<NewsSource> = [
 
 /* ---------- 时间与日期 ---------- */
 
-function p2(n: number): string {
+export function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
 /** 本地时区 YYYY-MM-DD */
 export function localDateStr(ts: number | Date = Date.now()): string {
   const d = ts instanceof Date ? ts : new Date(ts);
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 /** 前一天日期文本（去重窗口用） */

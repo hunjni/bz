@@ -7,7 +7,7 @@ import { openNewslogPanel } from './ui';
 
 export { openNewslogPanel, closeNewslogPanel, refreshNewslog, renderNewslogBody } from './ui';
 export { newslogSettingsSchema, openNewslogSettings, newslogSettingsSnapshot } from './settings';
-export { shouldStartupFetch, startupNewslogPrompt } from './startup';
+export { startupNewslogPrompt } from './startup';
 export type { StartupNewslogDeps } from './startup';
 export {
   NEWS_CATEGORIES, NEWSLOG_JSON, DEFAULT_NEWS_SOURCES, DEFAULT_PER_CATEGORY,
@@ -23,7 +23,7 @@ export type { NewsHttpGet, SourceFetchResult, FetchRoundResult } from './fetch';
 export {
   NEWS_HEADING, NEWS_SECTION_TITLE, locateNewsSection, diaryKeyOf,
   collectDiaryNewsKeys, newsDiaryLine, appendNewsToDiary,
-  readExistingNewsKeys, writeNewsToDiary,
+  readExistingNewsKeys, hasNewsToday, writeNewsToDiary,
 } from './diary-write';
 export type { AppendNewsResult, DiaryWriteResult } from './diary-write';
 export {

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { shouldStartupFetch, startupNewslogPrompt } from '../../src/newslog/startup';
+import { startupNewslogPrompt } from '../../src/newslog/startup';
 import { DIARY_DIRECTORY } from '../../src/diary/config';
 import { setSettingsProvider } from '../../src/core/settings-provider';
 import { MockVault } from '../mock-vault';
@@ -23,15 +23,6 @@ function useSettings(extra: Record<string, unknown> = {}): void {
 }
 
 afterEach(() => setSettingsProvider(() => ({}) as never));
-
-describe('newslog/startup：补抓判据', () => {
-  it('三态：提示关 / 当天已抓 / 今天已记 都不抓；否则抓', () => {
-    expect(shouldStartupFetch({ autoPrompt: false, cacheUsable: false, hasRecorded: false })).toBe(false);
-    expect(shouldStartupFetch({ autoPrompt: true, cacheUsable: true, hasRecorded: false })).toBe(false);
-    expect(shouldStartupFetch({ autoPrompt: true, cacheUsable: false, hasRecorded: true })).toBe(false);
-    expect(shouldStartupFetch({ autoPrompt: true, cacheUsable: false, hasRecorded: false })).toBe(true);
-  });
-});
 
 describe('newslog/startup：启动补抓', () => {
   it('抓到候选 → 写缓存并弹「去勾选」通知', async () => {
@@ -62,7 +53,7 @@ describe('newslog/startup：启动补抓', () => {
     expect(notifyFn).not.toHaveBeenCalled();
   });
 
-  it('今天日记已有新闻 → 不抓', async () => {
+  it('今天日记已有新闻 → 不抓；**只有昨天有** → 照抓', async () => {
     useSettings();
     const vault = new MockVault();
     vault.dirs.add('.obsidian/plugins/bz/storage');
@@ -76,6 +67,20 @@ describe('newslog/startup：启动补抓', () => {
     await startupNewslogPrompt({ vault } as never, { now: NOW, httpGet, notifyFn });
     expect(httpGet).not.toHaveBeenCalled();
     expect(notifyFn).not.toHaveBeenCalled();
+
+    // 只有昨天有新闻：今天的补抓照常跑（ADR-0309 决策 8 的「当天」口径）
+    const vault2 = new MockVault();
+    vault2.dirs.add('.obsidian/plugins/bz/storage');
+    vault2.files.set(`${DIARY_DIRECTORY}/2026-12-05.md`, [
+      '# 新闻联播内容记录',
+      '## 社会',
+      '- [昨天记的](https://y/1) —— x',
+    ].join('\n'));
+    const httpGet2 = vi.fn(async () => rss('今日一条'));
+    const notifyFn2 = vi.fn();
+    await startupNewslogPrompt({ vault: vault2 } as never, { now: NOW, httpGet: httpGet2, notifyFn: notifyFn2 });
+    expect(httpGet2.mock.calls.length).toBeGreaterThan(0);
+    expect(notifyFn2).toHaveBeenCalledTimes(1);
   });
 
   it('提示关闭 / 全源失败 → 静默不动', async () => {

@@ -19,13 +19,8 @@ import {
   type NewslogCache,
 } from './data';
 import { createNewsHttpGet, fetchFromSources, type NewsHttpGet } from './fetch';
-import { isNewsInDiary, readExistingNewsKeys } from './diary-write';
+import { isNewsInDiary, hasNewsToday, readExistingNewsKeys } from './diary-write';
 import { openNewslogPanel } from './ui';
-
-/** 纯判据：是否该在启动时补抓（提示关闭 / 当天已抓过 / 今天已记过 都不抓） */
-export function shouldStartupFetch(input: { autoPrompt: boolean; cacheUsable: boolean; hasRecorded: boolean }): boolean {
-  return input.autoPrompt && !input.cacheUsable && !input.hasRecorded;
-}
 
 export interface StartupNewslogDeps {
   /** 测试注入固定时间 */
@@ -39,6 +34,9 @@ export interface StartupNewslogDeps {
 /**
  * 启动补抓入口（main.ts onLayoutReady 延迟调用）。
  * 不抛错：任何失败只 console.warn，等用户手动打开面板重试。
+ *
+ * 「今天已记」判据 = **当天**日记的新闻小节非空（ADR-0309 决策 8）——
+ * 单看昨天有新闻就跳过，会让当天永远不补抓。
  */
 export async function startupNewslogPrompt(app: any, deps: StartupNewslogDeps = {}): Promise<void> {
   const now = deps.now ?? Date.now();
@@ -48,12 +46,12 @@ export async function startupNewslogPrompt(app: any, deps: StartupNewslogDeps = 
     const store = newslogStore(app);
     const cache = normalizeCache(await store.read());
     if (cacheUsable(cache, now)) return;
-
-    const keys = await readExistingNewsKeys(app, now);
-    if (!shouldStartupFetch({ autoPrompt: true, cacheUsable: false, hasRecorded: keys.size > 0 })) return;
+    // 当天已记过（昨天不算）→ 不补抓
+    if (await hasNewsToday(app, now)) return;
 
     const res = await fetchFromSources(getNewsSources(), deps.httpGet ?? createNewsHttpGet(), now, getPerCategory());
     if (res.succeeded === 0) return;
+    const keys = await readExistingNewsKeys(app, now);
     const next: NewslogCache = {
       version: NEWSLOG_CACHE_VERSION,
       fetchedAt: now,

@@ -74,7 +74,8 @@
 }
 
 .bz-newslog-refresh,
-.bz-newslog-settings {
+.bz-newslog-settings,
+.bz-newslog-close {
   font-size: 13px;
   padding: 4px 12px;
   border-radius: 6px;
@@ -82,6 +83,13 @@
   background: var(--background-secondary);
   color: var(--text-normal);
   cursor: pointer;
+}
+
+/* 关闭钮常驻（移动端真全屏后遮罩不可点，没有它手机上关不掉） */
+.bz-newslog-close {
+  padding: 4px 10px;
+  font-size: 15px;
+  line-height: 1;
 }
 
 .bz-newslog-refresh:disabled {
@@ -458,6 +466,7 @@
 @media (hover: hover) {
   .bz-newslog-refresh:hover:not(:disabled),
   .bz-newslog-settings:hover,
+  .bz-newslog-close:hover,
   .bz-newslog-collect-one:hover,
   .bz-newslog-item-link:hover,
   .bz-newslog-write:hover:not(:disabled),

@@ -19,8 +19,7 @@ import {
   localDateStr,
   newslogStore,
   normalizeCache,
-  normalizeTitle,
-  normalizeUrl,
+  pad2,
   type NewsItem,
   type NewslogCache,
 } from './data';
@@ -28,6 +27,7 @@ import { createNewsHttpGet, fetchFromSources } from './fetch';
 import {
   diaryKeyOf,
   isNewsInDiary,
+  titleKeyOf,
   readExistingNewsKeys,
   writeNewsToDiary,
 } from './diary-write';
@@ -75,22 +75,14 @@ function el(tag: string, cls: string, text?: string): HTMLElement {
   return node;
 }
 
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 function timeLabel(it: NewsItem): string {
   const d = new Date(it.publishedAt);
   const hm = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   return it.isYesterday ? `昨日 ${hm}` : hm;
 }
 
-function inDiary(it: NewsItem, keys: ReadonlySet<string>): boolean {
-  return isNewsInDiary(it, keys);
-}
-
 function visibleItems(state: PanelState): NewsItem[] {
-  return state.cache.items.filter((it) => !inDiary(it, state.presentKeys));
+  return state.cache.items.filter((it) => !isNewsInDiary(it, state.presentKeys));
 }
 
 /** 面板主体（分组 + 条目）；导出供测试 */
@@ -99,6 +91,8 @@ export function renderNewslogBody(
   items: readonly NewsItem[],
   opts: {
     emptyText: string;
+    /** 渲染在最前的提示行（如「N 条已在日记中，已隐藏」；空 = 不渲染） */
+    prependNote?: string;
     selected?: ReadonlySet<string>;
     collected?: ReadonlySet<string>;
     onToggle?: (id: string, checked: boolean) => void;
@@ -106,6 +100,9 @@ export function renderNewslogBody(
   }
 ): void {
   body.replaceChildren();
+  if (opts.prependNote) {
+    body.appendChild(el('div', 'bz-newslog-note', opts.prependNote));
+  }
   if (!items.length) {
     body.appendChild(el('div', 'bz-newslog-empty', opts.emptyText));
     return;
@@ -216,12 +213,10 @@ function render(state: PanelState): void {
 
   const items = visibleItems(state);
   const filtered = cache.items.length - items.length;
-  refs.body.replaceChildren();
-  if (filtered > 0) {
-    refs.body.appendChild(el('div', 'bz-newslog-note', `${filtered} 条已在日记中，已隐藏`));
-  }
   renderNewslogBody(refs.body, items, {
     emptyText: emptyTextFor(state),
+    // 已过滤提示放最前（renderNewslogBody 会 replaceChildren，先塞会被清掉）
+    prependNote: filtered > 0 ? `${filtered} 条已在日记中，已隐藏` : '',
     selected: state.selected,
     collected: state.collected,
     onToggle: (id, checked) => {
@@ -307,11 +302,12 @@ async function writeSelected(state: PanelState): Promise<void> {
   render(state);
   try {
     const res = await writeNewsToDiary(state.app, items);
-    const written = new Set(items.map((it) => diaryKeyOf(it)));
     for (const it of items) {
-      if (it.url) state.presentKeys.add(`url:${normalizeUrl(it.url)}`);
-      state.presentKeys.add(`title:${normalizeTitle(it.title)}`);
+      state.presentKeys.add(diaryKeyOf(it));
+      // 标题键恒收（同事件异 URL 的多源条目也会被标题去重）
+      state.presentKeys.add(titleKeyOf(it.title));
     }
+    const written = new Set(items.map((it) => diaryKeyOf(it)));
     state.cache.items = state.cache.items.filter((it) => !written.has(diaryKeyOf(it)));
     state.selected.clear();
     try {
@@ -407,6 +403,12 @@ function buildShell(state: PanelState, root: HTMLElement): void {
   head.appendChild(titleBox);
 
   const actions = el('div', 'bz-newslog-head-actions');
+  // 关闭钮常驻（移动端真全屏后遮罩不可点，没有它手机上关不掉）
+  const closeBtn = el('button', 'bz-newslog-close', '×') as HTMLButtonElement;
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', '关闭新闻记录');
+  closeBtn.addEventListener('click', () => state.close());
+  actions.appendChild(closeBtn);
   const settingsBtn = el('button', 'bz-newslog-settings', '设置') as HTMLButtonElement;
   settingsBtn.type = 'button';
   settingsBtn.setAttribute('aria-label', '新闻记录设置');
