@@ -17,6 +17,7 @@ import { describe, expect, it, beforeEach, afterEach, vi, beforeAll } from 'vite
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setApp, getApp } from '../../src/core/app';
+import { localDayKey } from '../../src/core/ui/str';
 import { applyDirectories } from '../../src/diary/config';
 import { serializeDiaryEntryFile } from '../../src/core/diary-format';
 import { MockVault, mockAppWithVault } from '../mock-vault';
@@ -2219,13 +2220,14 @@ describe('DiaryAppController · 开册进度（读盘 → 成册）', () => {
 // ============================================================
 
 describe('今日概览纸（ADR-0307）', () => {
-  it('markup：概览层排在写作内页之前（写作纸压概览），四枚功能键齐、默认 hidden', () => {
+  it('markup：概览层排在写作内页之前（写作纸压概览），三枚功能键齐、默认 hidden', () => {
     const html = bookPanelHTML();
     expect(html).toContain('class="bz-diary-ov" hidden');
     expect(html.indexOf('bz-diary-ov')).toBeLessThan(html.indexOf('bz-diary-wsp" hidden'));
-    for (const k of ['write', 'again', 'check', 'capture', 'reveal']) {
+    for (const k of ['write', 'check', 'capture', 'reveal']) {
       expect(html).toContain(`data-ov="${k}"`);
     }
+    expect(html).not.toContain('data-ov="again"'); // 主钮两态合一（用户拍板）：再记一笔不再单独占键
   });
 
   it('打开即盖纸：概览在场、日戳已填；收纸后书仍在；重开一次纸又盖上（每次打开都盖）', async () => {
@@ -2255,10 +2257,14 @@ describe('今日概览纸（ADR-0307）', () => {
     expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);
   });
 
-  it('「再记一笔」键：无会话时等同写日记（空预填摊纸）', async () => {
-    await openBook();
-    q('[data-ov="again"]').click();
+  it('主钮两态：今天没写过显「写日记」；今天写过翻成「再记一笔」（一键换义，不并存）', async () => {
+    const today = localDayKey();
+    vault.files.set(`我的/日记/${today}.md`, '**✍️ 09:30**\n今天已经写过一笔');
+    const c = await openBook();
+    await vi.waitFor(() => expect(q('[data-ov="write"]').textContent).toBe('再记一笔'));
+    q('[data-ov="write"]').click(); // 「再记一笔」= 沿用上一张贴纸摊纸
     expect(q('.bz-diary-wsp').hidden).toBe(false);
+    expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);
   });
 
   it('`bz-diary-write` 直开：只摊写作纸，概览不盖（一次性 suppress 旗）', async () => {

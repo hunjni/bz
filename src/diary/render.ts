@@ -672,7 +672,6 @@ export function bookPanelHTML(): string {
           <div class="bz-diary-ov-detail"></div>
           <div class="bz-diary-ov-acts">
             <span class="bz-diary-ov-act bz-diary-ov-primary" data-ov="write">写日记</span>
-            <span class="bz-diary-ov-act" data-ov="again">再记一笔</span>
             <span class="bz-diary-ov-act" data-ov="check">今日打卡</span>
             <span class="bz-diary-ov-act" data-ov="capture">行为快录</span>
           </div>

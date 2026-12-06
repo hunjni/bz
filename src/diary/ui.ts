@@ -557,6 +557,9 @@ export class DiaryAppController {
   private draft: { date: string; time: string; tags: string[]; section?: string } | null = null;
   /** 上一次落笔的「再写一条」预填（ADR-0307）：概览「再记一笔」沿用贴纸与落点小节，日子不沿用——概览记的是今天这一笔 */
   private lastAgain: { tags: string[]; section?: string } | null = null;
+  /** 主钮两态（用户拍板 2026-12-06）：今天没写过显「写日记」，写过显「再记一笔」（沿用上一张贴纸）——一键换义，不并存 */
+  private ovWriteAgain = false;
+  private ovWriteEl!: HTMLElement;
   /** 一次性旗：`bz-diary-write` 直开时本轮 show() 不盖概览纸（写作纸才是主角），showOverview 消费后自清 */
   private ovSuppressOnce = false;
   /** 落笔进行中（防连点：写盘慢时双击「落笔」会在同刻落两篇） */
@@ -652,6 +655,7 @@ export class DiaryAppController {
     this.ovDayEl = q('.bz-diary-ov-day');
     this.ovPaceEl = q('.bz-diary-ov-pace');
     this.ovDetailEl = q('.bz-diary-ov-detail');
+    this.ovWriteEl = q('[data-ov="write"]');
 
     this.bindChrome();
     this.bindMenu();
@@ -4014,6 +4018,8 @@ export class DiaryAppController {
     this.ovDayEl.innerHTML = overviewDaystampHTML(localDayKey());
     this.ovPaceEl.innerHTML = '';
     this.ovDetailEl.innerHTML = '';
+    this.ovWriteAgain = false; // 先回「写日记」态，统计读出来是今天写过再翻成「再记一笔」
+    if (this.ovWriteEl) this.ovWriteEl.textContent = '写日记';
     this.ovEl.hidden = false;
     void this.fillOverviewStats();
   }
@@ -4041,6 +4047,9 @@ export class DiaryAppController {
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       const todayEntries = this.entries.filter((e) => e.kind === 'diary' && e.date === today);
       this.ovDetailEl.innerHTML = overviewDetailHTML(combineTodayDetail(scan, todayEntries));
+      /* 主钮两态：今天写过日记（落笔块或条目）→ 「再记一笔」沿用上一张贴纸；否则「写日记」白纸起 */
+      this.ovWriteAgain = (scan?.blocks ?? 0) > 0 || todayEntries.length > 0;
+      if (this.ovWriteEl) this.ovWriteEl.textContent = this.ovWriteAgain ? '再记一笔' : '写日记';
     } catch (e) {
       console.error('概览统计失败:', e);
     }
@@ -4063,9 +4072,11 @@ export class DiaryAppController {
       }
       const k = act.dataset.ov;
       this.closeOverview();
-      if (k === 'write') this.openWrite();
-      else if (k === 'again')
-        this.openWrite(this.lastAgain ? { tags: [...this.lastAgain.tags], section: this.lastAgain.section } : undefined);
+      if (k === 'write') {
+        /* 主钮两态：「再记一笔」= 沿用上一张的贴纸与落点小节（日子取今天，时辰取此刻）；
+           「写日记」= 白纸起。今天没写过时即便有 lastAgain（昨天写的）也不沿用。 */
+        this.openWrite(this.ovWriteAgain && this.lastAgain ? { tags: [...this.lastAgain.tags], section: this.lastAgain.section } : undefined);
+      }
       else if (k === 'check') void runTaskCheck();
       else if (k === 'capture') openActivityCapture();
       // k === 'reveal'（「收纸，翻书」）：上面已收，无其余动作
