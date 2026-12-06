@@ -12,6 +12,7 @@
  */
 import { requestUrl } from 'obsidian';
 import { httpGetText, requestUrlAsFetch } from '../core/http';
+import { parseRssXml } from '../core/rss';
 import { getApp } from '../core/app';
 import { notice, notify } from '../core/notice';
 import { readNewsData, writeNewsDataMerged, normalizeFetchIntervalMin, FETCH_INTERVAL_STEPS, DEFAULT_FETCH_INTERVAL_MIN, type NewsSources, type NewsWriteIntent, type RssFeed } from './news-data';
@@ -177,49 +178,10 @@ export function extractGuokrContent(html: string): string | null {
   return null;
 }
 
-// ---------- 轻量 RSS 解析（替代 rss-parser，ADR-0128） ----------
+// ---------- 轻量 RSS 解析（替代 rss-parser，ADR-0128；2026-12-06 实现上收 core/rss，issue 575） ----------
 
-/** XML 文本节点解码（CDATA 已剥后的实体回写） */
-function decodeXmlEntities(s: string): string {
-  return s
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/&amp;/g, '&');
-}
-
-/** 取标签内文本（先找 CDATA，再回退裸文本 + 实体解码）；无 → null */
-function tagText(block: string, tag: string): string | null {
-  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
-  const m = block.match(re);
-  if (!m) return null;
-  const cdata = m[1].match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
-  const raw = cdata ? cdata[1] : m[1].replace(/<[^>]+>/g, '');
-  return decodeXmlEntities(raw).trim() || null;
-}
-
-/** 轻量解析 RSS/Atom → 条目数组（title/link/guid/pubDate/content/summary；单条解析失败跳过） */
-export function parseRssXml(xml: string): Array<{ title: string; link: string; guid: string; pubDate: string; content: string; summary: string }> {
-  const out: Array<{ title: string; link: string; guid: string; pubDate: string; content: string; summary: string }> = [];
-  const blocks = String(xml || '').match(/<(?:item|entry)[\s>][\s\S]*?<\/(?:item|entry)>/gi) || [];
-  for (const block of blocks) {
-    const title = tagText(block, 'title') || '';
-    // RSS: <link>text</link>；Atom: <link href="..."/>（可能多个，取第一个带 href 的）
-    let link = tagText(block, 'link') || '';
-    if (!link) {
-      const hrefM = block.match(/<link[^>]*href=["']([^"']+)["']/i);
-      link = hrefM ? decodeXmlEntities(hrefM[1]).trim() : '';
-    }
-    const guid = tagText(block, 'guid') || tagText(block, 'id') || '';
-    const pubDate = tagText(block, 'pubDate') || tagText(block, 'published') || tagText(block, 'updated') || '';
-    const content = tagText(block, 'content:encoded') || tagText(block, 'content') || '';
-    const summary = tagText(block, 'description') || tagText(block, 'summary') || '';
-    if (!title && !link) continue;
-    out.push({ title, link, guid, pubDate, content, summary });
-  }
-  return out;
-}
+export { parseRssXml };
+export type { RssItem } from '../core/rss';
 
 export interface RssSourceItem {
   title: string;
