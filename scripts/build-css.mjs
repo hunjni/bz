@@ -62,6 +62,8 @@ const SOURCES = [
   "src/belongings/styles.css",
   "src/cinema/styles.css",
   "src/collect/styles.css",
+  // 新闻记录（newslog 域，ADR-0309）：当天新闻候选面板
+  "src/newslog/styles.css",
   "src/gameshelf/styles.css",
   "src/bookshelf/styles.css",
   "src/reading-report/styles.css",

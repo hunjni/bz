@@ -156,6 +156,12 @@ export default interface BzSettings {
   collectFolderPath?: string;
   collectCategories?: Array<{ name: string; file: string }>;
   collectMobileDefaultFullscreen?: boolean;
+  /** 新闻记录域（newslog，ADR-0309） */
+  newslogSources?: Array<{ name: string; url: string; category: string; enabled?: boolean }>;
+  newslogPerCategory?: number;
+  newslogAutoPrompt?: boolean;
+  /** 上次收集到日常收集用的分类名（空 = 未用过的回退第一项） */
+  newslogCollectCategory?: string;
   /** 🔔 打开笔记自动提醒：打开笔记时若该笔记有重要/到期未完成备忘录，自动弹出面板 */
   openNoteReminder: boolean;
   /** 🪟 备忘录面板桌面尺寸记忆（ADR-0084：拖动缩放后记住宽高；0 = 未拖过走默认 720×580） */
@@ -1091,6 +1097,11 @@ export const DEFAULT_SETTINGS: BzSettings = {
   collectFolderPath: '我的/日常收集',
   collectCategories: [],
   collectMobileDefaultFullscreen: true,
+  // 新闻记录（ADR-0309）：空源清单 = 内置 11 源；每类 10 条；启动补抓提示默认开
+  newslogSources: [],
+  newslogPerCategory: 10,
+  newslogAutoPrompt: true,
+  newslogCollectCategory: '',
   openNoteReminder: true,
   memoScenarios: '',
   memoSortMode: 'priority',

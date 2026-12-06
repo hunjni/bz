@@ -70,6 +70,8 @@ export const DOMAINS: HomeDomain[] = [
   // 2026-10-04 用户拍板补入首页入口；声明在「设置」之前 —— 它与设置同属「系统/工具」类，不掺进内容域。
   { id: 'dock', commandId: 'bz-dock-open', name: '工具坞', sub: '外部工具的运行与观测', icon: iconOf('dock') },
   { id: 'collect', commandId: 'bz-collect-open', name: '日常收集', sub: '灵感与素材收集', icon: iconOf('collect') },
+  // 新闻记录（newslog 域，ADR-0309）：当天新闻抓取 → 勾选进日记 / 收集
+  { id: 'newslog', commandId: 'bz-newslog-open', name: '新闻记录', sub: '当天新闻 · 勾选入日记', icon: iconOf('newslog') },
   // 计划（外部插件 PlanFlow 只读接入，ADR-0132/票 304）：DOMAINS 首张外部插件卡——
   // 命令 id 是 planflow 插件的既有命令（无 bz- 前缀），planflow 未启用时走 runCommand 失败提示
   { id: 'plan', commandId: 'planflow:open-planboard', name: '计划', sub: '计划打卡与目标追踪（PlanFlow）', icon: iconOf('plan') },
@@ -99,6 +101,8 @@ export const DOMAIN_DOT: Record<string, string> = {
   encrypt: '#8a8f99',
   vault: '#c9a227',
   collect: '#c98a2e',
+  // 新闻记录（newslog 域，ADR-0309）：报纸墨蓝，与剪藏本绿/日常收集铜金错开
+  newslog: '#44607a',
   // 计划（外部插件 PlanFlow 卡，ADR-0132）：planflow 深空蓝主题同系
   plan: '#4a6fa5',
   // 记账（ADR-0292）：钱铜金色系（与密码本 vault 的 #c9a227 错开半个色相）

@@ -22,6 +22,7 @@ import { emptyData } from '../../src/clipbook/news-data';
 import { emptyHomeOrder, HOME_ORDER_VERSION } from '../../src/home/order';
 import { belongingsSaveShape } from '../../src/belongings/data';
 import { emptyQuiz } from '../../src/review/quiz-core/manager';
+import { emptyCache } from '../../src/newslog/data';
 import { defaultPomodoroData } from '../../src/pomodoro/data';
 import { normalizeItem } from '../../src/memo/data';
 import { normalizeItems } from '../../src/favorites/data';
@@ -44,6 +45,11 @@ describe('段级契约：SEGMENT_FIELDS × 域写侧形状', () => {
     expect(OPTIONAL_SEGMENTS['news.json']).toEqual(['rsshubInstance']);
     // 白名单仍完整登记可选键（防「约定外」误报）
     for (const k of OPTIONAL_SEGMENTS['news.json']) expect(SEGMENT_FIELDS['news.json']).toContain(k);
+  });
+
+  it('newslog.json = emptyCache() 四键（ADR-0309：当日候选缓存）', () => {
+    expect(sorted(SEGMENT_FIELDS['newslog.json'])).toEqual(sorted(Object.keys(emptyCache())));
+    expect(SEGMENT_FIELDS['newslog.json']).toHaveLength(4);
   });
 
   it('home.json = emptyHomeOrder() v3 五键（home 批 1d26c797 交接）', () => {

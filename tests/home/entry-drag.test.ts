@@ -22,7 +22,7 @@ import { DEFAULT_SETTINGS } from '../../src/settings';
 import { mountHomeEntryEditor } from '../../src/home/entry-editor';
 
 /** 可拖行数（可见域 = DOMAINS 全长，本测试不隐藏任何域） */
-const N = 20; // …2026-11-05 融合补日常收集；计划卡（PlanFlow 外部插件，ADR-0132）；记账卡（ADR-0292）
+const N = 21; // …2026-11-05 融合补日常收集；计划卡（PlanFlow 外部插件，ADR-0132）；记账卡（ADR-0292）；ADR-0309 补新闻记录
 
 function makeHost(): HTMLElement {
   const host = document.createElement('div');

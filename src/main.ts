@@ -44,6 +44,8 @@ import { addBelongingsItem, openBelongings, openBelongingsReport, unloadBelongin
 // 剪藏本融合域（clipbook，ADR-0082/issue 177）：聚合讯+剪藏本合一
 import { openClipbook, markAllUnreadRead, openReadingPress, unloadClipbook, ensureClipbookFileSync, unloadClipbookFileSync } from './clipbook';
 import { maybeFetchNews, fetchNowNews, notifyManualFetchResult } from './clipbook/news-fetcher';
+// 新闻记录（newslog 域，ADR-0309）：当天 RSS 候选 → 勾选写日记 / 收集
+import { openNewslog, closeNewslogPanel } from './newslog';
 // 统一保险库（encrypt 域，ADR-0085）：密码管理已并入 encrypt，旧 password-vault 域已删除
 // 日记本（diary 域，ADR-0115：原回忆墙升格正名，旧编辑域退役；媒体墙 + 写链路单一 UI）
 import {
@@ -208,6 +210,8 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-cinema-dedupe', name: '影院条目查重', icon: 'copy-x', callback: () => openCinemaDedupe(getApp()) },
   // 日常收集域（自 bz fork 整体移植 2026-11-05）
   { id: 'bz-collect-open', name: '日常收集', icon: DOMAIN_ICONS.collect, callback: () => openCollectPanel(getApp()) },
+  // 新闻记录（newslog 域，ADR-0309）：当天新闻抓取 → 勾选入日记 / 收集
+  { id: 'bz-newslog-open', name: '新闻记录', icon: DOMAIN_ICONS.newslog, callback: () => openNewslog() },
   { id: 'bz-collect-capture', name: '收集内容', icon: 'pencil-line', callback: () => openCollectCapture(getApp()) },
   { id: 'bz-collect-selection', name: '收集选区', icon: 'text-select', callback: () => captureSelection(getApp()) },
   // 游戏库（gameshelf 域，issue 368）
@@ -729,6 +733,8 @@ export default class BzPlugin extends Plugin {
     closeModelPicker();
     closePathPicker();
     closeLightbox();
+    // 新闻记录面板状态收口（ADR-0309；遮罩由下方 closeAllModals 兜底，这里清域内 state）
+    closeNewslogPanel();
     // uiModal 存活收口（M13/A1）：编辑器/添加场景等组件库弹窗的登记表统一关——
     // 禁用插件后遮罩残留且 ESC 已被下方 escManager.destroy 短路（未打开时 no-op）
     closeAllModals();

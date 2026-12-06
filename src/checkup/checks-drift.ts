@@ -63,6 +63,8 @@ export const SEGMENT_FIELDS: Record<string, string[]> = {
     'articles', 'stats', 'bilibiliUps', 'bilibiliUpInfo', 'bilibiliMaxItems', 'bilibiliCookie', 'sources', 'rssFeeds',
     'lastFetchAt', 'fetchIntervalMin', 'rsshubInstance',
   ],
+  // 新闻记录 4 段 = newslog/data.ts emptyCache()（ADR-0309：当日候选缓存）
+  'newslog.json': ['version', 'fetchedAt', 'date', 'items'],
   // home v3 五键 = home/order.ts emptyHomeOrder()（home 批 1d26c797 已修）
   'home.json': ['version', 'desk', 'mob', 'hiddenDesk', 'hiddenMob'],
   // belongings 3 段 = belongings/data.ts belongingsSaveShape 落盘键集（ADR-0102：categories/

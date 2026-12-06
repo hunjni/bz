@@ -42,6 +42,8 @@ export const DOMAIN_ICONS: Readonly<Record<string, string>> = {
   'password-vault': 'key',
   smartcat: 'cat',
   collect: 'inbox',
+  // 新闻记录（newslog 域，ADR-0309）：报纸语义；与剪藏本 scissors、日常收集 inbox 错开
+  newslog: 'newspaper',
   plan: 'target',
   // 记账（ADR-0292，QuickAdd 宏「消费记录」首页接入）：钱包语义，与 key（密码本）/target（计划）错开
   accounting: 'wallet',
