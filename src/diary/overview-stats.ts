@@ -14,7 +14,7 @@
  *    块首行正则故意只认 `##` 与加粗行，同族正则天然不含它）；
  *  - 不复用 recap `summary.diary`（只数条目文件，口径缺小节块一半）。
  * ============================================================ */
-import type { App } from 'obsidian';
+import type { App, TFile } from 'obsidian';
 import { diaryDateFromEntryPath } from '../core/diary-format';
 import { ACTIVITY_HEADING, ESSAY_HEADING, REVIEW_HEADING, TODO_HEADING } from './section-write';
 import { sectionForTags } from './config';
@@ -205,7 +205,7 @@ export async function readDayScan(
   const f = app.vault.getAbstractFileByPath(path);
   if (!f) return null;
   try {
-    return scanDayFile(await app.vault.cachedRead(f));
+    return scanDayFile(await app.vault.cachedRead(f as TFile));
   } catch {
     return null;
   }
