@@ -849,7 +849,11 @@ describe('DiaryAppController · 首屏与建书', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     expect(rec.page).toBe(1);
 
-    // Esc：无任何浮层 → 回到最新那一页（第 0 页）
+    // Esc：先收掉盖在最上面的今日概览纸（ADR-0307），书不动
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(q('.bz-diary-ov').hidden).toBe(true);
+    expect(rec.page).toBe(1);
+    // 再按：无任何浮层 → 回到最新那一页（第 0 页）
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(rec.page).toBe(0);
     expect(q('.bz-diary-toast').textContent).toContain('翻到最新');
@@ -2207,6 +2211,63 @@ describe('DiaryAppController · 开册进度（读盘 → 成册）', () => {
   it('成册之后进度纸条收起（不挡着书）', async () => {
     await openBook();
     expect(q('.bz-diary-loading').hidden).toBe(true);
+  });
+});
+
+// ============================================================
+//  今日概览纸（ADR-0307 / issue 569）：入口翻转——书上叠纸，收纸即书
+// ============================================================
+
+describe('今日概览纸（ADR-0307）', () => {
+  it('markup：概览层排在写作内页之前（写作纸压概览），四枚功能键齐、默认 hidden', () => {
+    const html = bookPanelHTML();
+    expect(html).toContain('class="bz-diary-ov" hidden');
+    expect(html.indexOf('bz-diary-ov')).toBeLessThan(html.indexOf('bz-diary-wsp" hidden'));
+    for (const k of ['write', 'again', 'check', 'capture', 'reveal']) {
+      expect(html).toContain(`data-ov="${k}"`);
+    }
+  });
+
+  it('打开即盖纸：概览在场、日戳已填；收纸后书仍在；重开一次纸又盖上（每次打开都盖）', async () => {
+    const c = await openBook();
+    const ov = q('.bz-diary-ov');
+    expect(ov.hidden).toBe(false);
+    expect(q('.bz-diary-ov-day').innerHTML).not.toBe('');
+    (c as unknown as { closeOverview(): void }).closeOverview();
+    expect(ov.hidden).toBe(true);
+    expect(q('.bz-diary-scene').style.display).toBe('flex'); // 收纸见书，整本没动
+    c.show();
+    await vi.waitFor(() => expect(ov.hidden).toBe(false)); // 快路重开也盖（含「又翻开了」那路）
+  });
+
+  it('Esc 先收纸，不收整本', async () => {
+    const c = await openBook();
+    (c as unknown as { escapeStack(): void }).escapeStack();
+    expect(q('.bz-diary-ov').hidden).toBe(true);
+    expect(q('.bz-diary-scene').style.display).toBe('flex');
+  });
+
+  it('「写日记」键：收纸并摊出写作页（草稿在场）', async () => {
+    const c = await openBook();
+    q('[data-ov="write"]').click();
+    expect(q('.bz-diary-ov').hidden).toBe(true);
+    expect(q('.bz-diary-wsp').hidden).toBe(false);
+    expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);
+  });
+
+  it('「再记一笔」键：无会话时等同写日记（空预填摊纸）', async () => {
+    await openBook();
+    q('[data-ov="again"]').click();
+    expect(q('.bz-diary-wsp').hidden).toBe(false);
+  });
+
+  it('`bz-diary-write` 直开：只摊写作纸，概览不盖（一次性 suppress 旗）', async () => {
+    const c = DiaryAppController.getInstance();
+    c.openWrite();
+    await vi.waitFor(() =>
+      expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true)
+    );
+    expect(q('.bz-diary-ov').hidden).toBe(true);
   });
 });
 

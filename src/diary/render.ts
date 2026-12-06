@@ -583,6 +583,29 @@ export function writeDaystampHTML(date: string): string {
   );
 }
 
+/**
+ * 今日概览纸的日戳（ADR-0307）：与书页/写作页**同源同款**（大日号 + 月/星期 + 年份 + 一道水纹），
+ * 「N 则」那句换成「今日」——账目数字由 ui 侧在统计区另填，这里不预支口径。
+ */
+export function overviewDaystampHTML(date: string): string {
+  const [y, m, dd] = date.split('-');
+  return (
+    '<div class="bz-diary-dstamp">' +
+    '<span class="bz-diary-ds-day">' +
+    Number(dd) +
+    '</span>' +
+    '<span class="bz-diary-ds-side"><b>' +
+    parseInt(m, 10) +
+    '月</b><i>' +
+    weekdayOf(date) +
+    '</i><em>今日</em></span>' +
+    '<span class="bz-diary-ds-year">' +
+    esc(y) +
+    '</span></div>' +
+    '<div class="bz-diary-ds-wave"></div>'
+  );
+}
+
 /** 文件名（信笺标题用）：取路径末段去扩展名 */
 function basenameOf(p: string | undefined): string {
   return String(p || '')
@@ -619,6 +642,24 @@ export function bookPanelHTML(): string {
 
       <!-- 分类书签条（筛选态） -->
       <div class="bz-diary-filter-tab"><span class="bz-diary-ft-name"></span><span class="bz-diary-ft-x">取下</span></div>
+
+      <!-- 今日概览纸（ADR-0307）：bz-diary-open 的首屏——书上叠纸，收纸即见书。
+           排在写作内页**之前**（同一层叠上下文里后到者在上）：从概览点「写日记」
+           摊出的写作纸要压在这张纸上面。统计区（节奏三行 / 今日明细）只是空壳，数字由 ui 侧填。 -->
+      <div class="bz-diary-ov" hidden>
+        <div class="bz-diary-ov-sheet">
+          <div class="bz-diary-ov-day"></div>
+          <div class="bz-diary-ov-pace"></div>
+          <div class="bz-diary-ov-detail"></div>
+          <div class="bz-diary-ov-acts">
+            <span class="bz-diary-ov-act bz-diary-ov-primary" data-ov="write">写日记</span>
+            <span class="bz-diary-ov-act" data-ov="again">再记一笔</span>
+            <span class="bz-diary-ov-act" data-ov="check">今日打卡</span>
+            <span class="bz-diary-ov-act" data-ov="capture">行为快录</span>
+          </div>
+          <div class="bz-diary-ov-reveal" data-ov="reveal">收纸，翻书</div>
+        </div>
+      </div>
 
       <!-- 写作内页（ADR-0233）：点「写」就在书上摊开一张素纸，正文写在这一页上。
            摆这一层（书页之上、书壳之内）而不是进 StPageFlip 的书页流：草稿不该被分页，

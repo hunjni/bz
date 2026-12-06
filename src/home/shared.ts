@@ -40,7 +40,7 @@ export interface HomeDomain {
 }
 
 export const DOMAINS: HomeDomain[] = [
-  { id: 'diary', commandId: 'bz-diary-open', name: '日记本', sub: '写今天的闪念 · 回忆媒体墙', icon: iconOf('diary') },
+  { id: 'diary', commandId: 'bz-diary-open', name: '日记本', sub: '今日写了几笔 · 收纸翻回忆', icon: iconOf('diary') },
   // 备忘录（memo 域，ADR-0092/0117）：2026-09-10 用户拍板补入首页入口（此前只在命令面板可达）
   { id: 'memo', commandId: 'bz-memo-open', name: '备忘录', sub: '随手记与待办', icon: iconOf('memo') },
   { id: 'cinema', commandId: 'bz-cinema-open', name: '影院', sub: '影视想看与在看', icon: iconOf('cinema') },

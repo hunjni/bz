@@ -632,6 +632,10 @@ describe('Esc 栈顺序', () => {
     esc();
     expect(menu.hidden).toBe(true);
 
+    // 今日概览纸（ADR-0307）也在栈里：先收纸，才轮到「翻回最新」
+    esc();
+    expect(q('.bz-diary-ov').hidden).toBe(true);
+
     // 最后一个 Esc：没有浮层了 → 翻回最新那页
     (c as unknown as { jumpToPage: (n: number) => void }).jumpToPage(2);
     esc();

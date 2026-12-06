@@ -75,9 +75,12 @@ import {
   pad2,
   weekdayOf,
   writeDaystampHTML,
+  overviewDaystampHTML,
   WEEK,
   type RenderCtx,
 } from './render';
+import { runTaskCheck } from './daily';
+import { openActivityCapture } from './quick-capture';
 import {
   findDiaryEntry,
   removeDiaryEntries,
@@ -448,6 +451,10 @@ export class DiaryAppController {
   private wspDayEl!: HTMLElement;
   private wspAreaEl!: HTMLTextAreaElement;
   private wspToolsEl!: HTMLElement;
+  private ovEl!: HTMLElement;
+  private ovDayEl!: HTMLElement;
+  private ovPaceEl!: HTMLElement;
+  private ovDetailEl!: HTMLElement;
   /** 右上角常驻的「收起」钮（整屏场景唯一可见出口） */
   private closeEl!: HTMLElement;
   /** 火漆密码框（域内自绘，主密码交给真保险箱校验） */
@@ -544,6 +551,10 @@ export class DiaryAppController {
    * 2026-11-04 起落笔走小节落盘（section-write），不再建条目文件。
    */
   private draft: { date: string; time: string; tags: string[]; section?: string } | null = null;
+  /** 上一次落笔的「再写一条」预填（ADR-0307）：概览「再记一笔」沿用贴纸与落点小节，日子不沿用——概览记的是今天这一笔 */
+  private lastAgain: { tags: string[]; section?: string } | null = null;
+  /** 一次性旗：`bz-diary-write` 直开时本轮 show() 不盖概览纸（写作纸才是主角），showOverview 消费后自清 */
+  private ovSuppressOnce = false;
   /** 落笔进行中（防连点：写盘慢时双击「落笔」会在同刻落两篇） */
   private saving = false;
   /** 开册进度条的 `uiProgress` 句柄（首次开册建一次就复用，不随层出入栈——基元没有状态） */
@@ -633,6 +644,10 @@ export class DiaryAppController {
     this.wspDayEl = q('.bz-diary-wsp-day');
     this.wspAreaEl = q<HTMLTextAreaElement>('.bz-diary-wsp-area');
     this.wspToolsEl = q('.bz-diary-wsp-tools');
+    this.ovEl = q('.bz-diary-ov');
+    this.ovDayEl = q('.bz-diary-ov-day');
+    this.ovPaceEl = q('.bz-diary-ov-pace');
+    this.ovDetailEl = q('.bz-diary-ov-detail');
 
     this.bindChrome();
     this.bindMenu();
@@ -644,6 +659,7 @@ export class DiaryAppController {
     this.bindPass();
     this.bindTools();
     this.bindWrite();
+    this.bindOverview();
 
     registerPanelEsc('diary', () => !!this.root && this.root.style.display === 'flex', () => this.escapeStack());
 
@@ -1815,6 +1831,11 @@ export class DiaryAppController {
        没字就直接收（纸上没东西可丢） */
     if (this.hasDraft()) {
       void this.requestClose();
+      return;
+    }
+    /* 今日概览纸摊着：Esc 先收纸——书就在下面，别把整本一起收了 */
+    if (this.ovEl && !this.ovEl.hidden) {
+      this.closeOverview();
       return;
     }
     /* 没有扉页可「合上」：ESC 分两步收尾——先翻回最新那一页，再关掉整本
@@ -3152,6 +3173,7 @@ export class DiaryAppController {
       /* 「再写一条」的预填先记下（dropWrite 之后草稿就没了）：日子与贴纸沿用刚写这张，
          时辰让新纸取此刻——照抄上一张的时辰会撞序 */
       const again: WritePreset = { date: d.date, tags: [...tags], section };
+      this.lastAgain = { tags: [...tags], section }; // 概览「再记一笔」的记忆源（日子不沿用，见字段注）
       const openedForWrite = this.writeSessionOpenedBook;
       this.writeSessionOpenedBook = false;
       this.dropWrite();
@@ -3837,6 +3859,7 @@ export class DiaryAppController {
     /* 快路：上次排好的这一册还能用（数据没被外部改动、锁态没变） */
     if (this.bookFresh && this.entries.length && !this._loadError && this.bookStillValid()) {
       this.toast(reopen ? '又翻开了' : '翻开的是最新那篇');
+      this.showOverview(); // ADR-0307：入口先见今天——快路重开也盖纸
       return;
     }
 
@@ -3875,6 +3898,7 @@ export class DiaryAppController {
       }
       this.startBackgroundFill();
       this.toast(reopen ? '又翻开了' : '翻开的是最新那篇');
+      this.showOverview(); // 慢路成册后同样先盖概览纸
     })();
     this.loadTask = task;
   }
@@ -3896,6 +3920,7 @@ export class DiaryAppController {
    */
   openWrite(preset?: WritePreset): void {
     const already = this.root?.style.display === 'flex';
+    this.ovSuppressOnce = true; // 这一轮 show() 不盖概览纸（ADR-0307）：「写日记」的主角是写作纸
     this.show();
     /* 书是这次才开的 = 一次「写日记」会话：落笔成功就整本收起（ADR-0233 补记）。
        书本来就开着（人点铅笔写）不算——写完只收纸，书留在原页（桌面端同款）。 */
@@ -3962,6 +3987,56 @@ export class DiaryAppController {
     }
     this.loadingEl.hidden = true;
     this.loadBar?.setValue(0);
+  }
+
+  // ============================================================
+  //  今日概览纸（ADR-0307）：bz-diary-open 的首屏——书上叠纸，收纸即书
+  // ============================================================
+
+  /**
+   * 盖上「今日概览」纸。每次 `show()` 都盖（含快路重开）——书停在哪一页从此与入口无关。
+   * `bz-diary-write` 直开（openWrite 置 `ovSuppressOnce`）不盖：写作纸才是那一眼的主角。
+   * 统计区（节奏三行 / 今日明细）在 issue 570 / 571 落数，这里先清空占位。
+   */
+  showOverview(): void {
+    if (this.ovSuppressOnce) {
+      this.ovSuppressOnce = false;
+      return;
+    }
+    if (!this.ovEl || this.hasDraft()) return; // 写作纸摊着：概览不抢戏
+    const now = new Date();
+    this.ovDayEl.innerHTML = overviewDaystampHTML(
+      `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`
+    );
+    this.ovPaceEl.innerHTML = '';
+    this.ovDetailEl.innerHTML = '';
+    this.ovEl.hidden = false;
+  }
+
+  /** 收纸见书：概览没有可丢的状态，纯显隐（草稿、统计都各自有自己的家）。 */
+  closeOverview(): void {
+    if (!this.ovEl) return;
+    this.ovEl.hidden = true;
+  }
+
+  /** 纸上功能键一次委托；纸外的死区（桌面露出的书沿）点击 = 收纸见书。 */
+  private bindOverview(): void {
+    this.ovEl.addEventListener('click', (ev) => {
+      const t = ev.target as HTMLElement;
+      const act = t.closest<HTMLElement>('[data-ov]');
+      if (!act) {
+        this.closeOverview();
+        return;
+      }
+      const k = act.dataset.ov;
+      this.closeOverview();
+      if (k === 'write') this.openWrite();
+      else if (k === 'again')
+        this.openWrite(this.lastAgain ? { tags: [...this.lastAgain.tags], section: this.lastAgain.section } : undefined);
+      else if (k === 'check') void runTaskCheck();
+      else if (k === 'capture') openActivityCapture();
+      // k === 'reveal'（「收纸，翻书」）：上面已收，无其余动作
+    });
   }
 
   /** 纸上摊着草稿吗（空纸也算摊着：那张纸还在书里） */
@@ -4033,6 +4108,7 @@ export class DiaryAppController {
     this.closeCal();
     this.closeMenu();
     this.closePass(false);
+    this.closeOverview();
     /* 写作内页的草稿**不随书一起丢**（用户点名）：空纸收掉，写了字的纸原样留在书里，
        下次翻开（`show()` 的快路不重排）还是这一张、字都在。 */
     if (!this.draftHasText()) this.dropWrite();

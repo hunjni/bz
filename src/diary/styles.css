@@ -390,6 +390,66 @@
   font-size: 14px; color: var(--bz-diary-ink-faint); letter-spacing: 2px; user-select: none;
 }
 .bz-diary-scene.bz-diary-single .bz-diary-wsp-pageno { right: 0; left: 0; text-align: center; }
+
+/* ---------- 今日概览纸（ADR-0307 / issue 569）：bz-diary-open 的首屏，书上叠纸 ---------- */
+/* 摆位与写作内页同构：盖住书页的指针区，「收纸前书页不可点」是物理事实（层在书这一层里，
+   书自带 transform 是独立层叠上下文）。排层在 wsp 之前：写作纸压它上面。
+   纸外的死区（桌面露出的书沿）点击 = 收纸见书（ui.ts bindOverview 死区分流）。 */
+.bz-diary-ov {
+  position: absolute; inset: 0; z-index: 4;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(58, 44, 24, .28);
+}
+/* 本层设了 display，就必须自己声明 `[hidden]`（与 .bz-diary-wsp[hidden] 十条同一个坑） */
+.bz-diary-ov[hidden] { display: none; }
+.bz-diary-ov-sheet {
+  position: relative;
+  width: min(520px, 86%);
+  max-height: 88%;
+  padding: 26px 30px 20px;
+  display: flex; flex-direction: column;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .4), transparent 30px),
+    linear-gradient(90deg, var(--bz-diary-paper), var(--bz-diary-paper-2));
+  box-shadow: inset 0 0 46px rgba(120, 90, 40, .1), 0 14px 34px -14px rgba(40, 26, 10, .55);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.bz-diary-ov-sheet::before {
+  content: ''; position: absolute; inset: 0;
+  background: var(--bz-diary-paper-noise); background-size: 180px;
+  opacity: .5; mix-blend-mode: multiply; pointer-events: none;
+}
+.bz-diary-ov-day { flex: none; }
+.bz-diary-ov-pace { flex: none; padding: 10px 2px 0; }
+.bz-diary-ov-detail { flex: 1 1 auto; padding: 6px 2px 0; }
+.bz-diary-ov-acts { flex: none; display: flex; flex-wrap: wrap; gap: 14px; padding-top: 14px; }
+.bz-diary-ov-act {
+  font-size: 16px; cursor: pointer; color: var(--bz-diary-ink-soft);
+  border-bottom: 1px dashed rgba(107, 95, 76, .6); padding-bottom: 1px; user-select: none;
+}
+.bz-diary-ov-act.bz-diary-ov-primary {
+  color: var(--bz-diary-seal-red); border-bottom-color: rgba(178, 58, 42, .6); font-size: 18px;
+}
+@media (hover: hover) {
+
+.bz-diary-ov-act:hover { opacity: .75; }
+}
+.bz-diary-ov-reveal {
+  flex: none; margin-top: 16px; align-self: center;
+  font-size: 13px; color: var(--bz-diary-ink-faint); letter-spacing: 2px;
+  cursor: pointer; user-select: none;
+  border-bottom: 1px dashed rgba(107, 95, 76, .35); padding-bottom: 2px;
+}
+@media (hover: hover) {
+
+.bz-diary-ov-reveal:hover { color: var(--bz-diary-ink-soft); }
+}
+/* 触屏档同书页：概览纸上没有输入件，长按不许被系统文本选择浮标掐住（issue 217 同款教训） */
+@media (pointer: coarse) {
+  .bz-diary-ov-day, .bz-diary-ov-pace, .bz-diary-ov-detail, .bz-diary-ov-acts, .bz-diary-ov-reveal {
+    user-select: none; -webkit-user-select: none;
+  }
+}
 /* 触屏档同书页：正文不许被系统文本选择浮标掐死长按（issue 217 同款教训）——
    但写作这一页**是**输入面，选择必须留着，故只对纸上的非输入件收回选择 */
 @media (pointer: coarse) {
@@ -1270,6 +1330,11 @@
   /* 「— 新的一页 —」跟着纸底边走：压着层高 70% 算，纸底边上 18px（层高 100% 时
      calc(30% + 18px) = 原 bottom: 18px 的同款关系）。 */
   .bz-diary-scene .bz-diary-wsp-pageno { bottom: calc(30% + 18px); }
+
+  /* ---------- 今日概览纸：窄屏顶锚摊纸（ADR-0307） ----------
+     铺满宽、限高七成：底下露出书页但点不动（.bz-diary-ov 仍整页盖住书页），
+     点死区或「收纸，翻书」即回书。纸内超长走自己的滚动。 */
+  .bz-diary-scene .bz-diary-ov-sheet { width: 100%; max-height: 70%; }
 }
 
 /* 扉页整页已废:书名/目录/印章那套随"目录改由书口索引抽纸承担"一并删掉,
