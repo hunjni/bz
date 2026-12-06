@@ -618,6 +618,7 @@ export function overviewDetailHTML(d: TodayDetail): string {
   if (d.checkTotal > 0) parts.push(chip('打卡', `${d.checkDone}/${d.checkTotal}`));
   for (const [tag, n] of d.types) parts.push(chip(tag, `${n} 笔`));
   if (d.activity > 0) parts.push(chip('行为', `${d.activity} 条`));
+  if (d.news > 0) parts.push(chip('新闻', `${d.news} 条`));
   if (d.links > 0) parts.push(chip('引用', d.links));
   return `<div class="bz-diary-ov-detail-row">${parts.join('')}</div>`;
 }

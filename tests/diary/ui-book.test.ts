@@ -2257,17 +2257,17 @@ describe('今日概览纸（ADR-0307）', () => {
     expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);
   });
 
-  it('主钮两态 + 明细动态清单：今天写过 → 「再记一笔」，明细有的才上纸（打卡/类型/行为）', async () => {
+  it('主钮两态 + 明细动态清单：今天写过 → 「再记一笔」，明细有的才上纸（打卡/类型/新闻）', async () => {
     const today = localDayKey();
     vault.files.set(
       `我的/日记/${today}.md`,
-      ['# 随笔', '', '**✍️ 09:30**', '写过一笔', '', '**🌙 22:10**', '又记了个梦', '', '# 日程规划', '', '## 代办事项', '', '- [x] 八段锦 1次', '- [ ] 做卫生', ''].join('\n')
+      ['# 随笔', '', '**✍️ 09:30**', '写过一笔', '', '**🌙 22:10**', '又记了个梦', '', '# 日程规划', '', '## 代办事项', '', '- [x] 八段锦 1次', '- [ ] 做卫生', '', '# 新闻联播内容记录', '', '## 财经', '', '- [某新闻](https://a.example/x) —— 摘要', ''].join('\n')
     );
     const c = await openBook();
     await vi.waitFor(() => expect(q('[data-ov="write"]').textContent).toBe('再记一笔'));
     await vi.waitFor(() =>
-      expect(qa('.bz-diary-ov-chip').map((el) => el.textContent)).toEqual(['打卡1/2', '随笔1 笔', '梦1 笔'])
-    ); // 有的才上纸：打卡 1/2 + 类型跟贴纸清单序；行为/引用为 0 不出现
+      expect(qa('.bz-diary-ov-chip').map((el) => el.textContent)).toEqual(['打卡1/2', '随笔1 笔', '梦1 笔', '新闻1 条'])
+    ); // 有的才上纸：打卡 1/2 + 类型跟贴纸清单序 + 新闻单行；行为/引用为 0 不出现
     q('[data-ov="write"]').click(); // 「再记一笔」= 沿用上一张贴纸摊纸
     expect(q('.bz-diary-wsp').hidden).toBe(false);
     expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);

@@ -27,6 +27,8 @@ const REVIEW_SECTION = bare(REVIEW_HEADING);
 const ACTIVITY_SECTION = bare(ACTIVITY_HEADING);
 const TODO_SECTION = bare(TODO_HEADING);
 const REVIEW_TAG = '触动点'; // 「# 当日触动点」节对应的贴纸名（节名带「当日」前缀，标签不带）
+/** 本库约定：新闻联播手记小节（日记模板骨架自带，新闻记录工作流往里追加单行条目，ADR-0307 决策 4 补记） */
+const NEWS_SECTION = '新闻联播内容记录';
 /** 股票小节/标签名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
 const STOCK_TAG = bare(sectionForTags(['股票']) ?? '# 股票');
 
@@ -45,6 +47,8 @@ export interface DayFileScan {
   typeCounts: Record<string, number>;
   /** `# 日常行为记录` 行数（快录 `- N.` 与备忘录投影 `- [x] N.` 同计） */
   activityRows: number;
+  /** `# 新闻联播内容记录` 单行条目数（新闻记录工作流追加的 `- [标题](链接)` 行） */
+  newsItems: number;
   /** 日文件里的 `[[双链]]` 目标（剥别名后去重） */
   links: string[];
   /** 「## 代办事项」checkbox：已勾 / 总数（Q9 口径：勾了 5 个共 10 个 = `5/10`） */
@@ -78,6 +82,7 @@ export function scanDayFile(raw: string): DayFileScan {
     blocks: 0,
     typeCounts: {},
     activityRows: 0,
+    newsItems: 0,
     links: [],
     checkDone: 0,
     checkTotal: 0,
@@ -103,6 +108,7 @@ export function scanDayFile(raw: string): DayFileScan {
       continue;
     }
     if (h1 === ACTIVITY_SECTION && ACTIVITY_ROW_RE.test(line)) out.activityRows++;
+    if (h1 === NEWS_SECTION && /^\s*-\s+\[/.test(line)) out.newsItems++;
     if (h2 === TODO_SECTION) {
       const cb = CHECKBOX_RE.exec(line);
       if (cb) {
@@ -116,9 +122,9 @@ export function scanDayFile(raw: string): DayFileScan {
   return out;
 }
 
-/** 这天算「写过」吗：亲手块 / 行为行 / 双链，任一即算（镜像勾选与空骨架天然不在数里） */
+/** 这天算「写过」吗：亲手块 / 行为行 / 新闻联播单行 / 双链，任一即算（镜像勾选与空骨架天然不在数里） */
 export function dayWrittenFromScan(scan: DayFileScan): boolean {
-  return scan.blocks > 0 || scan.activityRows > 0 || scan.links.length > 0;
+  return scan.blocks > 0 || scan.activityRows > 0 || scan.newsItems > 0 || scan.links.length > 0;
 }
 
 /* ---------- 节奏三行（`写过/总天数-应到`） ---------- */
@@ -187,6 +193,8 @@ export interface TodayDetail {
   types: [string, number][];
   /** 行为记录条数（快录 + 备忘录投影；0 → 不上纸） */
   activity: number;
+  /** 新闻联播单行条目数（0 → 不上纸） */
+  news: number;
   /** 引用双链数（0 → 不上纸） */
   links: number;
 }
@@ -218,6 +226,7 @@ export function combineTodayDetail(
     checkTotal: scan?.checkTotal ?? 0,
     types,
     activity: scan?.activityRows ?? 0,
+    news: scan?.newsItems ?? 0,
     links: scan?.links.length ?? 0,
   };
 }

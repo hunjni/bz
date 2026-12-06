@@ -4047,8 +4047,8 @@ export class DiaryAppController {
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       const todayEntries = this.entries.filter((e) => e.kind === 'diary' && e.date === today);
       this.ovDetailEl.innerHTML = overviewDetailHTML(combineTodayDetail(scan, todayEntries));
-      /* 主钮两态：今天写过日记（落笔块或条目）→ 「再记一笔」沿用上一张贴纸；否则「写日记」白纸起 */
-      this.ovWriteAgain = (scan?.blocks ?? 0) > 0 || todayEntries.length > 0;
+      /* 主钮两态：今天写过日记（落笔块/新闻联播单行或条目）→ 「再记一笔」沿用上一张贴纸；否则「写日记」白纸起 */
+      this.ovWriteAgain = (scan?.blocks ?? 0) > 0 || (scan?.newsItems ?? 0) > 0 || todayEntries.length > 0;
       if (this.ovWriteEl) this.ovWriteEl.textContent = this.ovWriteAgain ? '再记一笔' : '写日记';
     } catch (e) {
       console.error('概览统计失败:', e);
