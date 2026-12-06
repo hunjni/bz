@@ -942,7 +942,7 @@ describe('loadWallEntries：坏符号链接目录的索引兜底（真库实况�
       adapter?: { list: (p: string) => Promise<unknown> };
       list?: (p: string) => Promise<unknown>;
     };
-    const listHost = vaultAny.adapter ?? vaultAny;
+    const listHost = (vaultAny.adapter ?? vaultAny) as { list: (p: string) => Promise<unknown> };
     const origList = listHost.list.bind(listHost);
     listHost.list = (p: string) =>
       p === '我的/娱乐'

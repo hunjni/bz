@@ -62,6 +62,7 @@ import {
   prewarmDiary,
   unloadDiary,
 } from './diary';
+import { ensureBookshelfReviewMirror, unloadBookshelfReviewMirror } from './bookshelf/review-mirror';
 import { applyDirectories } from './diary/config';
 import { openFavoritesPanel, addFavoriteItem, unloadFavorites } from './favorites';
 // 脸谱（people 域，issue 435/ADR-0191：留痕导出的微信聊天 → AI 提炼脸谱；原文不落盘）
@@ -682,6 +683,8 @@ export default class BzPlugin extends Plugin {
       ensureDiaryEditorMenu(this);
       // 完成情况跟踪镜像（ADR-0296）：打开日记即对账同日期计划打卡 + 启动对今天对一次
       ensureDiaryPlanMirror(this);
+      // 书评镜像（ADR-0308）：我的/书籍 手记书评单向回流书库 bookReview + 启动跑一轮
+      ensureBookshelfReviewMirror(this);
       // 编辑器右键「加入/移出/批量加入复习计划」（自 bz fork 移植，票 321 同款挂点）
       ensureReviewEditorMenu(this);
       // 复习双链徽章（ADR-0298）：阅读视图里给指向复习条目的双链挂阶段/轮次小字。
@@ -774,6 +777,8 @@ export default class BzPlugin extends Plugin {
     unloadDiary();
     // 完成情况跟踪镜像（ADR-0296）：收尾打开监听的去抖定时器（事件本身 registerEvent 已摘）
     unloadDiaryPlanMirror();
+    // 书评镜像（ADR-0308）：收尾去抖定时器
+    unloadBookshelfReviewMirror();
     unloadBelongings();
     unloadFavorites();
     // 脸谱本（people 域，issue 435）：面板 overlay 摘除 + ESC 层注销
