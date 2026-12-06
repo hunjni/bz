@@ -22024,6 +22024,497 @@ canvas { display: block; }
     font-size: 13px;
   }
 }
+/* 新闻记录（newslog 域，ADR-0309）样式源。
+ * 结构：全屏面板（.bz-newslog-panel，移动端根挂 .bz-panel-mtop）/ 头行 / 六类分组 /
+ * 条目行 / 吸底动作条 / 收集弹窗（578）。
+ * 颜色一律走 core 样式库变量；滚动条只用 UA 原生（禁 thin / 禁自绘 thumb）。 */
+
+/* ── 面板壳 ── */
+.bz-newslog-panel {
+  width: min(760px, calc(100vw - 32px));
+  height: min(720px, 82vh);
+  padding: 0;
+  overflow: hidden;
+}
+
+.bz-newslog-panel > .bz-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.bz-newslog {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  color: var(--text-normal);
+}
+
+@media (max-width: 768px) {
+  .bz-newslog-panel {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    height: var(--bz-vvh, 100vh);
+    max-width: none !important;
+    max-height: none;
+    border: none;
+    border-radius: 0;
+  }
+}
+
+/* ── 头行 ── */
+.bz-newslog-head {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bz-newslog-titlebox {
+  min-width: 0;
+}
+
+.bz-newslog-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.bz-newslog-meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bz-newslog-head-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.bz-newslog-refresh,
+.bz-newslog-settings,
+.bz-newslog-close {
+  font-size: 13px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+/* 关闭钮常驻（移动端真全屏后遮罩不可点，没有它手机上关不掉） */
+.bz-newslog-close {
+  padding: 4px 10px;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.bz-newslog-refresh:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ── 主体：唯一滚动区 ── */
+.bz-newslog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 20px 16px;
+  overscroll-behavior: contain;
+}
+
+.bz-newslog-empty {
+  padding: 48px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ── 分组 ── */
+.bz-newslog-group {
+  margin-top: 14px;
+}
+
+.bz-newslog-group:first-child {
+  margin-top: 6px;
+}
+
+.bz-newslog-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 2px 8px;
+  border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.bz-newslog-group-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.bz-newslog-group-count {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* ── 条目 ── */
+.bz-newslog-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.bz-newslog-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+  cursor: pointer;
+}
+
+.bz-newslog-item.is-selected {
+  background: var(--background-modifier-hover);
+  border-radius: 6px;
+}
+
+.bz-newslog-check {
+  flex: none;
+  margin-top: 4px;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.bz-newslog-item:last-child {
+  border-bottom: none;
+}
+
+.bz-newslog-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bz-newslog-item-title {
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 500;
+  color: var(--text-normal);
+}
+
+.bz-newslog-item-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bz-newslog-item-sum {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.bz-newslog-item-link {
+  flex: none;
+  align-self: center;
+  font-size: 12px;
+  color: var(--text-accent);
+  text-decoration: none;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.bz-newslog-item-acts {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.bz-newslog-collect-one {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bz-newslog-collected {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--text-accent);
+  border: 1px solid var(--interactive-accent);
+}
+
+/* ── 吸底动作条 ── */
+.bz-newslog-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 10px 20px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--background-modifier-border);
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--bz-surface-3, var(--background-primary));
+}
+
+.bz-newslog-count {
+  margin-right: auto;
+}
+
+.bz-newslog-write {
+  font-size: 13px;
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  cursor: pointer;
+}
+
+.bz-newslog-write:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 已过滤提示（已在日记中的候选） */
+.bz-newslog-note {
+  padding: 6px 2px 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+/* ── 收集到日常收集：批量按钮 + 弹窗（578） ── */
+.bz-newslog-collect-batch {
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+.bz-newslog-dialog .bz-newslog-collect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bz-newslog-collect-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.bz-newslog-collect-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  max-height: 3.2em;
+  overflow: hidden;
+}
+
+.bz-newslog-collect-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.bz-newslog-collect-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.bz-newslog-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.bz-newslog-chip.is-on {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-collect-reason {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+  font-family: var(--font-text);
+  line-height: 1.5;
+}
+
+.bz-newslog-collect-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.bz-newslog-collect-cancel,
+.bz-newslog-collect-ok {
+  font-size: 13px;
+  padding: 6px 14px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.bz-newslog-collect-cancel {
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+}
+
+.bz-newslog-collect-ok {
+  border: 1px solid var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-collect-ok:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ── 设置：新闻源编辑器（579） ── */
+.bz-newslog-src-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.bz-newslog-src-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.bz-newslog-src-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(140px, 2fr) 92px auto auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.bz-newslog-src-row input[type="text"],
+.bz-newslog-src-row select {
+  min-width: 0;
+  font-size: 12px;
+  padding: 3px 6px;
+}
+
+.bz-newslog-src-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.bz-newslog-src-del {
+  border: 1px solid var(--background-modifier-border);
+  background: transparent;
+  color: var(--text-muted);
+  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.bz-newslog-src-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bz-newslog-src-add,
+.bz-newslog-src-restore,
+.bz-newslog-src-save {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-normal);
+}
+
+.bz-newslog-src-save {
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.bz-newslog-src-hint {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+@media (max-width: 560px) {
+  .bz-newslog-src-row {
+    grid-template-columns: 1fr 1fr;
+  }
+  .bz-newslog-src-url {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 触屏粘滞防护（核心范式）：所有 :hover 只在真鼠标环境生效 */
+@media (hover: hover) {
+  .bz-newslog-refresh:hover:not(:disabled),
+  .bz-newslog-settings:hover,
+  .bz-newslog-close:hover,
+  .bz-newslog-collect-one:hover,
+  .bz-newslog-item-link:hover,
+  .bz-newslog-write:hover:not(:disabled),
+  .bz-newslog-collect-batch:hover:not(:disabled),
+  .bz-newslog-src-del:hover {
+    border-color: var(--interactive-accent);
+    color: var(--interactive-accent);
+  }
+
+  .bz-newslog-item-link:hover {
+    background: var(--background-modifier-hover);
+  }
+
+  .bz-newslog-write:hover:not(:disabled) {
+    opacity: 0.9;
+  }
+
+  .bz-newslog-src-del:hover {
+    border-color: var(--text-error);
+    color: var(--text-error);
+  }
+}
 /* ==================== 游戏库域样式（src/gameshelf/styles.css）v3 ====================
    方向 = V1 海报墙落域（2026-09-17 用户点版）：门面 hero + 工具行 + 封面网格 + 数据统计面板
    + 全量详情弹窗。2026-09-18（issue 378）：头行退役，大海报顶到面板顶，常驻操作 = 右上角
