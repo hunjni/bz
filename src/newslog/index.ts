@@ -18,6 +18,12 @@ export {
 export type { NewsCategory, NewsSource, NewsItem, NewslogCache } from './data';
 export { plainText, toNewsItem, buildCandidates, fetchFromSources, createNewsHttpGet } from './fetch';
 export type { NewsHttpGet, SourceFetchResult, FetchRoundResult } from './fetch';
+export {
+  NEWS_HEADING, NEWS_SECTION_TITLE, locateNewsSection, diaryKeyOf,
+  collectDiaryNewsKeys, newsDiaryLine, appendNewsToDiary,
+  readExistingNewsKeys, writeNewsToDiary,
+} from './diary-write';
+export type { AppendNewsResult, DiaryWriteResult } from './diary-write';
 
 /** 命令入口：打开新闻记录面板 */
 export function openNewslog(): void {

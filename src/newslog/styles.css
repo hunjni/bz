@@ -148,6 +148,20 @@
   gap: 12px;
   padding: 10px 2px;
   border-bottom: 1px solid var(--background-modifier-border-hover, var(--background-modifier-border));
+  cursor: pointer;
+}
+
+.bz-newslog-item.is-selected {
+  background: var(--background-modifier-hover);
+  border-radius: 6px;
+}
+
+.bz-newslog-check {
+  flex: none;
+  margin-top: 4px;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
 }
 
 .bz-newslog-item:last-child {
@@ -205,4 +219,34 @@
   font-size: 12px;
   color: var(--text-muted);
   background: var(--bz-surface-3, var(--background-primary));
+}
+
+.bz-newslog-count {
+  margin-right: auto;
+}
+
+.bz-newslog-write {
+  font-size: 13px;
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: 1px solid var(--interactive-accent);
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  cursor: pointer;
+}
+
+.bz-newslog-write:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.bz-newslog-write:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 已过滤提示（已在日记中的候选） */
+.bz-newslog-note {
+  padding: 6px 2px 2px;
+  font-size: 11px;
+  color: var(--text-faint);
 }
