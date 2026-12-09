@@ -147,3 +147,46 @@ describe('改支付方式/账户（ADR-0310）', () => {
     expect(ui).toContain("isIncome ? '收入进账的账户（差额自动搬）' : '即时支付的实际扣款账户（差额自动搬）；延迟扣款时 = 默认扣款账户'");
   });
 });
+
+/* 2026-12-09 用户要求：今日花了多少钱 + 本月总汇总——hero 补「今日支出」、
+ * 「本月消费」卡标题带总额、录入弹窗金额下方今日已花动态预览行 */
+describe('今日支出与本月总汇总（2026-12-09 用户要求）', () => {
+  it('总览 hero 有「今日支出」，排在「本月支出」前面（时间范围由近到远），口径 = sumSpendOnDay', () => {
+    expect(ui).toContain('const todaySpend = sumSpendOnDay(data.records, today)');
+    expect(ui).toContain('今日支出</span>');
+    const todayIdx = ui.indexOf('今日支出</span>');
+    const monthIdx = ui.indexOf('本月支出</span>');
+    expect(todayIdx).toBeGreaterThan(-1);
+    expect(monthIdx).toBeGreaterThan(todayIdx);
+  });
+
+  it('「本月消费」卡标题旁带总额（紧贴标题靠左，2026-12-09 用户拍板；total > 0 才出，空月不出 ¥0）；样式落地', () => {
+    expect(ui).toContain('本月消费${month.total > 0');
+    expect(ui).toContain('bz-acc-card-amt');
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).toMatch(/\.bz-acc-card-amt \{[^}]*font-weight: 700;/);
+    expect(css).not.toMatch(/\.bz-acc-card-amt \{[^}]*margin-left/);
+  });
+
+  it('手机端 hero 数字组靠左重排（flex-end 只留给桌面分角，2026-12-09 用户拍板）', () => {
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).toMatch(/\.bz-acc-hero-side \{ margin-left: 0; gap: 18px; justify-content: flex-start; \}/);
+  });
+
+  it('录入弹窗金额下方有今日已花预览行：随金额/日期实时重算，补记历史不计本笔；样式落地', () => {
+    expect(ui).toContain("todayHint.className = 'bz-acc-today-hint'");
+    // 「含本笔」只在金额有效且日期=今天时出现（补记历史不算今天花的）
+    expect(ui).toContain('const withThis = Number.isFinite(amt) && amt > 0 && dateInp.value === today');
+    expect(ui).toContain('今日已花 ${money(base + amt)} · ${baseCount + 1} 笔（含本笔 ${money(amt)}）');
+    expect(ui).toContain('今日已花 ${money(base)} · ${baseCount} 笔');
+    // 预览行挂在金额与日期之间（append 顺序在两个 uiField 之间）
+    expect(ui.indexOf('box.appendChild(todayHint)')).toBeGreaterThan(ui.indexOf("uiField({ label: '金额', control: amountInp })"));
+    expect(ui.indexOf('box.appendChild(todayHint)')).toBeLessThan(ui.indexOf("uiField({ label: '日期（可补记）', control: dateInp })"));
+    // 金额与日期变化都重算
+    expect(ui).toContain("amountInp.addEventListener('input', syncTodayHint)");
+    expect(ui).toContain("dateInp.addEventListener('input', syncTodayHint)");
+    expect(ui).toContain("dateInp.addEventListener('change', syncTodayHint)");
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).toContain('.bz-acc-today-hint');
+  });
+});

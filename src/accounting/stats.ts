@@ -209,6 +209,15 @@ export function sumSpendOnDay(records: AccountingRecord[], day: string): number 
   return sum;
 }
 
+/** 某消费日的支出笔数（口径与 sumSpendOnDay 同源；录入弹窗「今日已花」预览行用） */
+export function countSpendOnDay(records: AccountingRecord[], day: string): number {
+  let n = 0;
+  for (const r of records ?? []) {
+    if (isCountable(r) && r.category === '支出' && !isInvestmentRecord(r) && spendDayOf(r) === day) n++;
+  }
+  return n;
+}
+
 /** 某消费月（'YYYY-MM'）的支出合计 */
 export function sumSpendInMonth(records: AccountingRecord[], yearMonth: string): number {
   let sum = 0;

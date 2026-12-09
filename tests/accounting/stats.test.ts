@@ -10,6 +10,7 @@ import {
   monthSpendByChannel,
   sumSpendOnDay,
   sumSpendInMonth,
+  countSpendOnDay,
   countActionDay,
   aggregateByActionDay,
   recentRecords,
@@ -109,6 +110,12 @@ describe('消费面（发生日口径）', () => {
     expect(sumSpendOnDay(records, '2026-11-02')).toBeCloseTo(12); // 7+5，投资买入（7000）不算消费
     expect(sumSpendInMonth(records, '2026-11')).toBeCloseTo(24.5);
     expect(sumSpendInMonth(records, '2026-10')).toBeCloseTo(100);
+  });
+
+  it('countSpendOnDay：笔数与 sumSpendOnDay 同口径（收入/投资/撤销/跨日都不计）', () => {
+    expect(countSpendOnDay(records, '2026-11-01')).toBe(2);
+    expect(countSpendOnDay(records, '2026-11-02')).toBe(2); // 投资买入不算
+    expect(countSpendOnDay(records, '2026-10-31')).toBe(1);
   });
 
   it('本月消费按资金账户分；缺渠道归「未记账户」；降序', () => {

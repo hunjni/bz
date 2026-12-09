@@ -61,6 +61,8 @@ import {
   monthSpendByChannel,
   recentRecords,
   recordAmount,
+  sumSpendOnDay,
+  countSpendOnDay,
   stockAccountOf,
   stockDetailStats,
   spendBreakdown,
@@ -270,10 +272,13 @@ function panelHtml(): string {
 function contentHtml(data: AccountingData, legacyExists: boolean): string {
   const { rows, total } = accountRows(data);
   const pending = pendingGroups(data.pendingDeductions);
-  const ym = todayKey().slice(0, 7);
+  const today = todayKey();
+  const ym = today.slice(0, 7);
   const month = monthSpendByChannel(data.records, ym);
+  // 今日支出（2026-12-09 用户要求）：hero 与快照卡「今日消费」同口径（消费发生日、剔投资、cancelled 不计）
+  const todaySpend = sumSpendOnDay(data.records, today);
   // 年度汇总（2026-11-28 用户要求）：今年支出 / 今年结余（差额法投资口径与汇总页一致）
-  const year = spendBreakdown(data, todayKey().slice(0, 4));
+  const year = spendBreakdown(data, today.slice(0, 4));
   const yearBalance = year.income - year.total;
   // 流水卡：全部非撤销流水按月分组、卡内滚动（2026-11-28 用户要求，不再截 8 条）
   const recent = recentRecords(data.records, 10000);
@@ -355,6 +360,7 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
     <div class="bz-acc-hero-side">
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">今年支出</span><span class="bz-acc-hero-num">${esc(money(year.total))}</span></div>
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">今年结余（收入−支出）</span><span class="bz-acc-hero-num" style="color: var(--bz-${yearBalance >= 0 ? 'success' : 'error'}, ${yearBalance >= 0 ? '#3aa657' : '#d05a5a'})">${esc(`${yearBalance >= 0 ? '+' : '−'}${money(Math.abs(yearBalance))}`)}</span></div>
+      <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">今日支出</span><span class="bz-acc-hero-num">${esc(money(todaySpend))}</span></div>
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">本月支出</span><span class="bz-acc-hero-num">${esc(money(month.total))}</span></div>
       <div class="bz-acc-hero-item"><span class="bz-acc-hero-label">待扣款</span><span class="bz-acc-hero-num">${pending.count ? esc(money(pending.total)) : '—'}</span></div>
     </div>
@@ -369,7 +375,7 @@ function contentHtml(data: AccountingData, legacyExists: boolean): string {
       ${pendingHtml}
     </div>
     <div class="bz-acc-card">
-      <div class="bz-acc-card-title">本月消费</div>
+      <div class="bz-acc-card-title">本月消费${month.total > 0 ? `<span class="bz-acc-card-amt">${esc(money(month.total))}</span>` : ''}</div>
       ${monthHtml}
     </div>
     <div class="bz-acc-card">
@@ -617,6 +623,26 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   box.appendChild(uiField({ label: '金额', control: amountInp }));
 
   const dateInp = uiInput({ type: 'date', value: today });
+
+  // 今日已花预览（2026-12-09 用户要求）：随金额实时算「含本笔」后的今日支出；
+  // 补记历史日期不计本笔（那是那天花的，不是今天）。口径 = sumSpendOnDay（消费发生日）。
+  const todayHint = document.createElement('div');
+  todayHint.className = 'bz-acc-today-hint';
+  const syncTodayHint = (): void => {
+    const base = sumSpendOnDay(data.records, today);
+    const baseCount = countSpendOnDay(data.records, today);
+    const amt = Number(amountInp.value);
+    const withThis = Number.isFinite(amt) && amt > 0 && dateInp.value === today;
+    todayHint.textContent = withThis
+      ? `今日已花 ${money(base + amt)} · ${baseCount + 1} 笔（含本笔 ${money(amt)}）`
+      : `今日已花 ${money(base)} · ${baseCount} 笔`;
+  };
+  box.appendChild(todayHint); // 挂在金额与日期之间（append 顺序 = DOM 位置，与声明顺序无关）
+  syncTodayHint();
+  amountInp.addEventListener('input', syncTodayHint);
+  dateInp.addEventListener('input', syncTodayHint);
+  dateInp.addEventListener('change', syncTodayHint);
+
   box.appendChild(uiField({ label: '日期（可补记）', control: dateInp }));
 
   const catHost = document.createElement('div');
