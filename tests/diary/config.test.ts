@@ -2,6 +2,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
   applyDirectories,
+  applyPinnedFirst,
   buildTagMaps,
   bookDirectory,
   DIARY_DIRECTORY,
@@ -9,11 +10,14 @@ import {
   LETTER_DIRECTORY,
   movieDirectory,
   getParentPrimaryTag,
+  getPinnedTags,
   getSortedTagsForAddDialog,
   getSubTagsOfPrimary,
   getTagEmoji,
   isSubTag,
   isTagOwnedSection,
+  loadTagsConfig,
+  normalizeTagsConfig,
   resetTagsConfig,
   sectionForTags,
   tagToEmojiMap,
@@ -92,6 +96,98 @@ describe('标签自带小节（ADR-0302）', () => {
     expect(sectionForTags(['日记'])).toBeNull();
     expect(isTagOwnedSection('# 股票')).toBe(true);
     expect(isTagOwnedSection('# 随笔')).toBe(false);
+  });
+});
+
+describe('置顶（2026-12-09）：股票/随笔默认置顶 + 前置分区', () => {
+  beforeEach(() => {
+    resetTagsConfig();
+  });
+
+  it('默认置顶标签 = 随笔、股票（配置序）', () => {
+    expect(getPinnedTags()).toEqual(['随笔', '股票']);
+  });
+
+  it('applyPinnedFirst：置顶恒居最前、其余保持传入序', () => {
+    // 频次排序后的任意序：置顶两个提出去，剩下原序不动
+    const sorted = ['骑行', '梦', '股票', '代码', '随笔', '日记'];
+    expect(applyPinnedFirst(sorted)).toEqual(['随笔', '股票', '骑行', '梦', '代码', '日记']);
+  });
+
+  it('applyPinnedFirst：无置顶（全取消）返回原数组', async () => {
+    const { setSettingsProvider } = await import('../../src/core/settings-provider');
+    setSettingsProvider(() => ({ diaryTags: { 梦: { emoji: '🌙' } } }) as any);
+    loadTagsConfig();
+    expect(getPinnedTags()).toEqual([]);
+    const sorted = ['骑行', '梦', '代码'];
+    expect(applyPinnedFirst(sorted)).toEqual(sorted);
+    resetTagsConfig();
+  });
+
+  it('置顶不影响 getSortedTagsForAddDialog 原序（概览口径不动）', () => {
+    const sorted = getSortedTagsForAddDialog();
+    // 概览/旧弹窗走原函数时股票仍在配置序位（代码后、做饭前），不因置顶提前
+    expect(sorted.indexOf('股票')).toBeGreaterThan(sorted.indexOf('代码'));
+    expect(sorted.indexOf('股票')).toBeLessThan(sorted.indexOf('做饭'));
+  });
+});
+
+describe('自定义标签集合（2026-12-09）：加载/规范化/落盘', () => {
+  beforeEach(() => {
+    resetTagsConfig();
+  });
+
+  it('normalizeTagsConfig：过滤脏数据，缺 emoji/空名剔除', () => {
+    const cfg = normalizeTagsConfig({
+      新标签: { emoji: '🆕', pinned: true },
+      坏名: { emoji: '' },
+      '  ': { emoji: '❌' },
+      nonObject: '字符串',
+      二级: { emoji: '📂', subTags: [{ tag: '叶子', emoji: '🌿' }, { tag: '', emoji: '❌' }], section: '  # 小节  ' },
+    })!;
+    expect(cfg['新标签']).toEqual({ emoji: '🆕', pinned: true });
+    expect(cfg['坏名']).toBeUndefined();
+    expect(cfg['  ']).toBeUndefined();
+    expect(cfg['nonObject']).toBeUndefined();
+    // 有效二级 + 小节 trim；坏二级剔除
+    expect(cfg['二级'].subTags).toEqual([{ tag: '叶子', emoji: '🌿' }]);
+    expect(cfg['二级'].section).toBe('# 小节');
+  });
+
+  it('normalizeTagsConfig：空/全脏返回 null（回落默认）', () => {
+    expect(normalizeTagsConfig(undefined)).toBeNull();
+    expect(normalizeTagsConfig({})).toBeNull();
+    expect(normalizeTagsConfig('字符串')).toBeNull();
+    expect(normalizeTagsConfig([1, 2])).toBeNull();
+    expect(normalizeTagsConfig({ 坏: { emoji: '' } })).toBeNull();
+  });
+
+  it('loadTagsConfig：自定义清单生效（emoji 映射随之重建），缺失回落默认', async () => {
+    const { setSettingsProvider } = await import('../../src/core/settings-provider');
+    setSettingsProvider(() => ({ diaryTags: { 新标签: { emoji: '🆕' }, 随笔: { emoji: '✍️', pinned: true }, 股票: { emoji: '📈', section: '# 股票', pinned: false } } }) as any);
+    loadTagsConfig();
+    expect(getTagEmoji('新标签')).toBe('🆕');
+    expect(getSortedTagsForAddDialog()).toContain('新标签');
+    // 自定义里股票取消置顶 → 置顶只剩随笔
+    expect(getPinnedTags()).toEqual(['随笔']);
+    // 缺失回落默认
+    setSettingsProvider(() => ({}) as any);
+    loadTagsConfig();
+    expect(getSortedTagsForAddDialog()).not.toContain('新标签');
+    expect(getPinnedTags()).toEqual(['随笔', '股票']);
+    resetTagsConfig();
+  });
+
+  it('commitTagsConfig：写设置键 + 重载运行时（含 emoji 映射）', async () => {
+    const { setSettingsProvider } = await import('../../src/core/settings-provider');
+    const holder: Record<string, unknown> = {};
+    setSettingsProvider(() => holder as any);
+    await (await import('../../src/diary/config')).commitTagsConfig({ 我的: { emoji: '🧪', pinned: true } });
+    expect(holder.diaryTags).toEqual({ 我的: { emoji: '🧪', pinned: true } });
+    expect(getPinnedTags()).toEqual(['我的']);
+    expect(getTagEmoji('我的')).toBe('🧪');
+    expect(getSortedTagsForAddDialog()).toEqual(['我的']); // 加密不进入，自定清单无其他标签
+    resetTagsConfig();
   });
 });
 

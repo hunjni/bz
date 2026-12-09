@@ -28,6 +28,7 @@ import { uiBtn } from '../../core/ui/button';
 import {
   DIARY_DIRECTORY,
   getSortedTagsForAddDialog,
+  applyPinnedFirst,
   getTagEmoji,
   getParentPrimaryTag,
   isSubTag,
@@ -250,9 +251,9 @@ export function openAddDialog(opts?: { yearRange?: { min: number; max: number };
   addDialogUi = { mask, popup, close };
   bindFormSubmit(popup, () => void saveNewEntry()); // 效率#2：Ctrl+Enter / 单行 input 回车提交
 
-  // 1. 刷新类型按钮（频次前置排序）
+  // 1. 刷新类型按钮（置顶前置 + 频次前置排序：股票/随笔恒居最前，其余按使用频次）
   // ----- 不预选任何标签（用户确认：默认全部加载，不选择任何标签） -----
-  renderTagOptions(typeContainer, sortTagsByUsage(getSortedTagsForAddDialog()), new Set());
+  renderTagOptions(typeContainer, applyPinnedFirst(sortTagsByUsage(getSortedTagsForAddDialog())), new Set());
   motionSheetDialog(popup); // 动效层：纸页展开 + 章签摆上（须在章签渲染后调用，壳归 core 不动）
 
   // 2. 设置日期时间默认值（一致#7：日期键走 core localDayKey 单源）

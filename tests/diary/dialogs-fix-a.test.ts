@@ -151,16 +151,21 @@ describe('效率#1：标签过滤 + 频次前置 + sticky 底栏', () => {
     expect(addPopup()!.querySelector('.bz-diary-tag-filter')).toBeNull();
   });
 
-  it('chip 按使用频次前置（diary:entry-added 域事件历史）；无历史保持原序', () => {
+  it('chip 置顶前置 + 按使用频次前置（diary:entry-added 域事件历史）；无历史置顶恒首', () => {
     const firstOf = () => document.querySelector<HTMLElement>('#add-diary-type-container .diary-tag-selector-btn')!.dataset.tag;
+    const tagsOf = () =>
+      [...document.querySelectorAll<HTMLElement>('#add-diary-type-container .diary-tag-selector-btn')].map((el) => el.dataset.tag!);
     openWriteDialog();
-    const baseline = firstOf(); // 无历史 = 配置原序首位（默认表为「日记」）
-    expect(baseline).toBe('日记');
+    const baseline = tagsOf(); // 无历史：置顶（随笔/股票）恒居最前，其余按配置原序
+    expect(baseline.slice(0, 2)).toEqual(['随笔', '股票']);
+    expect(baseline[2]).toBe('日记'); // 置顶之后的配置原序首位仍是「日记」
     addMask()!.dispatchEvent(new MouseEvent('click', { bubbles: true })); // 无输入直接收，清场
     expect(addMask()).toBeNull();
     emitDomainEvent('diary:entry-added', { date: '2024-01-01', time: '10:00', tags: ['骑行'], content: '' });
     openWriteDialog();
-    expect(firstOf()).toBe('骑行'); // 用过的前置（默认序中骑行不在首位）
+    const after = tagsOf();
+    expect(after.slice(0, 2)).toEqual(['随笔', '股票']); // 置顶不被频次挤掉
+    expect(after[2]).toBe('骑行'); // 用过的在置顶之后前置（默认序中骑行不在次位）
   });
 
   it('sticky 底栏：保存/取消在滚动区外常驻（结构 + CSS 守卫）', () => {

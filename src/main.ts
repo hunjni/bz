@@ -66,7 +66,7 @@ import {
   unloadDiary,
 } from './diary';
 import { ensureBookshelfReviewMirror, unloadBookshelfReviewMirror } from './bookshelf/review-mirror';
-import { applyDirectories } from './diary/config';
+import { applyDirectories, loadTagsConfig } from './diary/config';
 import { openFavoritesPanel, addFavoriteItem, unloadFavorites } from './favorites';
 // 脸谱（people 域，issue 435/ADR-0191：留痕导出的微信聊天 → AI 提炼脸谱；原文不落盘）
 import { openPeople, importWechat, unloadPeople } from './people';
@@ -358,9 +358,10 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
  *  免得命令表加一条忘了同步第二处。 */
 const isSmartcatCommand = (id: string): boolean => id.startsWith('bz-smartcat-');
 
-/** 应用日记本设置到运行时常量（目录唯一真理跨域化：影视/书库由 diary/config 内部跨域解析） */
+/** 应用日记本设置到运行时常量（目录唯一真理跨域化：影视/书库由 diary/config 内部跨域解析；标签集合加载同处） */
 export function applyDiarySettingsToRuntime(s: BzSettings) {
   applyDirectories(s);
+  loadTagsConfig();
 }
 
 export default class BzPlugin extends Plugin {

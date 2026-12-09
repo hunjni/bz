@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setApp, getApp } from '../../src/core/app';
 import { localDayKey } from '../../src/core/ui/str';
-import { applyDirectories } from '../../src/diary/config';
+import { applyDirectories, resetTagsConfig } from '../../src/diary/config';
 import { serializeDiaryEntryFile } from '../../src/core/diary-format';
 import { MockVault, mockAppWithVault } from '../mock-vault';
 import { resetObsidianMocks, clearNotices, getNoticeMessages, hasNotice, Platform } from '../mock-obsidian-entry';
@@ -2299,3 +2299,81 @@ describe('今日概览纸（ADR-0307）', () => {
   });
 });
 
+// ============================================================
+//  标签管理入口（2026-12-09，票③）：写作内页 ⚙ 标签 → 管理弹窗
+//  增删/置顶/小节即时落盘 + 贴纸即时刷新。标签表变更须重置（本 describe 自管）。
+// ============================================================
+
+describe('标签管理入口（2026-12-09，票③）', () => {
+  beforeEach(() => {
+    resetTagsConfig();
+  });
+  afterEach(() => {
+    resetTagsConfig();
+  });
+
+  const manageBtn = () => q('.bz-diary-wsp-tagmanage');
+  const managerRows = () => qa('.bz-diary-tags-manage-row');
+  const chipTags = () => qa('.bz-diary-wsp-chip').map((el) => el.dataset.tag || '');
+
+  it('写作内页有管理入口；点开弹窗列全标签（含股票/随笔、不含加密），置顶两个默认勾选', async () => {
+    const c = await openBook();
+    await openWritePage(c);
+    expect(manageBtn()).not.toBeNull();
+    manageBtn().click();
+    await vi.waitFor(() => expect(managerRows().length).toBeGreaterThan(0));
+    const names = managerRows().map((r) => r.dataset.tag);
+    expect(names).toContain('股票');
+    expect(names).toContain('随笔');
+    expect(names).not.toContain('加密');
+    const pinOf = (name: string) => (managerRows().find((r) => r.dataset.tag === name)!.querySelector('input[type="checkbox"]') as HTMLInputElement).checked;
+    expect(pinOf('股票')).toBe(true);
+    expect(pinOf('随笔')).toBe(true);
+  });
+
+  it('取消置顶 → 贴纸即时回到频次序（不再恒首）；重新勾上 → 前置回来', async () => {
+    const c = await openBook();
+    await openWritePage(c);
+    expect(chipTags().slice(0, 2)).toEqual(['随笔', '股票']);
+    manageBtn().click();
+    await vi.waitFor(() => expect(managerRows().length).toBeGreaterThan(0));
+    const pin = managerRows().find((r) => r.dataset.tag === '随笔')!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    pin.click();
+    await vi.waitFor(() => expect(chipTags()[0]).not.toBe('随笔'));
+    expect(chipTags()[0]).toBe('股票');
+    manageBtn().click();
+    await vi.waitFor(() => expect(managerRows().length).toBeGreaterThan(0));
+    const pin2 = managerRows().find((r) => r.dataset.tag === '随笔')!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(pin2.checked).toBe(false); // 落盘了：重开弹窗仍是未勾选
+    pin2.click();
+    await vi.waitFor(() => expect(chipTags()[0]).toBe('随笔'));
+  });
+
+  it('添加标签（名称+emoji）→ 出现在管理列表与写作内页贴纸；删掉 → 两边都消失', async () => {
+    const c = await openBook();
+    await openWritePage(c);
+    manageBtn().click();
+    await vi.waitFor(() => expect(managerRows().length).toBeGreaterThan(0));
+    const nameIn = q<HTMLInputElement>('.bz-diary-tags-manage-add-name');
+    const emojiIn = q<HTMLInputElement>('.bz-diary-tags-manage-add-emoji');
+    nameIn.value = '喝茶';
+    emojiIn.value = '🍵';
+    q<HTMLButtonElement>('.bz-diary-tags-manage-add .bz-btn').click();
+    await vi.waitFor(() => expect(managerRows().some((r) => r.dataset.tag === '喝茶')).toBe(true));
+    // 贴纸即时刷新（新增不置顶 → 排在置顶之后）
+    expect(chipTags()).toContain('喝茶');
+    expect(chipTags().indexOf('喝茶')).toBeGreaterThan(1);
+    // 删除：静默允许，两边都消失
+    managerRows().find((r) => r.dataset.tag === '喝茶')!.querySelector<HTMLElement>('.bz-diary-tags-manage-del')!.click();
+    await vi.waitFor(() => expect(managerRows().some((r) => r.dataset.tag === '喝茶')).toBe(false));
+    expect(chipTags()).not.toContain('喝茶');
+  });
+
+  it('管理弹窗是写链路同一张纸的皮（bz-diary-add-popup 壳）', async () => {
+    const c = await openBook();
+    await openWritePage(c);
+    manageBtn().click();
+    await vi.waitFor(() => expect(q('.bz-diary-tags-manage')).not.toBeNull());
+    expect(q('.bz-overlay-popup.bz-diary-add-popup')).not.toBeNull();
+  });
+});

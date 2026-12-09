@@ -6,12 +6,15 @@
  *   （movieDirectory()/bookDirectory() 实时解析，D6 修复——改影院/书架目录无需重启），
  *   （用户拍板「影视部分走影院的」，本域不再有独立 movieDirectory/bookDirectory 设置键）；
  * - 标签表与 emoji 双向映射、resetTagsConfig（测试/重置入口）、写弹窗标签序 getSortedTagsForAddDialog；
- * - 标签表为内置默认 + 测试重置入口（设置项「标签配置」已移除）。
+ * - 标签表 = 内置默认 + 可自定义（2026-12-09，票①）：设置键 diaryTags 持有自定义清单（含置顶标记，
+ *   股票/随笔默认置顶），缺失/为空回落内置；loadTagsConfig 启动加载、commitTagsConfig 落盘重载；
+ *   置顶前置 applyPinnedFirst 在渲染管线末端（频次排序之后）分区，概览不走这条。
  */
 import type { SubTagConfig, TagConfig } from './types';
 import { resolveCinemaFolderPath } from '../cinema/state';
-import { tryGetSettings } from '../core/settings-provider';
+import { tryGetSettings, getSettings, saveSettings } from '../core/settings-provider';
 import { resolveFolderPath as resolveBookshelfFolderPath } from '../bookshelf/data';
+import { notice } from '../core/notice';
 
 // ===== 可变常量（设置应用时更新） =====
 export let DIARY_DIRECTORY = '我的/日记';
@@ -95,6 +98,53 @@ export function resetTagsConfig() {
   buildTagMaps();
 }
 
+/** 从设置加载标签配置（启动 applyDiarySettingsToRuntime 时调用）。
+ *  自读 tryGetSettings（与 collect getCategories 同构），缺失/为空/全脏回落内置预置表。 */
+export function loadTagsConfig(): void {
+  const cfg = normalizeTagsConfig((tryGetSettings() as { diaryTags?: unknown } | null)?.diaryTags);
+  PRIMARY_TAGS_CONFIG = cfg ? JSON.parse(JSON.stringify(cfg)) : JSON.parse(JSON.stringify(DEFAULT_TAGS_CONFIG));
+  buildTagMaps();
+}
+
+/** 规范化自定义标签配置：过滤脏数据（非对象项/空名/缺 emoji/坏 subTags）；无有效项返回 null（回落默认） */
+export function normalizeTagsConfig(raw: unknown): Record<string, TagConfig> | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, TagConfig> = {};
+  for (const [name, cfg] of Object.entries(raw as Record<string, unknown>)) {
+    if (!cfg || typeof cfg !== 'object') continue;
+    const n = name.trim();
+    if (!n) continue;
+    const c = cfg as Record<string, unknown>;
+    const emoji = typeof c.emoji === 'string' ? c.emoji.trim() : '';
+    if (!emoji) continue;
+    const subTags = Array.isArray(c.subTags)
+      ? (c.subTags as Record<string, unknown>[])
+          .filter((s) => s && typeof s === 'object' && typeof s.tag === 'string' && s.tag.trim() && typeof s.emoji === 'string' && s.emoji.trim())
+          .map((s) => ({ tag: (s as { tag: string }).tag.trim(), emoji: (s as { emoji: string }).emoji.trim() }))
+      : undefined;
+    out[n] = {
+      emoji,
+      ...(subTags && subTags.length ? { subTags } : {}),
+      ...(typeof c.section === 'string' && c.section.trim() ? { section: c.section.trim() } : {}),
+      ...(c.pinned === true ? { pinned: true } : {}),
+    };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** 保存自定义标签配置（管理入口提交）：写设置键 + 落盘 + 重载运行时（含 emoji 映射） */
+export async function commitTagsConfig(config: Record<string, TagConfig>): Promise<void> {
+  const s = getSettings() as unknown as Record<string, unknown>;
+  s.diaryTags = config;
+  PRIMARY_TAGS_CONFIG = JSON.parse(JSON.stringify(config));
+  buildTagMaps();
+  try {
+    await saveSettings();
+  } catch {
+    notice('标签配置保存失败', 'error');
+  }
+}
+
 // ===== 默认标签配置 =====
 const DEFAULT_TAGS_CONFIG: Record<string, TagConfig> = {
   日记: { emoji: '📖' },
@@ -103,7 +153,8 @@ const DEFAULT_TAGS_CONFIG: Record<string, TagConfig> = {
   加密: { emoji: '🔐' },
   念念碎: { emoji: '😶' },
   对谈: { emoji: '🤝' },
-  随笔: { emoji: '✍️' },
+  // 常用标签（2026-12-09）：置顶恒居写日记标签选取处最前（股票/随笔为默认置顶，可自定义勾选/取消）
+  随笔: { emoji: '✍️', pinned: true },
   梦: { emoji: '🌙' },
   诗: { emoji: '🌟' },
   书: { emoji: '📕' },
@@ -113,7 +164,7 @@ const DEFAULT_TAGS_CONFIG: Record<string, TagConfig> = {
   骑行: { emoji: '🚴' },
   代码: { emoji: '⚙️' },
   // 标签自带小节（ADR-0302）：选股票贴纸 → 落笔进当天日文件的 `# 股票` 小节（缺失插在 `# 随笔` 上面）
-  股票: { emoji: '📈', section: '# 股票' },
+  股票: { emoji: '📈', section: '# 股票', pinned: true },
   做饭: { emoji: '🥘' },
   游戏: { emoji: '🎮' },
   音乐: { emoji: '🎧' },
@@ -244,4 +295,38 @@ export function getSortedTagsForAddDialog(): string[] {
     }
   }
   return result;
+}
+
+// ===== 置顶（2026-12-09）：股票/随笔默认置顶，可自定义勾选/取消 =====
+
+/** 当前标签配置表（管理弹窗读取用；深拷贝，不含「加密」） */
+export function getTagsConfig(): Record<string, TagConfig> {
+  const out: Record<string, TagConfig> = {};
+  for (const [name, cfg] of Object.entries(PRIMARY_TAGS_CONFIG)) {
+    if (name === '加密') continue;
+    out[name] = JSON.parse(JSON.stringify(cfg));
+  }
+  return out;
+}
+
+/** 置顶标签列表（叶子名，配置序）：pinned 主标签自身（含二级时展开成叶子） */
+export function getPinnedTags(): string[] {
+  const out: string[] = [];
+  for (const [primary, config] of Object.entries(PRIMARY_TAGS_CONFIG)) {
+    if (primary === '加密' || !config.pinned) continue;
+    if (config.subTags && config.subTags.length > 0) {
+      for (const sub of config.subTags) out.push(sub.tag);
+    } else {
+      out.push(primary);
+    }
+  }
+  return out;
+}
+
+/** 置顶前置（渲染管线末端调用，须在频次排序之后）：[...置顶(配置序), ...其余(保持传入序)] */
+export function applyPinnedFirst(tags: string[]): string[] {
+  const pinned = getPinnedTags();
+  if (!pinned.length) return tags;
+  const rest = tags.filter((t) => !pinned.includes(t));
+  return [...pinned.filter((t) => tags.includes(t)), ...rest];
 }

@@ -80,6 +80,8 @@ export interface TagConfig {
   subTags?: SubTagConfig[];
   /** 标签自带小节（ADR-0302）：落笔目标小节改为它，缺失时插在 `# 随笔` 上面（如 股票 → `# 股票`） */
   section?: string;
+  /** 置顶标记（2026-12-09）：写日记标签选取处恒居最前（股票/随笔默认置顶）；可自定义勾选/取消 */
+  pinned?: boolean;
 }
 
 /** 日期筛选条件 */

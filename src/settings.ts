@@ -202,6 +202,9 @@ export default interface BzSettings {
    *  recap 总结的 AI 输入剔除日记数字与痕迹、小橘记忆对 diary 源整条豁免（不落行为/记忆流、
    *  不打分、不进反思素材与对话注入）。缺省 true，仅显式 false 才关闭（宁紧勿松）；存量流不追溯清洗 */
   diaryPrivacyGuard: boolean;
+  /** 🏷️ 自定义标签集合（2026-12-09）：Record<标签名, TagConfig>，含置顶标记（股票/随笔默认置顶）。
+   *  缺失/为空回落内置预置表（与 collect 分类同构：设置键持有自定义清单，空 = 未自定义） */
+  diaryTags?: Record<string, { emoji: string; subTags?: { tag: string; emoji: string }[]; section?: string; pinned?: boolean }>;
   // 跨域读：影视目录走影院域 cinemaFolderPath、书库目录走书架墙域 resolveFolderPath（ADR-0115，
   // 用户拍板「影视部分走影院的」）；退役：movieDirectory/showTagCount/diaryBatchSize/diaryTagShowEmoji/
   // diaryContentRenderMode/diaryTagSortMode/diaryDefaultDateFilter/diaryDefaultSelectedTag/diaryJumpToEditAfterSave

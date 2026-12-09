@@ -38,7 +38,7 @@ import { onDomainEvent, emitDomainEvent } from '../core/domain-bus';
 import { escapeHtml, stripMdExt } from '../core/utils';
 import { localDayKey } from '../core/ui/str';
 import { openFlowDialog } from '../core/flow-dialog';
-import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog, sectionForTags } from './config';
+import { DIARY_DIRECTORY, inWallDirs, getTagEmoji, getSortedTagsForAddDialog, applyPinnedFirst, sectionForTags } from './config';
 import {
   loadWallEntries,
   loadMoreWallEntries,
@@ -106,6 +106,7 @@ import { buildLocatorPredicateFor } from './ui/locator';
 import { ESSAY_HEADING, writeDiaryEntry, writeNoticeText } from './section-write';
 import { diaryTemplateSeed } from './daily';
 import { sortTagsByUsage } from './ui/dialogs';
+import { openTagManager } from './ui/tag-manager';
 import { parseFlexibleDateTime } from './parser';
 import { MEDIA_PICK_MAX_MB, PICK_MEDIA_ACCEPT, writePickedMedia } from './media-import';
 /* 纯层只吐 data-lucide 占位（iconSpan），兑现统一在这里做一次：
@@ -2524,7 +2525,7 @@ export class DiaryAppController {
     const ok = this.albumEl.querySelector<HTMLElement>('.bz-diary-ap-confirm');
     if (target) {
       this.albumSubEl.textContent = `点几张，盖到 ${target.date} 这一页上`;
-      for (const t of getSortedTagsForAddDialog()) {
+      for (const t of applyPinnedFirst(getSortedTagsForAddDialog())) {
         const b = document.createElement('span');
         b.className = 'bz-diary-ap-sticker';
         b.dataset.tag = t;
@@ -3066,11 +3067,12 @@ export class DiaryAppController {
   /**
    * 贴纸（标签）chips：口径与写日记弹窗同源（`getSortedTagsForAddDialog`，不含「加密」），
    * 展开过的二级标签在此已是叶子名。选中态走 `bz-diary-on`。
-   * 频次前置（效率#1 同款）：按使用频次降序稳定排序，无历史保持配置原序。
+   * 置顶前置（2026-12-09）：股票/随笔恒居最前，再按使用频次降序稳定排序（效率#1 同款），
+   * 无历史保持配置原序。
    */
   private renderWspTools(): void {
     const picked = new Set(this.draft?.tags || []);
-    const chips = sortTagsByUsage(getSortedTagsForAddDialog())
+    const chips = applyPinnedFirst(sortTagsByUsage(getSortedTagsForAddDialog()))
       .map(
         (t) =>
           `<span class="bz-diary-wsp-chip${picked.has(t) ? ' bz-diary-on' : ''}" data-tag="${escapeHtml(
@@ -3080,7 +3082,8 @@ export class DiaryAppController {
       .join('');
     this.wspToolsEl.innerHTML =
       `<span class="bz-diary-wsp-media" title="从本机选照片 / 录音 / 视频，放进 vault 里引用">＋ 贴一件</span>` +
-      chips;
+      chips +
+      `<span class="bz-diary-wsp-tagmanage" title="增删标签、改置顶/小节">⚙ 标签</span>`;
   }
 
   private bindWrite(): void {
@@ -3092,6 +3095,10 @@ export class DiaryAppController {
       }
       if (t.closest('.bz-diary-wsp-media')) {
         this.pickMedia();
+        return;
+      }
+      if (t.closest('.bz-diary-wsp-tagmanage')) {
+        openTagManager({ onChanged: () => this.renderWspTools() }); // 改完贴纸即时刷新
         return;
       }
       const chip = t.closest<HTMLElement>('.bz-diary-wsp-chip');
