@@ -7034,9 +7034,10 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-diary-cp-kind { font-size: 12.5px; letter-spacing: 2px; color: #8a6a33; }
 .bz-diary-cp-card { cursor: pointer; }
 .bz-diary-cp-title { margin-top: 6px; font-size: 18px; font-weight: 700; color: var(--bz-diary-ink); }
-.bz-diary-cp-card:hover .bz-diary-cp-title { color: var(--bz-diary-seal-red); }
-.bz-diary-cp-link:hover { color: var(--bz-diary-seal-red); }
-@media (hover: none) { .bz-diary-cp-link:hover { color: inherit; } }
+@media (hover: hover) {
+  .bz-diary-cp-card:hover .bz-diary-cp-title { color: var(--bz-diary-seal-red); }
+  .bz-diary-cp-link:hover { color: var(--bz-diary-seal-red); }
+}
 .bz-diary-cp-summary {
   margin-top: 8px; font-size: 14.5px; line-height: 23px; color: var(--bz-diary-ink-soft);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
@@ -22268,7 +22269,7 @@ canvas { display: block; }
   background: none; border: 1px solid rgba(120, 96, 60, .35); border-radius: 4px;
   padding: 2px 8px; cursor: pointer; font-size: 13px; color: inherit;
 }
-.bz-newslog-read-one:hover { border-color: rgba(120, 96, 60, .7); }
+@media (hover: hover) { .bz-newslog-read-one:hover { border-color: rgba(120, 96, 60, .7); } }
 .bz-newslog-item-body {
   flex-basis: 100%; margin: 8px 0 2px 30px; padding: 10px 12px;
   max-height: 320px; overflow-y: auto;
