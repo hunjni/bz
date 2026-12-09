@@ -6586,6 +6586,15 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 
 .bz-diary-wsp-media:hover { border-color: var(--bz-diary-seal-red); color: var(--bz-diary-seal-red); }
 }
+/* 标签管理入口（2026-12-09，票③）：与贴一件同款虚线签，红墨 */
+.bz-diary-wsp-tagmanage {
+  font-size: 13px; padding: 3px 9px 4px; border-radius: 3px; cursor: pointer;
+  border: 1px dashed rgba(107, 95, 76, .65); color: var(--bz-diary-ink-soft);
+}
+@media (hover: hover) {
+
+.bz-diary-wsp-tagmanage:hover { border-color: var(--bz-diary-seal-red); color: var(--bz-diary-seal-red); }
+}
 .bz-diary-wsp-chip {
   font-size: 13px; padding: 3px 9px 4px; border-radius: 3px; cursor: pointer;
   background: linear-gradient(180deg, #fdf3cf, #f0e0ac); color: #5c4a26;
@@ -7699,6 +7708,53 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 @media (hover: hover) {
   .bz-diary-add-popup .bz-btn--primary:hover { background: linear-gradient(180deg, #c04433, #9c3122); }
 }
+
+/* ==================== 标签管理弹窗（bz-diary-tags-manage，2026-12-09 票③） ====================
+   同一张纸的皮（className 复用 bz-diary-add-popup），此处只补行布局。
+   每行 = emoji + 名称 + 小节 + 置顶勾选 + 删除；底部添加行。改动即落盘（照 collect 分类编辑器）。 */
+.bz-diary-tags-manage {
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: 62vh; overflow-y: auto;
+  color: #43392b;
+}
+.bz-diary-tags-manage-list {
+  display: flex; flex-direction: column; gap: 6px;
+}
+.bz-diary-tags-manage-row {
+  display: flex; align-items: center; gap: 6px;
+  background: rgba(255, 253, 245, .5);
+  border: 1px solid rgba(120, 92, 56, .22);
+  border-radius: 2px; padding: 4px 6px;
+}
+.bz-diary-tags-manage-row .bz-diary-tags-manage-emoji {
+  width: 52px; flex: none;
+}
+.bz-diary-tags-manage-row .bz-diary-tags-manage-name {
+  min-width: 64px; font-weight: 600; color: #43392b;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bz-diary-tags-manage-row .bz-diary-tags-manage-section {
+  flex: 1; min-width: 0;
+}
+.bz-diary-tags-manage-pin {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  font-size: 12px; color: #6b5f4c; cursor: pointer; user-select: none;
+}
+.bz-diary-tags-manage-pin input { accent-color: #b23a2a; }
+.bz-diary-tags-manage-del {
+  flex: none; border: none; background: none; cursor: pointer;
+  color: #8d2b1d; font-size: 14px; padding: 2px 5px;
+}
+@media (hover: hover) {
+  .bz-diary-tags-manage-del:hover { color: #b23a2a; }
+}
+.bz-diary-tags-manage-add {
+  display: flex; align-items: center; gap: 6px;
+  border-top: 1px dashed rgba(120, 92, 56, .35); padding-top: 8px;
+}
+.bz-diary-tags-manage-add-name { flex: 1; min-width: 0; }
+.bz-diary-tags-manage-add-emoji { width: 60px; flex: none; }
+.bz-diary-tags-manage-add-section { width: 110px; flex: none; }
 
 /* ==================== 日常行为记录快录（bz-diary-capture-popup，2026-11-04 自 bz fork 移植） ====================
    同一张纸的皮：与写链路弹窗共用纸/墨/铜材料色（弹窗在 body 上，场景根变量取不到，自带一份）。 */
