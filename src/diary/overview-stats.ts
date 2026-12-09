@@ -32,8 +32,9 @@ const NEWS_SECTION = '新闻联播内容记录';
 /** 股票小节/标签名走配置单源（ADR-0302：标签自带小节），配置改了统计跟着改 */
 const STOCK_TAG = bare(sectionForTags(['股票']) ?? '# 股票');
 
-/** 块首行正则单源在 core/diary-format（`DIARY_BLOCK_HEAD_RE`，与首页时间线共用） */
-const ACTIVITY_ROW_RE = /^\s*-\s(?:\[( |x|X)\]\s*)?\d+\.\s/;
+/** 块首行正则单源在 core/diary-format（`DIARY_BLOCK_HEAD_RE`，与首页时间线共用）；
+ *  捕获组 1 = 可选勾选框（undefined = 快录行无框，`' '` = 未勾投影，x/X = 已勾投影） */
+const ACTIVITY_ROW_RE = /^\s*-\s(?:\[([ xX])\]\s*)?\d+\.\s/;
 const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]/;
 const WIKI_LINK_RE = /\[\[([^\]\n]+?)\]\]/g;
 
@@ -47,6 +48,9 @@ export interface DayFileScan {
   typeCounts: Record<string, number>;
   /** `# 日常行为记录` 行数（快录 `- N.` 与备忘录投影 `- [x] N.` 同计） */
   activityRows: number;
+  /** 行为行里算「完成」的条数（勾/总的勾数，用户拍板 2026-12-09：快录行无框、
+   *  记的就是已发生的事，天然算完成；投影行 `[x]`/`[X]` 算完成、`[ ]` 不算） */
+  activityDone: number;
   /** `# 新闻联播内容记录` 单行条目数（新闻记录工作流追加的 `- [标题](链接)` 行） */
   newsItems: number;
   /** 日文件里的 `[[双链]]` 目标（剥别名后去重） */
@@ -82,6 +86,7 @@ export function scanDayFile(raw: string): DayFileScan {
     blocks: 0,
     typeCounts: {},
     activityRows: 0,
+    activityDone: 0,
     newsItems: 0,
     links: [],
     checkDone: 0,
@@ -107,7 +112,13 @@ export function scanDayFile(raw: string): DayFileScan {
       }
       continue;
     }
-    if (h1 === ACTIVITY_SECTION && ACTIVITY_ROW_RE.test(line)) out.activityRows++;
+    if (h1 === ACTIVITY_SECTION) {
+      const act = ACTIVITY_ROW_RE.exec(line);
+      if (act) {
+        out.activityRows++;
+        if (act[1] !== ' ') out.activityDone++; // 无框快录天然算完成；[ ] 投影不算
+      }
+    }
     if (h1 === NEWS_SECTION && /^\s*-\s+\[/.test(line)) out.newsItems++;
     if (h2 === TODO_SECTION) {
       const cb = CHECKBOX_RE.exec(line);
@@ -191,8 +202,10 @@ export interface TodayDetail {
   checkTotal: number;
   /** 有落笔的类型清单：[标签名, 笔数]，按写日记贴纸清单序（清单外类型殿后），只含 >0 的 */
   types: [string, number][];
-  /** 行为记录条数（快录 + 备忘录投影；0 → 不上纸） */
+  /** 行为记录总条数（快录 + 备忘录投影；0 → 不上纸，上纸显示 勾/总） */
   activity: number;
+  /** 行为里算完成的条数（快录天然算完成 + 已勾投影；用户拍板 2026-12-09） */
+  activityDone: number;
   /** 新闻联播单行条目数（0 → 不上纸） */
   news: number;
   /** 引用双链数（0 → 不上纸） */
@@ -226,6 +239,7 @@ export function combineTodayDetail(
     checkTotal: scan?.checkTotal ?? 0,
     types,
     activity: scan?.activityRows ?? 0,
+    activityDone: scan?.activityDone ?? 0,
     news: scan?.newsItems ?? 0,
     links: scan?.links.length ?? 0,
   };

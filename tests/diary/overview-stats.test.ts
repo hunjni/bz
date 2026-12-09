@@ -45,6 +45,7 @@ const RICH_DAY = [
   '',
   '- 1. 跑步-07:30',
   '- [x] 2. 记账-09:00',
+  '- [ ] 3. 交报告-17:00',
   '',
   '# 日程规划',
   '',
@@ -119,7 +120,8 @@ describe('scanDayFile：按主贴纸类型归组', () => {
     const s = scanDayFile(RICH_DAY);
     expect(s.blocks).toBe(4); // 随笔 1 + 梦 1 + 股票 1 + 触动点 1（行为行不是块）
     expect(s.typeCounts).toEqual({ 随笔: 1, 梦: 1, 股票: 1, 触动点: 1 }); // 🌙 块落随笔节但主类型是梦
-    expect(s.activityRows).toBe(2); // `- 1.` 快录 + `- [x] 2.` 投影
+    expect(s.activityRows).toBe(3); // `- 1.` 快录 + `- [x] 2.` / `- [ ] 3.` 投影
+    expect(s.activityDone).toBe(2); // 快录天然算完成 + 已勾投影；未勾 `[ ]` 不算
     expect(s.newsItems).toBe(1); // 新闻联播单行条目
     expect(s.links).toEqual(['2606131223', '好或坏的东载']);
     expect(s.checkDone).toBe(2);
@@ -151,6 +153,15 @@ describe('scanDayFile：按主贴纸类型归组', () => {
   it('行为行只在「日常行为记录」节里数；别节的 `- 1.` 不串', () => {
     const s = scanDayFile(['# 日程规划', '', '- 1. 这不是行为行', '', '# 日常行为记录', '', '- 2. 这才是', ''].join('\n'));
     expect(s.activityRows).toBe(1);
+    expect(s.activityDone).toBe(1); // 快录行天然算完成
+  });
+
+  it('行为勾/总口径（用户拍板 2026-12-09）：快录天然算完成、投影看勾选态（大小写都认、[ ] 不算）', () => {
+    const s = scanDayFile(
+      ['# 日常行为记录', '', '- 1. 跑步-07:30', '- [ ] 2. 交报告-09:00', '- [x] 3. 记账-09:30', '- [X] 4. 复盘-10:00', ''].join('\n')
+    );
+    expect(s.activityRows).toBe(4);
+    expect(s.activityDone).toBe(3); // 快录 + [x] + [X]；[ ] 不算
   });
 
   it('新闻联播单行也算「写过」（新闻记录工作流的落笔，ADR-0307 决策 4 补记）', () => {
@@ -252,7 +263,8 @@ describe('combineTodayDetail：今日明细动态清单（有的才上纸）', (
       ['梦', 1],
       ['股票', 1],
     ]);
-    expect(d.activity).toBe(2);
+    expect(d.activity).toBe(3);
+    expect(d.activityDone).toBe(2); // 快录天然算完成 + 已勾投影
     expect(d.news).toBe(1); // 新闻联播单行条目（RICH_DAY 里 1 条）
     expect(d.links).toBe(2);
     expect(combineTodayDetail(null, [])).toEqual({
@@ -260,6 +272,7 @@ describe('combineTodayDetail：今日明细动态清单（有的才上纸）', (
       checkTotal: 0,
       types: [],
       activity: 0,
+      activityDone: 0,
       news: 0,
       links: 0,
     });

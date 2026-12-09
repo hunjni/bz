@@ -611,6 +611,8 @@ export function overviewPaceHTML(rows: PaceRows): string {
  * 概览今日明细（ADR-0307 / issue 571 + 用户拍板 2026-12-06）：**有的才上纸**——
  * 打卡有计划才显、类型跟写日记贴纸清单动态出（今天写了哪类显哪类）、行为/引用有数才显；
  * 今天一笔皆无 → 整排空。
+ * 行为格 = 勾/总、与打卡同款裸写（用户拍板 2026-12-09：快录行无框、记的就是已发生的事
+ * 天然算完成，投影行按备忘录勾选态——口径单源在 overview-stats.ts 的 activityDone）。
  */
 export function overviewDetailHTML(d: TodayDetail): string {
   const chip = (k: string, v: string | number): string =>
@@ -618,7 +620,7 @@ export function overviewDetailHTML(d: TodayDetail): string {
   const parts: string[] = [];
   if (d.checkTotal > 0) parts.push(chip('打卡', `${d.checkDone}/${d.checkTotal}`));
   for (const [tag, n] of d.types) parts.push(chip(tag, `${n} 笔`));
-  if (d.activity > 0) parts.push(chip('行为', `${d.activity} 条`));
+  if (d.activity > 0) parts.push(chip('行为', `${d.activityDone}/${d.activity}`));
   if (d.news > 0) parts.push(chip('新闻', `${d.news} 条`));
   if (d.links > 0) parts.push(chip('引用', d.links));
   return `<div class="bz-diary-ov-detail-row">${parts.join('')}</div>`;
