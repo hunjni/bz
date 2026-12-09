@@ -17,6 +17,7 @@ import {
   deleteRecord,
   updateRecordAmount,
   updateRecordCategory,
+  updateRecordPayment,
   restoreDeleteSnapshot,
   setStockHoldingValue,
   sellStockHolding,
@@ -309,6 +310,155 @@ describe('deleteRecord（删除回滚）', () => {
     expect(after.accounts['股票']).toBe(5000); // 删除回滚现金
     expect(after.stocks['601899-紫金矿业'].totalQuantity).toBe(100);
     expect(after.stocks['601899-紫金矿业'].totalCost).toBeCloseTo(3690);
+  });
+});
+
+describe('updateRecordPayment（改支付方式/账户，ADR-0310）', () => {
+  beforeEach(() => {
+    initAccountingStore('.obsidian/plugins/bz/storage/accounting.json');
+  });
+
+  it('直扣支出换账户：旧账户回补、新账户扣减 + 留痕；撤销恢复', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100, 现金: 50 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: '奶茶', amount: 30, paymentMethod: '微信', paymentChannel: '余额宝' });
+    const rec = (await loadAccounting()).records[0];
+    const out = await updateRecordPayment(rec.id, { paymentMethod: '支付宝', paymentChannel: '现金' });
+    expect(out).toBeTruthy();
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBe(100); // 回补
+    expect(d.accounts['现金']).toBe(20); // 50−30
+    expect(d.records[0].paymentMethod).toBe('支付宝');
+    expect(d.records[0].paymentChannel).toBe('现金');
+    const tr = d.transferRecords.find((t) => (t.notes ?? '').includes('改支付方式/账户'))!;
+    expect(tr.type).toBe('record');
+    expect(tr.fromAccount).toBe('余额宝');
+    expect(tr.toAccount).toBe('现金');
+    // 撤销恢复原状
+    await restoreDeleteSnapshot(out!.snapshot);
+    const undone = await loadAccounting();
+    expect(undone.accounts['余额宝']).toBe(70);
+    expect(undone.accounts['现金']).toBe(50);
+    expect(undone.records[0].paymentChannel).toBe('余额宝');
+  });
+
+  it('直扣收入换账户：旧账户扣回、新账户进账；place/paymentMethod 随账户（宏同形）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100, 现金: 50 } });
+    await addRecord({ date: todayKey(), category: '收入', itemName: '工资', amount: 300, paymentChannel: '余额宝' });
+    const rec = (await loadAccounting()).records[0];
+    await updateRecordPayment(rec.id, { paymentChannel: '现金' });
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBe(100); // 扣回
+    expect(d.accounts['现金']).toBe(350); // 50+300
+    expect(d.records[0].paymentChannel).toBe('现金');
+    expect(d.records[0].place).toBe('现金');
+    expect(d.records[0].paymentMethod).toBe('现金');
+  });
+
+  it('直扣→延迟（转花呗）：撤账户扣减 + 进待扣列表；留痕外部→账户', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: '护肤品', amount: 40, paymentMethod: '微信', paymentChannel: '余额宝' });
+    const rec = (await loadAccounting()).records[0];
+    await updateRecordPayment(rec.id, { paymentMethod: '花呗', paymentChannel: '余额宝' });
+    const d = await loadAccounting();
+    expect(d.accounts['余额宝']).toBe(100); // 撤扣
+    expect(d.records[0].isDelayedPayment).toBe(true);
+    expect(d.records[0].paymentMethod).toBe('花呗');
+    expect(d.pendingDeductions).toHaveLength(1);
+    expect(d.pendingDeductions[0].paymentMethod).toBe('花呗');
+    expect(d.pendingDeductions[0].status).toBe('pending');
+    const tr = d.transferRecords.find((t) => (t.notes ?? '').includes('改支付方式/账户'))!;
+    expect(tr.fromAccount).toBe('外部');
+    expect(tr.toAccount).toBe('余额宝');
+  });
+
+  it('延迟→直扣（转即时）：撤待扣 + 即时扣；新账户余额不足先验后写', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    // 不足：整笔不落
+    seed(vault, { accounts: { 余额宝: 10 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'A', amount: 20, paymentMethod: '花呗' });
+    const recA = (await loadAccounting()).records[0];
+    await expect(updateRecordPayment(recA.id, { paymentMethod: '微信', paymentChannel: '余额宝' })).rejects.toThrow('余额不足');
+    let d = await loadAccounting();
+    expect(d.pendingDeductions).toHaveLength(1);
+    expect(d.accounts['余额宝']).toBe(10);
+    // 足额：撤待扣 + 扣款 + 留痕
+    seed(vault, { accounts: { 余额宝: 50 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'B', amount: 20, paymentMethod: '花呗' });
+    const recB = (await loadAccounting()).records[0];
+    await updateRecordPayment(recB.id, { paymentMethod: '微信', paymentChannel: '余额宝' });
+    d = await loadAccounting();
+    expect(d.pendingDeductions).toHaveLength(0);
+    expect(d.records[0].isDelayedPayment).toBe(false);
+    expect(d.accounts['余额宝']).toBe(30); // 50−20
+    const tr = d.transferRecords.find((t) => (t.notes ?? '').includes('改支付方式/账户'))!;
+    expect(tr.fromAccount).toBe('余额宝');
+    expect(tr.toAccount).toBe('外部');
+  });
+
+  it('延迟→延迟（花呗→白条）：重分组不动余额、无留痕', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 50 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'C', amount: 10, paymentMethod: '花呗' });
+    const rec = (await loadAccounting()).records[0];
+    await updateRecordPayment(rec.id, { paymentMethod: '京东白条' });
+    const d = await loadAccounting();
+    expect(d.records[0].paymentMethod).toBe('京东白条');
+    expect(d.pendingDeductions[0].paymentMethod).toBe('京东白条');
+    expect(d.accounts['余额宝']).toBe(50);
+    expect(d.transferRecords.filter((t) => (t.notes ?? '').includes('改支付方式/账户'))).toHaveLength(0);
+  });
+
+  it('只改支付方式标签、账户不变：不搬账、无留痕（纯标签修正）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 100 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'D', amount: 30, paymentMethod: '微信', paymentChannel: '余额宝' });
+    const rec = (await loadAccounting()).records[0];
+    const before = (await loadAccounting()).transferRecords.length;
+    await updateRecordPayment(rec.id, { paymentMethod: '支付宝' }); // 账户仍余额宝
+    const d = await loadAccounting();
+    expect(d.records[0].paymentMethod).toBe('支付宝');
+    expect(d.accounts['余额宝']).toBe(70);
+    expect(d.transferRecords.length).toBe(before);
+  });
+
+  it('边界拒改：股票 / 分期 / 已扣待扣 / 已取消；无变化也拦', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 余额宝: 200, 股票: 500 } });
+    // 股票
+    await addRecord({ date: todayKey(), category: '支出', itemName: '买入X', amount: 100, paymentChannel: '股票', stockTransaction: { type: 'buy', stockCode: '1', stockName: 'X', quantity: 1, price: 100, totalAmount: 100 } });
+    const stock = (await loadAccounting()).records.find((r) => r.itemName === '买入X')!;
+    await expect(updateRecordPayment(stock.id, { paymentChannel: '余额宝' })).rejects.toThrow('不支持改支付方式/账户');
+    // 分期
+    await addRecord({ date: todayKey(), category: '支出', itemName: '物业费', amount: 300, paymentMethod: '分期付款', installment: { period: 3, amountPerPeriod: 100 } });
+    const inst = (await loadAccounting()).records.find((r) => r.itemName === '物业费')!;
+    await expect(updateRecordPayment(inst.id, { paymentMethod: '花呗' })).rejects.toThrow('不支持改支付方式/账户');
+    // 已扣待扣
+    await addRecord({ date: todayKey(), category: '支出', itemName: '花呗账', amount: 10, paymentMethod: '花呗' });
+    const rec = (await loadAccounting()).records.find((r) => r.itemName === '花呗账')!;
+    const pid = (await loadAccounting()).pendingDeductions.find((p) => p.recordId === rec.id)!.id;
+    await deductPendings([pid], '余额宝');
+    await expect(updateRecordPayment(rec.id, { paymentMethod: '京东白条' })).rejects.toThrow('已经动过');
+    // 已取消（种子直造：bz 删除是 splice，cancelled 记录来自宏时代导入）
+    seed(vault, {
+      accounts: { 余额宝: 10 },
+      records: [{ id: 'c1', category: '支出', itemName: '已取消', amount: 10, paymentChannel: '余额宝', cancelled: true }],
+    });
+    await expect(updateRecordPayment('c1', { paymentChannel: '现金' })).rejects.toThrow('已取消');
+    // 无变化
+    seed(vault, { accounts: { 余额宝: 50 } });
+    await addRecord({ date: todayKey(), category: '支出', itemName: 'F', amount: 10, paymentMethod: '微信', paymentChannel: '余额宝' });
+    const f = (await loadAccounting()).records[0];
+    await expect(updateRecordPayment(f.id, { paymentMethod: '微信', paymentChannel: '余额宝' })).rejects.toThrow('没有变化');
   });
 });
 

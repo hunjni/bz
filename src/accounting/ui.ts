@@ -35,6 +35,7 @@ import {
   deleteRecord,
   updateRecordAmount,
   updateRecordCategory,
+  updateRecordPayment,
   setStockHoldingValue,
   sellStockHolding,
   buyStockHolding,
@@ -459,6 +460,11 @@ function wireContent(app: App, data: AccountingData): void {
       { icon: 'pencil-line', label: '改金额', onClick: () => {
         const rec = find();
         if (rec) void confirmEditRecordAmount(app, rec, async () => { await refreshPanel(); });
+        else notice('这笔流水已经不在了', 'info');
+      } },
+      { icon: 'credit-card', label: '改支付方式/账户', onClick: () => {
+        const rec = find();
+        if (rec) void openPaymentEditModal(app, rec, async () => { await refreshPanel(); });
         else notice('这笔流水已经不在了', 'info');
       } },
       { icon: 'trash-2', label: '删除记账', kind: 'danger', onClick: () => {
@@ -3125,6 +3131,107 @@ async function confirmEditRecordAmount(
     })();
   });
   requestAnimationFrame(() => amountInp.focus());
+}
+
+/** 改支付方式/账户（选错就地修正，ADR-0310）：两个下拉 + 当前值展示；收入隐藏支付方式（无此语义），
+ *  只改入账账户。确认后 updateRecordPayment 自动搬账/转换，快照可撤销（余额不足在弹窗内报错，不落盘）。 */
+async function openPaymentEditModal(
+  app: App,
+  rec: AccountingRecord,
+  onDone: () => Promise<void>
+): Promise<void> {
+  initAccountingStore();
+  const data = await loadAccounting();
+  const box = document.createElement('div');
+  box.className = 'bz-acc-form';
+
+  const head = document.createElement('div');
+  head.className = 'bz-acc-pending-meta';
+  head.textContent = `${rec.date ?? ''} · ${rec.itemName ?? ''} · ${money(recordAmount(rec))}`;
+  box.appendChild(head);
+
+  const isIncome = rec.category === '收入';
+  let method = rec.paymentMethod ?? '';
+  let channel = isIncome ? rec.place || rec.paymentChannel || '' : rec.paymentChannel ?? '';
+  // 直扣记录没写账户时按实际扣款账户兜底展示（channel || method，同 addRecord 扣款口径）
+  if (!isIncome && !channel && !rec.isDelayedPayment) channel = method;
+
+  if (!isIncome) {
+    const methodOptions = [...DELAYED_PAYMENT_METHODS, ...(data.customMethods ?? []), ...accountOptions(data)].map(
+      (m) => ({ value: m, label: m })
+    );
+    const methodSel = uiSelect<string>({
+      options: methodOptions,
+      value: methodOptions.some((o) => o.value === method) ? method : '现金',
+      placeholder: '选支付方式',
+      onChange: (v) => { method = v; },
+    });
+    box.appendChild(uiField({
+      label: '支付方式',
+      control: methodSel.el,
+      desc: '花呗/先用后付/分期付款/京东白条 = 延迟扣款（转待扣列表）；其余 = 即时支付走资金账户',
+    }));
+  }
+
+  const channelOptions = accountOptions(data).map((n) => ({ value: n, label: n }));
+  const channelSel = uiSelect<string>({
+    options: channelOptions,
+    value: channelOptions.some((o) => o.value === channel) ? channel : channelOptions[0]?.value ?? '',
+    placeholder: '选资金账户',
+    onChange: (v) => { channel = v; },
+  });
+  box.appendChild(uiField({
+    label: isIncome ? '入账账户' : '资金账户',
+    control: channelSel.el,
+    desc: isIncome ? '收入进账的账户（差额自动搬）' : '即时支付的实际扣款账户（差额自动搬）；延迟扣款时 = 默认扣款账户',
+  }));
+
+  const errLine = document.createElement('div');
+  errLine.className = 'bz-acc-form-err';
+  box.appendChild(errLine);
+
+  const foot = document.createElement('div');
+  foot.className = 'bz-acc-form-foot';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'bz-btn';
+  cancelBtn.textContent = '取消';
+  const okBtn = document.createElement('button');
+  okBtn.className = 'bz-btn bz-btn--primary';
+  okBtn.textContent = '保存';
+  foot.append(cancelBtn, okBtn);
+  box.appendChild(foot);
+
+  const { close, popup } = uiModal({ content: box, maxWidth: 360, className: 'bz-acc-adjust-popup', title: '改支付方式/账户' });
+  bindFormSubmit(popup, () => okBtn.click());
+  cancelBtn.addEventListener('click', () => close());
+  okBtn.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const out = await updateRecordPayment(rec.id, {
+          paymentMethod: isIncome ? undefined : method,
+          paymentChannel: channel,
+        });
+        if (!out) { errLine.textContent = '这条流水已经不在了'; return; }
+        close();
+        notice(`已改支付方式/账户：${rec.itemName ?? ''}`, 'success');
+        notifyUndo(
+          `改支付方式/账户：${rec.itemName ?? ''}`,
+          () => {
+            void (async () => {
+              await restoreDeleteSnapshot(out.snapshot);
+              notice('已恢复原支付方式/账户', 'info');
+              await refreshPanel();
+            })();
+          },
+          { type: 'restore' }
+        );
+        await onDone();
+        await refreshPanel();
+      } catch (e) {
+        errLine.textContent = e instanceof Error ? e.message : String(e);
+      }
+    })();
+  });
 }
 
 /* ---------- 股票历史明细结转清理 ---------- */

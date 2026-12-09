@@ -129,3 +129,21 @@ describe('股票明细弹窗（openStockDetail）的改动入口', () => {
     expect(callbacks('openManualTransferDialog(app, render)')).toBeGreaterThanOrEqual(1); // 补录转款
   });
 });
+
+/* 2026-12-09：改支付方式/账户（ADR-0310）——最近流水行右键/长按菜单入口 + 弹窗接线 */
+describe('改支付方式/账户（ADR-0310）', () => {
+  it('最近流水行菜单有「改支付方式/账户」，弹窗完成后回刷面板，成功走 updateRecordPayment + 快照撤销', () => {
+    expect(callbacks("label: '改支付方式/账户', onClick: () => {")).toBe(1);
+    expect(ui).toContain('openPaymentEditModal(app, rec, async () => { await refreshPanel(); })');
+    expect(ui).toContain('async function openPaymentEditModal(');
+    expect(ui).toContain("title: '改支付方式/账户'");
+    expect(ui).toContain('await updateRecordPayment(');
+    expect(callbacks('await restoreDeleteSnapshot(out.snapshot)')).toBeGreaterThanOrEqual(1);
+  });
+
+  it('收入记录隐藏支付方式（只改入账账户）；文案短（手机可用）', () => {
+    expect(ui).toContain('if (!isIncome) {');
+    expect(ui).toContain("isIncome ? '入账账户' : '资金账户'");
+    expect(ui).toContain("isIncome ? '收入进账的账户（差额自动搬）' : '即时支付的实际扣款账户（差额自动搬）；延迟扣款时 = 默认扣款账户'");
+  });
+});

@@ -617,6 +617,159 @@ export async function updateRecordAmount(id: string, newAmount: number): Promise
   });
 }
 
+export interface UpdatePaymentResult {
+  record: AccountingRecord;
+  snapshot: DeleteSnapshot;
+}
+
+/** 修改一笔流水的支付方式/资金账户（选错就地修正，ADR-0310），返回快照供撤销。联动规则：
+ *  - 即时支付换账户：旧账户回补、新账户扣减（收入反向）；直扣→延迟 = 撤账户扣减 + 进待扣列表；
+ *  - 待扣未扣改支付方式：重分组不动余额；转直扣 = 撤待扣 + 即时扣；
+ *  - 余额动了写一条 'record' 变动留痕（纯标签变化不写）；先验后写（新账户出钱先验余额，不足抛错零写入）。
+ * 边界：已 cancelled、股票交易、分期记录、待扣已动（任一关联待扣非 pending）拒改；
+ * 收入记录只改账户（收入侧表单本无支付方式，place=paymentChannel=paymentMethod=账户，宏同形）。
+ */
+export async function updateRecordPayment(
+  id: string,
+  input: { paymentMethod?: string; paymentChannel?: string }
+): Promise<UpdatePaymentResult | null> {
+  const ts = new Date().toISOString();
+  return mutateAccounting((data) => {
+    const record = data.records.find((r) => r.id === id);
+    if (!record) return null;
+    if (record.cancelled) throw new Error('已取消的记录不能改支付方式/账户');
+    if (record.stockTransaction) throw new Error('股票交易记录不支持改支付方式/账户（请删除后重记）');
+    if (record.installmentInfo) throw new Error('分期记录不支持改支付方式/账户（请删除后重记）');
+    if (record.isDelayedPayment) {
+      const pendings = data.pendingDeductions.filter((p) => p.recordId === id);
+      if (pendings.length === 0 || pendings.some((p) => p.status !== 'pending')) {
+        throw new Error('这笔待扣款已经动过（已扣/已取消），不支持改支付方式/账户');
+      }
+    }
+
+    const isIncome = record.category === '收入';
+    const newMethod = (input.paymentMethod ?? '').trim() || undefined;
+    // 没传账户 = 保持现值（部分更新语义：UI 始终传两个字段，ops 要扛住只传一个）
+    const newChannel =
+      input.paymentChannel === undefined
+        ? record.paymentChannel ?? ''
+        : (input.paymentChannel ?? '').trim() || undefined;
+    const newDelayed = isDelayedMethod(newMethod);
+    const methodFinal = isIncome ? newChannel : newMethod;
+    const wasDelayed = !!record.isDelayedPayment;
+
+    if (
+      (methodFinal ?? '') === (record.paymentMethod ?? '') &&
+      (newChannel ?? '') === (record.paymentChannel ?? '') &&
+      newDelayed === wasDelayed
+    ) {
+      throw new Error('支付方式/账户没有变化');
+    }
+
+    // 这笔流水实际动过钱的账户（直扣：支出 channel||method，收入 place||channel；待扣未扣 = 空）
+    const oldAccount = wasDelayed
+      ? ''
+      : isIncome
+        ? record.place || record.paymentChannel || ''
+        : record.paymentChannel || record.paymentMethod || '';
+    const newAccount = newDelayed ? '' : newChannel || newMethod || '';
+    // 这笔记录对账户的余额增量（addRecord 同式：收入 +amount，支出 −amount；收入可为负 = 亏损）
+    const delta = isIncome ? Number(record.amount) || 0 : -(Number(record.amount) || 0);
+    const revertOld = !wasDelayed && !!oldAccount && (newDelayed || oldAccount !== newAccount);
+    const applyNew = !newDelayed && !!newAccount && (wasDelayed || oldAccount !== newAccount);
+
+    // 先验后写：新账户要出钱（delta<0）先验余额，不足整笔不落
+    if (applyNew && delta < 0 && (data.accounts[newAccount] ?? 0) < -delta) {
+      const bal = data.accounts[newAccount] ?? 0;
+      throw new Error(`资金账户「${newAccount}」余额不足（当前 ${(bal).toFixed(2)}，需 ${(-delta).toFixed(2)}）`);
+    }
+
+    const snapshot: DeleteSnapshot = structuredClone({
+      records: data.records,
+      transferRecords: data.transferRecords,
+      pendingDeductions: data.pendingDeductions,
+      accounts: data.accounts,
+      stocks: data.stocks,
+    });
+
+    if (revertOld) applyBalance(data, oldAccount, -delta);
+    if (applyNew) applyBalance(data, newAccount, delta);
+
+    record.paymentMethod = methodFinal ?? undefined;
+    record.paymentChannel = newChannel ?? undefined;
+    if (isIncome) record.place = newChannel ?? undefined;
+    record.isDelayedPayment = newDelayed;
+    record.deducted = false;
+    record.deductedDate = null;
+    record.deductedAccount = null;
+
+    if (newDelayed && !wasDelayed) {
+      // 直扣→延迟：进待扣列表（单条；分期第一版拒改，无拆条）
+      data.pendingDeductions.push({
+        id: genId(),
+        recordId: record.id,
+        date: record.date ?? '',
+        itemName: record.itemName ?? '',
+        amount: Number(record.amount) || 0,
+        paymentMethod: methodFinal ?? '未知',
+        category: record.category,
+        subCategory: record.subCategory,
+        place: record.place,
+        notes: record.notes,
+        spendingType: record.spendingType,
+        createdAt: ts,
+        status: 'pending',
+        deductedDate: null,
+        deductedAccount: null,
+        cancelledDate: null,
+        cancelReason: null,
+        installmentInfo: null,
+      });
+    } else if (wasDelayed && newDelayed) {
+      // 延迟→延迟：重分组（待扣按支付方式分组，金额不动）
+      for (const p of data.pendingDeductions) if (p.recordId === id) p.paymentMethod = methodFinal ?? '未知';
+    } else if (wasDelayed && !newDelayed) {
+      // 延迟→直扣：撤掉全部待扣（记录不再延迟）
+      data.pendingDeductions = data.pendingDeductions.filter((p) => p.recordId !== id);
+    }
+
+    // 留痕：余额动了写一条 'record' 变动（纯标签变化不写）
+    if (revertOld || applyNew) {
+      const amt = Math.abs(delta);
+      let fromAccount: string;
+      let toAccount: string;
+      if (revertOld && !applyNew) {
+        // 直扣→延迟：撤掉原扣/入（方向随收支）
+        fromAccount = delta < 0 ? '外部' : oldAccount;
+        toAccount = delta < 0 ? oldAccount : '外部';
+      } else if (applyNew && !revertOld) {
+        // 延迟→直扣：新增扣/入（方向随收支）
+        fromAccount = delta < 0 ? newAccount : '外部';
+        toAccount = delta < 0 ? '外部' : newAccount;
+      } else {
+        // 直扣→直扣换账户：A→B 搬
+        fromAccount = oldAccount;
+        toAccount = newAccount;
+      }
+      data.transferRecords.push(
+        transferOf(data, {
+          id: genId(),
+          timestamp: ts,
+          date: todayKey(),
+          fromAccount,
+          toAccount,
+          amount: amt,
+          notes: `改支付方式/账户: ${record.itemName ?? ''}`,
+          type: 'record',
+          recordId: record.id,
+        })
+      );
+    }
+
+    return { record, snapshot };
+  });
+}
+
 /* ---------- 股票·现金/持仓/卖出（2026-11-28 用户要求） ---------- */
 
 /** 手工持仓的合成键（stocks 表内；无真实个股代码时持仓价值的落点） */
