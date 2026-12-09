@@ -159,6 +159,13 @@ async function openAlbum(): Promise<void> {
   await vi.waitFor(() => expect(document.querySelector('[data-people-pocket]')).toBeTruthy());
 }
 
+/** 开面板等壳在位（解锁门禁走 boot 的已解锁保库；缩放/收起签两 describe 共用） */
+async function openShell(): Promise<HTMLElement> {
+  openPeoplePanel(getApp());
+  await vi.waitFor(() => expect(document.querySelector('.bz-people-panel')).toBeTruthy());
+  return document.querySelector('.bz-people-panel') as HTMLElement;
+}
+
 let engine: FakeEngine;
 
 beforeEach(() => {
@@ -445,13 +452,6 @@ describe('画谱锁跟帧（507 二审）：忙闲翻转那一下册子自己重
 // ==================== 面板拖拽缩放 + 尺寸记忆（ADR-0084/0094） ====================
 
 describe('面板拖拽缩放 + 尺寸记忆（开关型，buildPanelShell 挂 / closePeoplePanel 摘）', () => {
-  /** 开面板（解锁门禁走 boot 的已解锁保库）并等壳在位 */
-  async function openShell(): Promise<HTMLElement> {
-    openPeoplePanel(getApp());
-    await vi.waitFor(() => expect(document.querySelector('.bz-people-panel')).toBeTruthy());
-    return document.querySelector('.bz-people-panel') as HTMLElement;
-  }
-
   it('有记忆值时打开即套用内联宽高（挂载 load 恢复口径，同 clipbook）', async () => {
     await boot([entry('wxid_a', { name: '陈默' })]);
     setSettingsProvider(() => ({ storagePath: 'CONFIG/STORAGE', peoplePanelWidth: 900, peoplePanelHeight: 640 }) as never);
@@ -465,5 +465,24 @@ describe('面板拖拽缩放 + 尺寸记忆（开关型，buildPanelShell 挂 / 
     const panel = await openShell();
     expect(panel.style.width).toBe('');
     expect(panel.style.height).toBe('');
+  });
+});
+
+describe('issue 584 收起签：窄容器的可见关闭出口', () => {
+  afterEach(() => {
+    try { closePeoplePanel(); } catch { /* 幂等 */ }
+  });
+
+  it('点「收起」签关整本（委托先于其它分支）；样式守卫默认藏、≤560px 容器档露出', async () => {
+    await boot([entry('wxid_a', { name: '陈默' })]);
+    await openShell();
+    click('[data-people-panel-close]');
+    await vi.waitFor(() => expect(document.querySelector('.bz-people-panel')).toBeNull());
+    // 样式守卫（源码文本断言——容器查询行为 jsdom 断不了）：默认藏、≤560px 块内露出
+    const css = readFileSync(join(process.cwd(), 'src/people/styles.css'), 'utf8');
+    expect(css, '桌面默认藏').toMatch(/\.bz-people-panel-close\s*\{[^}]*display:\s*none/);
+    // 块内匹配：先截出 560px 容器块（惰性到首个行首 `}`），规则挪出块必须红——防跨全文件贪婪的假绿
+    const narrow = css.match(/@container \(max-width: 560px\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(narrow, '≤560px 容器档露出').toMatch(/\.bz-people-panel-close\s*\{[^}]*display:\s*inline-flex/);
   });
 });

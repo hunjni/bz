@@ -210,6 +210,9 @@
 .bz-people-tab-on { color: var(--acc-deep); border-color: rgba(168,67,60,.5);
   background: linear-gradient(180deg, #fdf6e4, #f2e3c2); box-shadow: 0 -3px 9px rgba(60,50,30,.3); }
 .bz-people-tab svg { width: 12px; height: 12px; }
+/* 收起签（issue 584）：窄容器 ≤560px 相册的可见关闭出口，与找一找/数据源同排同脸（纸签、楷体）；
+   桌面藏签（出口 = Esc/点遮罩，各域同口径）——触屏没有「点遮罩」的习惯，可见出口必须常挂 */
+.bz-people-panel-close { display: none; }
 
 /* ---------------- 生成进度（便签条：贴在册子左下角，只压着页码那一带，不挡页眉也不挡照片） ---------------- */
 .bz-people-jobs { position: absolute; left: 22px; bottom: 10px; z-index: 38; width: min(300px, calc(100% - 44px));
@@ -1115,6 +1118,8 @@ input.bz-people-input.bz-people-input::-webkit-calendar-picker-indicator {
 @container (max-width: 560px) {
   .bz-people-tabs { right: 12px; gap: 4px; }
   .bz-people-tab { font-size: var(--f-aux); letter-spacing: 1px; padding: 2px 9px 3px; }
+  /* 收起签露出（issue 584）：面板不满屏顶边、跟着右下小签走，无需另算 safe-area */
+  .bz-people-panel-close { display: inline-flex; }
   /* 便签在手机上横过来贴满下沿（窄屏没有「角」那么块空地，当一条下缘提示） */
   .bz-people-jobs { left: 10px; bottom: 10px; width: calc(100% - 20px); }
   .bz-people-jobs-main { font-size: var(--f-mid); }

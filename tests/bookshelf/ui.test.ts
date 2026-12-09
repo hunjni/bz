@@ -816,6 +816,25 @@ describe('bookshelf 面板皮肤（issue 216）', () => {
     closeOverlay();
   });
 
+  it('issue 582 右上角关闭钮：骨架常挂、点钮收面板、样式守卫（默认藏/768 露/safe-area 距顶）', async () => {
+    const { vault, app } = seedVault();
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const closeBtn = overlay.querySelector('[data-bs-close]') as HTMLElement;
+    expect(closeBtn, '面板骨架常挂关闭钮').not.toBeNull();
+    expect(closeBtn.getAttribute('aria-label')).toBe('关闭书库');
+    closeBtn.click();
+    expect(document.querySelector('.bz-panel-overlay')).toBeNull();
+    // 样式守卫（源码文本断言——媒体查询行为 jsdom 断不了）：默认藏、≤768px 块内露出、距顶接 safe-area
+    const css = readFileSync(resolve(process.cwd(), 'src/bookshelf/styles.css'), 'utf8');
+    expect(css, '桌面默认藏').toMatch(/\.bz-bs-close\s*\{[^}]*display:\s*none/);
+    // 块内匹配：先截出 768 块（惰性到首个行首 `}`），规则挪出块必须红——防跨全文件贪婪的假绿
+    const narrow = css.match(/@media \(max-width: 768px\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(narrow, '≤768px 块内露出').toMatch(/\.bz-bs-close\s*\{[^}]*display:\s*flex/);
+    expect(narrow, '距顶接 safe-area（diary 同款 44px 档）').toMatch(/\.bz-bs-close\s*\{[^}]*max\(44px, env\(safe-area-inset-top, 0px\)\)/);
+    expect(narrow, '头行右留白 48px：统计签横滑带在钮左侧收边，永不过钮底（票面注意项）').toMatch(/\.bz-bs-header\s*\{[^}]*margin-right:\s*48px/);
+  });
+
   it('issue 235 五肤×亮暗：五肤预览/结构层在位；mode 变体补对侧 token；退役五肤样式清零', () => {
     const src = readFileSync(resolve(process.cwd(), 'src/bookshelf/styles.css'), 'utf8');
     const ids = ['nordic', 'noir', 'kraft', 'velvet', 'mono'];

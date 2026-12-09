@@ -208,6 +208,9 @@ export function panelShell(): HTMLElement {
     el('div', 'bz-people-tabs', [
       button('bz-people-tab', '找一找', { 'data-people-dialog': 'find' }),
       button('bz-people-tab', '数据源', { 'data-people-dialog': 'ds' }),
+      // issue 584：收起签——窄屏没有「点遮罩」的习惯，可见出口常挂；与两枚册签同排同脸
+      //（窄容器 ≤560px 露出，桌面藏签，出口 = Esc/点遮罩各域同口径）
+      button('bz-people-tab bz-people-panel-close', '收起', { 'data-people-panel-close': '' }),
     ]),
     el('div', 'bz-people-jobs-slot', { 'data-people-jobs-slot': '' }),
     el('div', 'bz-people-banner-slot', { 'data-people-banner-slot': '' }),

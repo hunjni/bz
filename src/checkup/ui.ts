@@ -18,7 +18,7 @@ import { bindMaskDismiss } from '../core/mask-dismiss';
 import { escManager } from '../core/esc-manager';
 import { trapPanelFocus } from '../core/ui/focus-trap';
 import { notice, notify, notifyUndo, notifySaveError, notifyActionError } from '../core/notice';
-import { uiBtn, uiIcon, uiEmpty, uiProgress } from '../core/ui';
+import { uiBtn, uiIcon, uiIconBtn, uiEmpty, uiProgress } from '../core/ui';
 import { openFlowDialog } from '../core/flow-dialog';
 import type { CheckIssue, CheckupReport } from './types';
 import { getLastCheckupReport, runCheckup, fixOrphanIssues, CHECK_LABELS, cacheFreshness } from './run';
@@ -98,7 +98,19 @@ function build(app: App): void {
   title.textContent = '数据体检';
   const sp = document.createElement('div');
   sp.className = 'bz-panel-head-sp';
-  head.append(brand, title, sp);
+  // 右上角关闭钮（issue 583）：≤768px 面板近满屏、遮罩只剩两侧窄条，可见出口必须常挂
+  //（accounting 头行钮同款；桌面 CSS 藏钮，出口 = ESC/点遮罩各域同口径）。修复忙碌态不禁用——写盘窗口内也能离场
+  const btns = document.createElement('div');
+  btns.className = 'bz-panel-head-btns';
+  const closeBtn = uiIconBtn({
+    icon: 'x',
+    title: '关闭',
+    className: 'bz-checkup-close bz-touch-target bz-touch-target--lg',
+    onClick: () => hide(),
+  });
+  closeBtn.setAttribute('aria-label', '关闭');
+  btns.appendChild(closeBtn);
+  head.append(brand, title, sp, btns);
 
   const body = document.createElement('div');
   body.className = 'bz-checkup-body';
@@ -460,6 +472,7 @@ function setFixing(on: boolean): void {
   fixing = on;
   if (!overlay) return;
   overlay.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
+    if (b.classList.contains('bz-checkup-close')) return; // 关闭钮不随修复忙碌禁用（issue 583：写盘窗口内也能离场）
     b.disabled = on;
   });
   renderFoot();

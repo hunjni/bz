@@ -242,6 +242,9 @@ export function sortSegHtml(sortMode: SortKey): string {
 export function panelHtml(skinClass: string): string {
   return `
     <div class="bz-panel-frame bz-bs-panel bz-panel-mtop ${esc(skinClass)}">
+      <!-- issue 582：右上角素圆点关闭钮——≤768px 满屏面板遮罩 0 像素点不到（触屏又无 Esc），
+           可见出口必须常挂；桌面 CSS 藏钮（出口 = 点遮罩/Esc，各域同口径），点匾隐性出口保留 -->
+      <button type="button" class="bz-bs-close" data-bs-close title="关闭书库" aria-label="关闭书库">${iconSpan(ICON.close)}</button>
       <div class="bz-bs-wallpage">
       <div class="bz-bs-header">
         <div class="bz-bs-plaque" data-bs-plaque><h1>书库</h1><p>LIBRARY</p></div>

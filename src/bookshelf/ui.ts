@@ -886,6 +886,11 @@ export function createOverlay(app: App): void {
   bindMaskDismiss(overlay, closeOverlay);
   overlay.addEventListener('click', (e) => {
     const t = e.target as HTMLElement;
+    // 右上角素圆点关闭钮（issue 582）：≤768px 满屏面板的可见出口（桌面 CSS 藏钮命中不到，命中即收）
+    if (t.closest('[data-bs-close]')) {
+      closeOverlay();
+      return;
+    }
     // 移动端关闭出口 = 点「书库」匾收面板（桌面不响应，点面板外/Esc 关）
     if (t.closest('[data-bs-plaque]')) {
       if (isMobileEnv()) closeOverlay();

@@ -7,6 +7,8 @@
  * - 设置面板通用组「数据体检」按钮行直达面板。
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { resetObsidianMocks, getNoticeMessages } from '../mock-obsidian-entry';
 import { MockVault } from '../mock-vault';
 import { setApp } from '../../src/core/app';
@@ -103,6 +105,24 @@ describe('数据体检面板（checkup UI）', () => {
     unloadDataCheckup();
     expect(document.getElementById('bz-checkup-mask')).toBeNull();
     expect(document.getElementById('bz-checkup-popup')).toBeNull();
+  });
+
+  it('issue 583 头行关闭钮：骨架常挂、点钮收面板；样式守卫（默认藏/≤768px 露）', () => {
+    makeApp({});
+    openDataCheckup({} as never);
+    const popup = document.getElementById('bz-checkup-popup')!;
+    const closeBtn = popup.querySelector<HTMLButtonElement>('.bz-checkup-close')!;
+    expect(closeBtn, '头行常挂关闭钮（accounting 同款 bz-icon-btn）').toBeTruthy();
+    expect(closeBtn.getAttribute('aria-label')).toBe('关闭');
+    closeBtn.click();
+    // hide 型常驻层：只藏不拆——hide() 收的是遮罩（#bz-checkup-mask）不是 frame，与 ESC/遮罩同一条收场路
+    expect(document.getElementById('bz-checkup-mask')!.style.display).toBe('none');
+    // 样式守卫（源码文本断言——媒体查询行为 jsdom 断不了）：默认藏、≤768px 块内露出
+    const css = readFileSync(resolve(process.cwd(), 'src/checkup/styles.css'), 'utf8');
+    expect(css, '桌面默认藏').toMatch(/\.bz-checkup-close\s*\{[^}]*display:\s*none/);
+    // 块内匹配：先截出 768 块（惰性到首个行首 `}`），规则挪出块必须红——防跨全文件贪婪的假绿
+    const narrow = css.match(/@media \(max-width: 768px\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+    expect(narrow, '≤768px 块内露出').toMatch(/\.bz-checkup-close\s*\{[^}]*display:\s*inline-flex/);
   });
 
   it('体检全绿：跑完显示「全部通过」+ 通过分组 + 重新体检按钮；重开面板显示上次结果提示', async () => {
@@ -340,11 +360,12 @@ describe('数据体检面板（checkup UI）', () => {
       releaseFix = resolve;
     };
     ;[...popup.querySelectorAll<HTMLButtonElement>('.bz-checkup-group--warn button')].find((b) => b.textContent!.includes('清除关联'))!.click();
-    // 挂起窗口：全部按钮禁用（确认框闭幕后）
+    // 挂起窗口：全部按钮禁用（确认框闭幕后）；关闭钮除外——issue 583 写盘窗口内也能离场
     await waitFor(() => {
       const btns = [...popup.querySelectorAll<HTMLButtonElement>('button')];
-      return btns.length > 0 && btns.every((b) => b.disabled);
+      return btns.length > 0 && btns.every((b) => b.disabled || b.classList.contains('bz-checkup-close'));
     });
+    expect(popup.querySelector<HTMLButtonElement>('.bz-checkup-close')!.disabled).toBe(false);
     releaseFix();
     // 完成后恢复：重新体检收敛，出现可点按钮
     await waitFor(() => {

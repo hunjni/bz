@@ -28,6 +28,10 @@
   border-top: 1px solid var(--bz-border);
 }
 
+/* ---------- 关闭钮（issue 583）：桌面不摆（出口 = ESC/点遮罩，各域同口径）；≤768px 面板
+   近满屏、遮罩只剩两侧窄条，可见出口必须常挂（accounting 头行钮同款，范式 A 显隐） ---------- */
+.bz-checkup-close { display: none; }
+
 /* ---------- 运行态 ---------- */
 
 .bz-checkup-progress {
@@ -240,4 +244,7 @@
     padding-left: var(--bz-space-md);
     padding-right: var(--bz-space-md);
   }
+
+  /* 关闭钮露出（issue 583）：面板居中不满屏顶边，头行钮即出口，无需另算 safe-area */
+  .bz-checkup-close { display: inline-flex; }
 }

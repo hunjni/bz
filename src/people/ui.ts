@@ -2143,6 +2143,11 @@ async function sealAction(kind: string, id: string): Promise<void> {
 
 function onOverlayClick(e: MouseEvent): void {
   const t = e.target as HTMLElement;
+  // 收起签（issue 584）：≤768px 相册的可见出口（桌面藏签命中不到）——先于其它分支
+  if (t.closest('[data-people-panel-close]')) {
+    closePeoplePanel();
+    return;
+  }
   // 反光：点照片那一下也把反光带到那张
   // —— 册子：抽照片 / 翻摊 / 合上（先于其它分支，照片在整个册面上） ——
   const pocket = t.closest<HTMLElement>('[data-people-pocket]');

@@ -248,6 +248,8 @@ describe('面板壳与统计行', () => {
     expect(shell.querySelector('[data-people-dialog="ds"]')!.textContent).toBe('数据源');
     expect(shell.querySelector('[data-people-jobs-slot]')).toBeTruthy();
     expect(shell.querySelector('[data-people-banner-slot]')).toBeTruthy();
+    // issue 584：收起签与两枚册签同排同脸（窄容器露出、桌面藏，data 钩子即委托契约）
+    expect(shell.querySelector('[data-people-panel-close]')!.textContent).toBe('收起');
   });
 
   it('统计行：万格式化（实测量级 max 20,773）与空库文案', () => {
