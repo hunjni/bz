@@ -101,7 +101,9 @@
   align-items: baseline; column-gap: 8px;
   width: 100%; text-align: left;
   background: none; border: none; padding: 6px 4px; border-radius: 8px;
-  cursor: pointer; color: inherit; font: inherit;
+  /* font: inherit 会把按钮字号钉到继承值（应用基线，手机端尤其大），必须跟显式字号
+     （与 .bz-acc-report-mrow 同款写法；2026-12-09 用户报障「大的大小的小」） */
+  cursor: pointer; color: inherit; font: inherit; font-size: 13px;
 }
 @media (hover: hover) {
 .bz-acc-accrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
@@ -123,10 +125,12 @@
   align-items: baseline; padding: 5px 4px; font-size: 13px;
 }
 /* 本月消费分组行是按钮（点开看该账户当月明细，2026-11-28）：把 UA 按钮的边框/底色/居中文字清掉，
-   与 .bz-acc-prow 同形；点击语义靠 cursor 与 hover 提示 */
+   与 .bz-acc-prow 同形；点击语义靠 cursor 与 hover 提示。
+   font: inherit 会覆盖上面共享规则的 font-size: 13px（字号落回应用基线，手机端忽大忽小的
+   病根之一），跟显式字号把它钉回来（与 .bz-acc-report-mrow 同款写法，2026-12-09 用户报障） */
 .bz-acc-mrow {
   grid-template-columns: 1fr auto;
-  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  background: none; border: 0; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
 }
 @media (hover: hover) {
 .bz-acc-mrow:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); border-radius: 8px; }

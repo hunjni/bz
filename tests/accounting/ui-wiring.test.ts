@@ -148,6 +148,16 @@ describe('改支付方式/账户（ADR-0310）', () => {
   });
 });
 
+/* 2026-12-09 用户报障「大的大小的小」：font: inherit 的行按钮必须跟显式字号，
+ * 否则钉到继承值（应用基线，手机端尤其大）——待扣款行有 13px 所以正常，账户/本月消费行没跟所以被吹大 */
+describe('行按钮字号钉死（2026-12-09 用户报障）', () => {
+  it('font: inherit 的行按钮都跟了显式 font-size（accrow/mrow 13px，与 prow 同字号）', () => {
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).toMatch(/\.bz-acc-accrow \{[^}]*font: inherit; font-size: 13px;/);
+    expect(css).toMatch(/\.bz-acc-mrow \{[^}]*font: inherit; font-size: 13px;/);
+  });
+});
+
 /* 2026-12-09 用户要求：今日花了多少钱 + 本月总汇总——hero 补「今日支出」、
  * 「本月消费」卡标题带总额、录入弹窗金额下方今日已花动态预览行 */
 describe('今日支出与本月总汇总（2026-12-09 用户要求）', () => {
