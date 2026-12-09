@@ -215,7 +215,7 @@
   background: none; border: 1px solid rgba(120, 96, 60, .35); border-radius: 4px;
   padding: 2px 8px; cursor: pointer; font-size: 13px; color: inherit;
 }
-.bz-newslog-read-one:hover { border-color: rgba(120, 96, 60, .7); }
+@media (hover: hover) { .bz-newslog-read-one:hover { border-color: rgba(120, 96, 60, .7); } }
 .bz-newslog-item-body {
   flex-basis: 100%; margin: 8px 0 2px 30px; padding: 10px 12px;
   max-height: 320px; overflow-y: auto;
