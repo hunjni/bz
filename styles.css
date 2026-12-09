@@ -8531,6 +8531,11 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   font-size: 11px; font-weight: 700;
   display: inline-flex; align-items: center; justify-content: center;
 }
+/* 「本月消费」卡标题旁的总额（紧贴标题靠左，2026-12-09 用户拍板；total > 0 才出） */
+.bz-acc-card-amt {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
 
 /* 账户行（点开明细） */
 .bz-acc-accrow {
@@ -8602,6 +8607,11 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-mode { margin-bottom: 2px; }
 .bz-acc-delayed-hint {
   font-size: 12px; color: var(--bz-warning, #c98a2e);
+  margin-top: -4px;
+}
+/* 今日已花预览行（金额字段下方；输入金额实时变「含本笔」，补记历史不计本笔） */
+.bz-acc-today-hint {
+  font-size: 12px; color: var(--bz-text-muted);
   margin-top: -4px;
 }
 .bz-acc-adv { border: 1px dashed var(--bz-border); border-radius: 10px; padding: 8px 10px; }
@@ -8756,7 +8766,7 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
   }
   .bz-acc-grid { grid-template-columns: 1fr; }
   .bz-acc-hero { gap: 14px; padding: 12px 14px; }
-  .bz-acc-hero-side { margin-left: 0; gap: 18px; }
+  .bz-acc-hero-side { margin-left: 0; gap: 18px; justify-content: flex-start; }
   .bz-acc-hero-num { font-size: 19px; }
   .bz-acc-hero-main .bz-acc-hero-num { font-size: 24px; }
   .bz-acc-rcat { display: none; }
