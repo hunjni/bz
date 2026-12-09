@@ -1203,7 +1203,10 @@ button.bz-flow-dialog-action.bz-flow-dialog-danger:not(.bz-flow-dialog-cta) {
   position: fixed; left: 0; right: 0; bottom: 0;
   background: var(--background-primary);
   border-radius: 14px 14px 0 0;
-  padding: 10px 14px calc(var(--bz-space-lg) + env(safe-area-inset-bottom));
+  /* 垫底 max(48px, …)：本 webview 里 env() 恒为 0（先例 reward-dialog.css 顶距同款结论），
+     只写 env() 时实际垫底仅 16px，末项（删除）坐进三键导航条/手势区没法点（真机截图 2026-12-09）。
+     48px ≈ Android 三键导航条整高，导航条只压纯留白；真有安全区的机型走 max() 取大者不叠加。 */
+  padding: 10px 14px calc(var(--bz-space-lg) + max(48px, env(safe-area-inset-bottom, 0px)));
   box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.18);
   animation: bz-sheet-in 0.24s cubic-bezier(0.32, 0.72, 0.24, 1);
   transition: transform 0.22s ease; /* 下滑回弹/滑出关闭 */
@@ -20830,7 +20833,7 @@ canvas { display: block; }
 .bz-item-menu.cn-menu-skin button.bz-item-menu-item--danger{color:#b3402a !important}
 .bz-item-menu.cn-menu-skin button.bz-item-menu-item--danger .bz-item-menu-icon{color:#b3402a}
 /* 移动长按抽屉皮肤（sheetClass: 'cn-skin cn-sheet-skin'） */
-.bz-item-sheet.cn-sheet-skin{background:var(--panel);border-radius:var(--bz-radius-lg) var(--bz-radius-lg) 0 0;box-shadow:0 -8px 30px #0004;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px))}
+.bz-item-sheet.cn-sheet-skin{background:var(--panel);border-radius:var(--bz-radius-lg) var(--bz-radius-lg) 0 0;box-shadow:0 -8px 30px #0004;padding:10px 14px calc(14px + max(48px, env(safe-area-inset-bottom,0px)))}
 .bz-item-sheet.cn-sheet-skin .bz-item-sheet-head{padding:0;border-bottom:0;margin-bottom:0}
 .bz-item-sheet.cn-sheet-skin .cn-sheet-head{display:flex;gap:11px;align-items:center;padding:var(--bz-space-xs) 2px var(--bz-space-md);border-bottom:1px solid var(--line)}
 .bz-item-sheet.cn-sheet-skin .cn-sheet-poster{width:38px;height:54px;border-radius:5px;object-fit:cover;border:1px solid var(--line);background:var(--chip);flex:none}
