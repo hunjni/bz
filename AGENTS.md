@@ -5,7 +5,7 @@ Obsidian 插件。域 = `src/<域>/`，`core` 是共享层。中文输出。
 ## 跑什么
 改一个域：`node scripts/test-domain.mjs <域>`（~10s）。跨域、说不清、或要下「通过」结论：`node scripts/test-affected.mjs`（~12s）——只跑受影响的测试 + 扫树守卫，**它的结论就是结论**；没变过的文件复用上次成功结果，通常几秒。
 
-改到 core、依赖清单、测试配置、全局夹具时，选择器自己升格为全量，不用你判断。合回主干前跑 `node scripts/test-affected.mjs --since master`（覆盖整条分支）。手动强制全量才用 `--full`。
+改到 core、依赖清单、测试配置、全局夹具时，选择器自己升格为全量，不用你判断——core 的**纯样式 `.css` 例外**（`test-affected.mjs` 的 core 升格条款显式排除 .css）：样式守卫的文本边会把它点名给读它的测试，守卫没盯的样式文件才升全量（2026-12-09 实证：core/styles.css 改垫底，选中 31 文件全绿而非全量）。合回主干前跑 `node scripts/test-affected.mjs --since master`（覆盖整条分支）。手动强制全量才用 `--full`。
 
 别用 `vitest --changed` / `related`：一批守卫靠读源码文本断言，模块图里没有这条边，改样式会「命中 0 个、退出码 0」——假绿，不是慢。
 
