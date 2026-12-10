@@ -318,13 +318,14 @@ export interface BilibiliUpResult {
   articles: any[];
   upInfo: { name?: string; avatar?: string } | null;
   rejected: boolean;
-  /** C3：列表请求失败（首页请求 null / 解析失败）——区别于风控 rejected（服务端可达） */
+  /** C3：列表请求失败（首页请求 null——网络不通/超时）——区别于风控 rejected（服务端可达） */
   requestFailed: boolean;
 }
 
 /** 单个 UP 主动态翻页抓取（仅视频投稿；收「最近 N 条」窗口）；
- *  rejected = 接口被风控拦截（code 非 0），交上层通知更新 Cookie；
- *  requestFailed = 首页列表请求失败（httpGet null / 响应解析失败），交上层计入 failedSources */
+ *  rejected = 接口被风控拦截（code 非 0，或回了风控挑战页——HTTP 412 时 B站给 HTML、
+ *  JSON 解析必失败，2026-12 实测即此形态），交上层通知更新 Cookie；
+ *  requestFailed = 首页列表请求失败（httpGet null——网络不通/超时），交上层计入 failedSources */
 export async function fetchBilibiliUp(uid: string, cookie: string, maxItems: number, httpGet: HttpGet): Promise<BilibiliUpResult> {
   const articles: any[] = [];
   const limit = Math.max(1, Math.floor(Number(maxItems) || 10));
@@ -344,7 +345,9 @@ export async function fetchBilibiliUp(uid: string, cookie: string, maxItems: num
     }
     let data: any;
     try { data = JSON.parse(text); } catch {
-      if (page === 0) requestFailed = true;
+      // 响应非 JSON = 服务端可达但回的是风控挑战页（412 HTML）→ 归风控不算网络失败
+      // （旧归 requestFailed 会把「该配 Cookie」说成「部分失败」，通知方向说错）
+      rejected = true;
       break;
     }
     if (!data || data.code !== 0 || !data.data || !Array.isArray(data.data.items)) {
@@ -394,8 +397,10 @@ export interface BilibiliFetchResult {
 
 /** B站源：cookie 引导 + 逐 UP 抓「最近 N 条」窗口（不走 24h 窗口；对库去重交 runNewsFetchRound）。
  *  needsCookieNotice 仅风控拦截（rejected）或 cookie 引导失败为真——匿名 cookie 正常抓到 0 条
- *  与「UP 没发新动态」同貌，不误报（ADR-0128 通知收窄）。bootstrapCookie 缺省走 requestUrl（测试注入 fake） */
-export async function fetchBilibili(upUids: string[], maxItems: number, cookie: string, httpGet: HttpGet, bootstrapCookie?: () => Promise<string | null>): Promise<BilibiliFetchResult> {
+ *  与「UP 没发新动态」同貌，不误报（ADR-0128 通知收窄）。bootstrapCookie 缺省走 requestUrl（测试注入 fake）。
+ *  ADR-0312：风控按请求随机抽（2026-12 实测匿名约半数 -352）——单 UP 失败隔 retryDelayMs
+ *  （缺省 1200ms，测试可传 0）温和重试一次，不放大请求量；重试仍败才计 rejected/requestFailed */
+export async function fetchBilibili(upUids: string[], maxItems: number, cookie: string, httpGet: HttpGet, bootstrapCookie?: () => Promise<string | null>, retryDelayMs: number = 1200): Promise<BilibiliFetchResult> {
   const list = upUids || [];
   if (list.length === 0) {
     return { articles: [], upInfo: {}, perUpArticles: {}, perUpRejected: {}, needsCookieNotice: false, requestFailed: false };
@@ -414,7 +419,11 @@ export async function fetchBilibili(upUids: string[], maxItems: number, cookie: 
   const perUpRejected: Record<string, boolean> = {};
   let failedUps = 0;
   for (const uid of list) {
-    const res = await fetchBilibiliUp(uid, ck, per, httpGet);
+    let res = await fetchBilibiliUp(uid, ck, per, httpGet);
+    if (res.rejected || res.requestFailed) {
+      await new Promise((r) => setTimeout(r, Math.max(0, retryDelayMs)));
+      res = await fetchBilibiliUp(uid, ck, per, httpGet);
+    }
     perUpArticles[uid] = res.articles;
     if (res.requestFailed) failedUps++;
     if (res.rejected) perUpRejected[uid] = true;

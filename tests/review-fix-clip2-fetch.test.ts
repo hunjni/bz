@@ -19,7 +19,7 @@ import { setApp } from '../src/core/app';
 import { setSettingsProvider } from '../src/core/settings-provider';
 import { getNewsFilePath, readNewsData, writeNewsDataMerged } from '../src/clipbook/news-data';
 import {
-  runNewsFetchRound, defaultFetchStore, fetchZhihu, fetchGuokr, fetchBilibiliUp, fetchRss,
+  runNewsFetchRound, defaultFetchStore, fetchZhihu, fetchGuokr, fetchBilibiliUp, fetchBilibili, fetchRss,
   requestUrlHttpGet, FETCH_TIMEOUT_MS, type FetchStoreDeps, type HttpGet,
 } from '../src/clipbook/news-fetcher';
 import { fetchRssFeedTitle } from '../src/clipbook/news-sources-group';
@@ -178,6 +178,37 @@ describe('C3 列表级失败传导（failedSources / lastFetchAt）', () => {
     expect(rejected.rejected).toBe(true);
     const okEmpty = await fetchBilibiliUp('1001', 'ck', 10, async () => JSON.stringify({ code: 0, data: { items: [], has_more: false, offset: '' } }));
     expect(okEmpty.requestFailed).toBe(false); // 正常空动态 ≠ 请求失败
+  });
+
+  it('ADR-0312：fetchBilibiliUp 非JSON响应（412 挑战页 HTML）归风控 rejected，不再误标网络失败', async () => {
+    const html = await fetchBilibiliUp('1001', 'ck', 10, async () => '<!DOCTYPE html><html lang="zh-cn">……风控挑战页……</html>');
+    expect(html.rejected).toBe(true);
+    expect(html.requestFailed).toBe(false); // 服务端可达——通知方向必须是「该配 Cookie」而非「部分失败」
+  });
+
+  it('ADR-0312：fetchBilibili 轮内重试——首次 -352 隔一拍重试成功；两连败才计 rejected', async () => {
+    let calls = 0;
+    const recovered = await fetchBilibili(['1001'], 10, 'ck', async () => {
+      calls++;
+      return calls === 1
+        ? JSON.stringify({ code: -352, message: '风控' })
+        : JSON.stringify({ code: 0, data: { items: [biliAv('BV1retry', NOW / 1000)], has_more: false, offset: '' } });
+    }, undefined, 0);
+    expect(calls).toBe(2); // 失败一次 → 恰好重试一次，不放大请求量
+    expect(recovered.perUpRejected['1001']).toBeUndefined(); // 重试成功：不落风控标记
+    expect(recovered.needsCookieNotice).toBe(false);
+    expect(recovered.articles).toHaveLength(1);
+    expect(recovered.articles[0].url).toBe('https://www.bilibili.com/video/BV1retry');
+
+    let calls2 = 0;
+    const stillBlocked = await fetchBilibili(['1001'], 10, 'ck', async () => {
+      calls2++;
+      return JSON.stringify({ code: -352, message: '风控' });
+    }, undefined, 0);
+    expect(calls2).toBe(2);
+    expect(stillBlocked.perUpRejected['1001']).toBe(true); // 两连败：落风控标记
+    expect(stillBlocked.articles).toHaveLength(0);
+    expect(stillBlocked.needsCookieNotice).toBe(true);
   });
 
   it('单元：fetchRss 全 feed 请求失败 → requestFailed；部分失败/解析失败不标', async () => {

@@ -185,6 +185,23 @@ describe('C4 管理弹窗增删提示（调用方文案准确）', () => {
     expect(disk(vault).bilibiliUps).toEqual(['123456', '654321']);
   });
 
+  it('ADR-0312：B站 Cookie 可选行回归——secret 掩码档，save 走 writeBilibiliCookie 落盘', async () => {
+    const vault = seedVault({ bilibiliCookie: '' });
+    const schema = upManagerSettingsSchema({ ups: [], upInfo: {}, cookie: '', onChanged: () => {} });
+    const row = rowByName(schema.groups[0].rows, 'B站 Cookie');
+    expect(row).toBeTruthy();
+    expect(row.type).toBe('secret');
+    // 写入 → 落盘 bilibiliCookie 段（孤儿函数回接）；弹窗字盒同步回显
+    row.binding.set('SESSDATA=abc123; buvid3=xyz');
+    await row.binding.save();
+    expect(disk(vault).bilibiliCookie).toBe('SESSDATA=abc123; buvid3=xyz');
+    expect(row.binding.get()).toBe('SESSDATA=abc123; buvid3=xyz');
+    // 清空同理（空串 = 清除，回退匿名引导）
+    row.binding.set('');
+    await row.binding.save();
+    expect(disk(vault).bilibiliCookie).toBe('');
+  });
+
   it('名单条目带名字与头像；添加后直查 B站资料回填（名字/头像当场就位）', async () => {
     const upInfo = { '546195': { name: '影视飓风', avatar: 'https://a.b/c.png' } };
     seedVault({ bilibiliUps: ['546195'], bilibiliUpInfo: upInfo });

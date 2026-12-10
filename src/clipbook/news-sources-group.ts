@@ -31,7 +31,7 @@ import {
 } from '../core/rss-catalog';
 import type { SettingsRow, SettingsRowContext, SettingsSchema } from '../core/settings-schema';
 import {
-  readDataSourceState, writeSources, addBilibiliUp, removeBilibiliUp, writeBilibiliUpInfo,
+  readDataSourceState, writeSources, addBilibiliUp, removeBilibiliUp, writeBilibiliUpInfo, writeBilibiliCookie,
   writeBilibiliMaxItems, addRssFeed, removeRssFeed, writeFetchInterval, writeRsshubInstance, type DataSourceState,
 } from './news-source-settings';
 import { fetchNowNews, notifyManualFetchResult, localDatetime } from './news-fetcher';
@@ -83,6 +83,10 @@ export function dataSourceGroupRows(init: DataSourceState): SettingsRow[] {
         '立刻跑一轮抓取，不必等抓取间隔到点。范围是所有启用的源：知乎日报、果壳，以及名单非空的 B 站与 RSS——名单为空的源直接跳过。四个源并行抓，已经在抓的时候再点会提示稍候。' +
         '这一步只发 HTTP 请求、不调 AI，不产生费用；被风控或抓取失败会弹通知，不静默。',
       onClick: async (ctx) => {
+        // ADR-0312：一轮要跑几十秒（RSS 逐 feed + 逐篇正文），此前点完全静默，像「没反应」——
+        // 开抓先给行内反馈 + info 通知，完成由 notifyManualFetchResult / executeFetchRound 收口
+        setRowDesc(ctx, '抓取中…');
+        notice('正在抓取所有已启用源，完成后会提示结果', 'info');
         const r = await fetchNowNews();
         notifyManualFetchResult(r);
         const fresh = await readDataSourceState();
@@ -108,6 +112,7 @@ export function dataSourceGroupRows(init: DataSourceState): SettingsRow[] {
       onClick: (ctx) => openUpManagerModal({
         ups: [...box.bilibiliUps],
         upInfo: { ...box.bilibiliUpInfo },
+        cookie: box.bilibiliCookie,
         onChanged: async () => {
           // 增删/配置后重读盘回填状态盒 + 行描述（以磁盘为基底，与写队列串行）
           const fresh = await readDataSourceState();
@@ -180,6 +185,8 @@ function notifyWriteFailed(what: string): void {
 export interface UpManagerSchemaOptions {
   ups: string[];
   upInfo: Record<string, BilibiliUpInfo>;
+  /** 当前 B站 Cookie（ADR-0312：弹窗内恢复 Cookie 可选行，匿名抓取被风控时的自救通道） */
+  cookie?: string;
   onChanged: () => void;
 }
 
@@ -189,13 +196,17 @@ export interface UpManagerBox {
   inputValue: string;
   ups: string[];
   upInfo: Record<string, BilibiliUpInfo>;
+  /** B站 Cookie 字盒（secret 行 binding 读写，save 落盘） */
+  cookie: string;
 }
 
 /**
- * UP 主名单管理弹窗 schema（全面声明行；原 custom 三行——添加复合行/Cookie 复合行/自绘名单已退役；
- * Cookie 可选行与「添加 UP 主」灰字描述随 2026-09-12 用户拍板移除）：
+ * UP 主名单管理弹窗 schema（全面声明行；原 custom 三行——添加复合行/Cookie 复合行/自绘名单
+ * 已随 2026-09-12 拍板退役；**Cookie 可选行于 ADR-0312 回归**——匿名动态接口 2026-12 起被
+ * 风控随机拦截（约半数 -352 / 412 挑战页），无登录 Cookie 时该路近零产出，自救通道必须回来）：
  * 添加行 = text + 行内按钮（actions，渲染器统一实现）；名单 = 通用 list 行
- * （头像/主副文案/移除，items 函数形式每次移除后以字盒为基底重建）。
+ * （头像/主副文案/移除，items 函数形式每次移除后以字盒为基底重建）；
+ * Cookie 行 = secret 掩码档（凭据口径，ADR-0312），save 走 writeBilibiliCookie 孤儿函数单源。
  * 资料（名字/头像）来源两路（2026-09-22）：添加时与打开弹窗时对缺资料条目直查
  * fetchUpProfile（web-interface/card）回填；抓取轮从动态条目抽的 extractUpInfo 照旧覆盖。
  * 原「每日简报」组随每日简报退役删除（ADR-0121）；RSS 订阅管理在独立弹窗（rssManagerSettingsSchema）。
@@ -205,6 +216,7 @@ export function upManagerSettingsSchema(opts: UpManagerSchemaOptions, boxIn?: Up
     inputValue: '',
     ups: [...opts.ups],
     upInfo: { ...opts.upInfo },
+    cookie: opts.cookie ?? '',
   };
   return {
     groups: [
@@ -256,6 +268,25 @@ export function upManagerSettingsSchema(opts: UpManagerSchemaOptions, boxIn?: Up
               }
               if (changed) opts.onChanged();
             })(),
+          },
+          {
+            // ADR-0312：凭据走 secret 掩码档（467b30b2「凭据一律掩码」口径）；眼钮翻明文。
+            // 放名单之后压轴——低频配置，不抢添加主流程的视觉位。
+            // 文案守 ticket 100 lint（标题零符号 4-8 字、描述自然句 8-32 字），取法细则挂 help
+            type: 'secret',
+            name: 'B站 Cookie',
+            desc: '被风控拦截时配置登录凭证，留空则匿名抓取',
+            help:
+              'B 站对匿名抓取按请求随机风控（2026-12 实测约半数 -352、近半数据被剥空），配置登录 Cookie 后稳定可抓。取法：' +
+              '浏览器登录 B 站 → F12 打开开发者工具 → 网络(Network)面板 → 随便点一个 bilibili 请求 → 复制请求头里 Cookie 的整段值粘贴到本行。' +
+              '清空保存 = 回到匿名抓取。Cookie 失效（数月级）后风控复发，重新取一次即可。',
+            binding: {
+              get: () => box.cookie,
+              set: (v) => { box.cookie = v; },
+              save: async () => {
+                if (!(await writeBilibiliCookie(box.cookie))) notifyWriteFailed('B站 Cookie');
+              },
+            },
           },
         ],
       },
@@ -349,7 +380,7 @@ let upManagerClose: (() => void) | null = null;
 
 /** 打开 UP 主名单管理弹窗：自建 overlay + 面板通用组件渲染（z 序与叠加行为零变化）。
  *  C25：单例守卫——已开或正在打开即直接返回，消灭连点叠层（各层各持 esc 句柄、遮罩叠遮罩、Esc 只关最上层） */
-async function openUpManagerModal(opts: { ups: string[]; upInfo: Record<string, BilibiliUpInfo>; onChanged: () => void }): Promise<void> {
+async function openUpManagerModal(opts: { ups: string[]; upInfo: Record<string, BilibiliUpInfo>; cookie?: string; onChanged: () => void }): Promise<void> {
   if (upManagerOpen || document.getElementById('bz-up-manager-mask')) return;
   upManagerOpen = true;
   let handle: { unregister(): void } | null = null;
@@ -381,7 +412,7 @@ async function openUpManagerModal(opts: { ups: string[]; upInfo: Record<string, 
   content.className = 'bz-settings-content';
 
   /** 弹窗字盒：schema 与「打开即补资料」共用同一份——回填写进去，列表重建才看得到 */
-  const box: UpManagerBox = { inputValue: '', ups: [...opts.ups], upInfo: { ...opts.upInfo } };
+  const box: UpManagerBox = { inputValue: '', ups: [...opts.ups], upInfo: { ...opts.upInfo }, cookie: opts.cookie ?? '' };
 
   try {
     // 内容 = 面板通用渲染器（renderPanelSchema，行/组卡与设置面板同组件单源）；
