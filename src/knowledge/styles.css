@@ -1344,6 +1344,25 @@
 }
 }
 
+/* ═══════════ OB 内播放浮层（ADR-0313，uiModal 壳穿知识盒皮） ═══════════
+   内容 = core 单源外链播放器 .bz-bili-player（components.css）。壳的居中/宽度挂
+   .bz-overlay-popup，故域类双写提权同皮：纸墨底 + 墨字，令牌映射同上方确认框段
+   （深色主题下不吃映射会「浅纸底 + 浅字」不可读——同族事故）。体部收窄给播放器让位。 */
+.bz-overlay-popup.bz-kb-bili-play {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35);
+  font-family: var(--font-interface);
+  --bz-text-1: var(--ink);
+  --bz-text-2: var(--ink2);
+  --bz-surface-2: var(--card);
+  --bz-surface-hover: var(--chip);
+  --bz-radius-sm: 9px;
+}
+.bz-overlay-popup.bz-kb-bili-play .bz-dialog-body { padding: 10px; }
+
 
 /* ============================================================
  * 挂载树白板（issues 317 / 319）· 类名一律 bz-kb-mt-* 前缀

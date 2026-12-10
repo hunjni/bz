@@ -36,6 +36,7 @@ import { isMobileEnv } from '../core/mobile';
 import { topifyZ } from '../core/dom';
 import { escManager } from '../core/esc-manager';
 import { trapPanelFocus } from '../core/ui/focus-trap';
+import { biliEmbedSrcOf, uiBiliPlayer } from '../core/ui/bili-player';
 import { attachItemActions, closeItemMenu, type ItemAction } from '../core/item-actions';
 import { openFlowDialog } from '../core/flow-dialog';
 import { openSettingsModal } from '../core/settings-modal';
@@ -1389,7 +1390,27 @@ function renderReaderNow(): void {
     // issue 329：渲染前按侧写标记变换（划词双链 + 已存图片换链），news.json 原文不被写
     void hydrateArticleMarkdown(mdEl, transformBodyForRead(a, body), a.notePath || '', () => !!M.cur && M.cur.id === a.id && !!readerEl && readerEl.contains(mdEl));
   }
+  mountBiliPlayerBefore(a, readerEl, '[data-clip-md]');
   if (a.origin === 'clip') void loadClipBody(a);
+}
+
+/** B站条目判定（ADR-0313）：news 来源 + platform=B站 + url 能解析出视频 id。导出供测试直驱 */
+export function clipBiliEmbedOf(a: ClipArticle): string | null {
+  if (a.origin !== 'news' || a.raw?.platform !== 'B站') return null;
+  return biliEmbedSrcOf(String(a.url || ''));
+}
+
+/** B站条目详情嵌官方外链播放器（ADR-0313）：播放器插在正文容器**之前**（兄弟节点——
+ *  正文容器会被 MarkdownRenderer 水合链清空重建，播放器放容器内会被 C5 清空逻辑抹掉）；
+ *  非 B站条目 / 解析不出视频 id 时 no-op。双端共用（桌面 reader + 移动详情） */
+function mountBiliPlayerBefore(a: ClipArticle, host: HTMLElement, mdSelector: string): void {
+  const src = clipBiliEmbedOf(a);
+  if (!src || host.querySelector(':scope > .bz-bili-player')) return;
+  const player = uiBiliPlayer(a.url, { title: a.title });
+  if (!player) return;
+  const mdEl = host.querySelector(mdSelector) as HTMLElement | null;
+  if (mdEl && mdEl.parentElement === host) host.insertBefore(player, mdEl);
+  else host.prepend(player);
 }
 
 /** 剪藏正文就绪后的双端原位水合（loadClipBody 完成回调，issue 329 第三批）：
@@ -2007,6 +2028,7 @@ function renderMobDetail(): void {
   if (mdEl && mdBody) {
     void hydrateArticleMarkdown(mdEl, mdBody, a.notePath || '', () => M.mobDetailOpen && !!M.cur && M.cur.id === a.id && !!mobDetailEl && mobDetailEl.contains(mdEl));
   }
+  mountBiliPlayerBefore(a, detailBody, '[data-clip-mob-md]'); // ADR-0313：移动详情同嵌，双端口径一致
   if (a.origin === 'clip') void loadClipBody(a); // 缓存未命中时读盘，完成后 hydrateActiveClipBody 原位水合
 }
 

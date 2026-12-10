@@ -3834,3 +3834,22 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 @media (hover: hover) {
   .bz-setlist--batch .bz-setlist-batch-row:hover { background: var(--bz-surface-hover); }
 }
+
+/* ═══════════ B站外链播放器 .bz-bili-player（core/ui bili-player.ts，ADR-0313）═══════════
+   16:9 自适应容器 + iframe 满铺；消费方：剪藏本详情双端（正文容器之前）与知识盒影像播放浮层 */
+.bz-bili-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0b0b10;
+  border-radius: var(--bz-radius-sm);
+  overflow: hidden;
+}
+.bz-bili-player iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}

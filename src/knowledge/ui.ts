@@ -37,6 +37,8 @@ import { escapeHtml, fetchPageTitle, formatRelativeTime, stripMdExt, openExterna
 import { iconSpan } from '../core/ui/str';
 import { mountIcons } from '../core/ui/icons';
 import { uiSuggest } from '../core/ui/suggest';
+import { biliVideoIdOf, uiBiliPlayer } from '../core/ui/bili-player';
+import { uiModal } from '../core/ui/modal';
 import { topifyZ } from '../core/z-order';
 import { emitDomainEvent, onDomainEvent } from '../core/domain-bus';
 import { getApp } from '../core/app';
@@ -2453,6 +2455,9 @@ export class UIManager {
 
   private buildCardActions(task: KnowledgeTask): ItemAction[] {
     const actions: ItemAction[] = [];
+    // ADR-0313：B站视频卡「OB 内播放」置顶——外链播放器浮层，不出站直接看；
+    // 本地交付（videoPath）仍是成功后的正路，此动作服务等待期与在线重看
+    if (biliVideoIdOf(task.url)) actions.push({ icon: 'monitor-play', label: 'OB 内播放', onClick: () => this.openInlinePlayer(task) });
     if (task.status === 'success') {
       if (task.notePath) actions.push({ icon: 'book-open', label: '打开文献笔记', onClick: () => this.openNote(task.notePath!) });
       if (task.videoPath) actions.push({ icon: 'copy', label: '复制视频路径', onClick: () => void this.copyText(task.videoPath!) });
@@ -2462,6 +2467,19 @@ export class UIManager {
     }
     actions.push({ icon: 'trash-2', label: '删除', kind: 'danger', onClick: () => void this.confirmDelete(task) });
     return actions;
+  }
+
+  /** OB 内播放浮层（ADR-0313）：uiModal 中性壳 + 知识盒皮肤类（硬约束：新弹窗必须穿本域皮），
+   *  内容 = core 单源外链播放器。非 B站链接不出此动作（buildCardActions 已用 biliVideoIdOf 把门） */
+  private openInlinePlayer(task: KnowledgeTask): void {
+    const player = uiBiliPlayer(task.url, { title: task.title || task.url });
+    if (!player) return;
+    uiModal({
+      content: player,
+      maxWidth: 720,
+      title: task.title || task.url,
+      className: 'bz-kb-bili-play',
+    });
   }
 
   /** 行内进度定点更新（不等 storage 落库，一到立即刷 DOM） */
