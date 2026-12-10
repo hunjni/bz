@@ -115,6 +115,8 @@ export function panelHtml(): string {
         <div class="bz-clip-mob-detail-top">
           <!-- 2026-10-19 拍板（memo item-1792395419930）：保存钮移到左、返回移到右——保存是详情页主操作 -->
           <span class="bz-clip-mob-save" data-clip-mob-save role="button">存为剪藏</span>
+          <!-- B站条目「入影像」钮：与保存钮互斥同位显隐（ui.ts renderMobDetail 控制），ADR-0068 直达口径 -->
+          <span class="bz-clip-mob-save" data-clip-mob-tolit role="button" style="display:none">入影像</span>
           <div class="bz-clip-mob-detail-title" data-clip-mob-title></div>
           <span class="bz-clip-mob-d-back" data-clip-mob-back role="button">返回 ›</span>
         </div>
@@ -282,6 +284,10 @@ export function readerHtml(a: ClipArticle, opts: { time: string; note: string })
   const openNoteFoot = a.origin === 'clip' && a.notePath
     ? `<div class="bz-clip-art-foot"><span role="button" tabindex="0" data-clip-open-note>打开笔记 ${iconSpan(ICO.external, 'bz-ic--xs')}</span></div>`
     : '';
+  // B站条目文末「提交到知识盒影像」文字脚（ADR-0068 直达口径）：与「打开笔记」同款 foot 位
+  const tolitFoot = a.origin === 'news' && a.raw?.platform === 'B站'
+    ? `<div class="bz-clip-art-foot"><span role="button" tabindex="0" data-clip-tolit>提交到知识盒影像 ${iconSpan(ICO.external, 'bz-ic--xs')}</span></div>`
+    : '';
   return `
     <div class="bz-clip-art-title">${esc(a.title)}</div>
     <div class="bz-clip-art-meta">
@@ -292,6 +298,7 @@ export function readerHtml(a: ClipArticle, opts: { time: string; note: string })
     ${a.summary ? summaryHtml(a.summary) : ''}
     <div class="bz-clip-art-md markdown-rendered" data-clip-md>${opts.note ? `<p class="dim">${esc(opts.note)}</p>` : ''}</div>
     ${openNoteFoot}
+    ${tolitFoot}
   `;
 }
 

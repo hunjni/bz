@@ -88,6 +88,7 @@ let mobListEl: HTMLElement | null = null;
 let mobDetailEl: HTMLElement | null = null;
 let mobTitleEl: HTMLElement | null = null;
 let mobSaveBtnEl: HTMLElement | null = null;
+let mobToLitEl: HTMLElement | null = null; // B站条目「入影像」钮（save 钮隐藏时的同位替身，ADR-0068 直达口径）
 let mobSearchbarEl: HTMLElement | null = null;
 let deskSearchEl: HTMLInputElement | null = null; // 桌面搜索输入
 let mobSearchEl: HTMLInputElement | null = null; // 移动搜索输入（✕ 显隐同步用）
@@ -336,6 +337,7 @@ export function unloadPanel(): void {
   mobDetailEl = null;
   mobTitleEl = null; // CB8：置空清单与 buildDom 收集对齐（漏项 = 卸载后残留 DOM 引用）
   mobSaveBtnEl = null; // 同上
+  mobToLitEl = null; // 同上
   mobSearchbarEl = null;
   deskSearchEl = null;
   expandedMobArch.clear(); // 面板重开折叠态复位（会话内详情往返不丢）
@@ -364,6 +366,7 @@ function buildDom(app: any): void {
   mobDetailEl = overlayEl.querySelector('[data-clip-mob-detail]');
   mobTitleEl = overlayEl.querySelector('[data-clip-mob-title]');
   mobSaveBtnEl = overlayEl.querySelector('[data-clip-mob-save]');
+  mobToLitEl = overlayEl.querySelector('[data-clip-mob-tolit]');
   const mobSearchBtn = overlayEl.querySelector('[data-clip-mob-search]');
   const mobCloseBtn = overlayEl.querySelector('[data-clip-mob-close]');
   const mobBackBtn = overlayEl.querySelector('[data-clip-mob-back]');
@@ -427,6 +430,7 @@ function buildDom(app: any): void {
     const img = t.closest('img');
     if (img && img.closest('[data-clip-md]')) { e.preventDefault(); showImageSelBar(img as HTMLImageElement); return; }
     if (t.closest('[data-clip-open-note]') && M.cur) openNote(M.cur);
+    if (t.closest('[data-clip-tolit]') && M.cur) void submitBiliToKnowledge(M.cur);
   }, true); // capture：先于 Obsidian 的 internal-link 监听
   readPaneEl!.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return; // CB5：修饰键组合不劫持（Ctrl/Cmd+K 等还给自己）
@@ -434,6 +438,12 @@ function buildDom(app: any): void {
     if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest?.('[data-clip-open-note]')) {
       e.preventDefault();
       if (M.cur) openNote(M.cur);
+      return;
+    }
+    // 「提交到知识盒影像」同款键盘可达（foot 按钮 role=button tabindex=0）
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest?.('[data-clip-tolit]')) {
+      e.preventDefault();
+      if (M.cur) void submitBiliToKnowledge(M.cur);
       return;
     }
     if (e.key === 'ArrowLeft' || e.key === 'k') { e.preventDefault(); stepArticle(-1); }
@@ -486,6 +496,10 @@ function buildDom(app: any): void {
   mobSaveBtnEl!.addEventListener('click', () => {
     if (M.cur?.st === 'saved') return; // 已存置灰（issue 329 评审）：重复保存会冲掉划词标记并重复下载图片
     void doSave(M.cur);
+  });
+  // 移动：B站条目「入影像」钮（save 钮隐藏时的同位替身，ADR-0068 直达口径）
+  mobToLitEl?.addEventListener('click', () => {
+    if (M.cur) void submitBiliToKnowledge(M.cur);
   });
   // 移动详情「读下一则」（原型脚；同章内下一则，章末回目录）——按 id 定位（目录条目为重建实例，indexOf 恒 -1）
   // 点压缩制前先放行正文外链（data-clip-ext，与桌面右栏同一打开链）
@@ -1271,6 +1285,10 @@ function buildItemActions(a: ClipArticle): ItemAction[] {
   if (a.st !== 'saved' && a.raw?.platform !== 'B站') {
     out.push({ icon: 'download', label: '保存到剪藏本', title: '保存为正式剪藏', onClick: () => void doSave(a) });
   }
+  // B站条目在该排位给「一键带入影像」：保存入口收了（ADR-0147），入文献的正当通道（ADR-0068 直达口径）就得补回来
+  if (a.raw?.platform === 'B站' && clipBiliEmbedOf(a)) {
+    out.push({ icon: 'list-video', label: '提交到知识盒影像', title: '带入影像录入界面，链接/标题/UP主已预填', onClick: () => void submitBiliToKnowledge(a) });
+  }
   // issue 329 追加修订：复制原文链接（桌面右键与移动长按抽屉共用此函数，一处接入两端生效）
   out.push({ icon: 'link', label: '复制原文链接', onClick: () => void copyText(a.url, '原文链接已复制') });
   // C14：已读/已收条目不再挂「标记为已读」——doMarkRead 的 st!=='unread' 守卫会静默吞掉，菜单不给无效入口
@@ -1411,6 +1429,19 @@ function mountBiliPlayerBefore(a: ClipArticle, host: HTMLElement, mdSelector: st
   const mdEl = host.querySelector(mdSelector) as HTMLElement | null;
   if (mdEl && mdEl.parentElement === host) host.insertBefore(player, mdEl);
   else host.prepend(player);
+}
+
+/** B站条目一键带入知识盒影像录入（ADR-0068 聚合讯直达口径：直达**录入界面**预填链接/标题/
+ *  UP 主并自动解析，清晰度/起止时间在录入界面确认后入队——不静默入队跳过域内校验）。
+ *  动态 import 防跨域环（save.ts 同款）；模块不可用给人话提示不静默 */
+async function submitBiliToKnowledge(a: ClipArticle): Promise<void> {
+  try {
+    const mod: any = await import('../knowledge');
+    mod.openKnowledgeAddTask(getApp(), { url: a.url, title: a.title, uploader: a.author || null });
+  } catch (e) {
+    console.warn('[剪藏本] knowledge 模块不可用，影像直达跳过', e);
+    notice('打开知识盒影像失败，请从知识盒入口再试', 'error');
+  }
 }
 
 /** 剪藏正文就绪后的双端原位水合（loadClipBody 完成回调，issue 329 第三批）：
@@ -1999,6 +2030,8 @@ function renderMobDetail(): void {
     mobSaveBtnEl.classList.toggle('disabled', saved); // 置灰：已存条目不可再触发保存
     mobSaveBtnEl.textContent = saved ? '已存' : '存为剪藏';
   }
+  // 「入影像」钮与保存钮互斥同位：B站条目（save 隐藏时）顶上，一键带入影像录入（ADR-0068 直达口径）
+  if (mobToLitEl) mobToLitEl.style.display = clipBiliEmbedOf(a) ? '' : 'none';
   // 正文（issue 329 第三批 Bug A）：news 直用 body；clip 与桌面 renderReader 同源——
   // clipBodyCache 有缓存即用（空正文 note=「（笔记暂无正文）」），未缓存显「正在读取」占位并
   // kick loadClipBody 读盘后双端原位水合；旧占位语「请在 Obsidian 中打开」退役（已收剪藏移动详情与未读条目一样可读）
