@@ -21990,7 +21990,8 @@ canvas { display: block; }
 }
 /* 日常收集（collect 域，issue 246）样式源头（铁律 9：域样式集中本文件，构建聚合进根 styles.css）
  * 结构：捕获弹窗（.bz-collect-cap）/ 主面板（.bz-collect-panel 头行 .bz-win-head 统一规范）
- * / 分类网格卡 / ⚙️ 分类映射编辑行。仅写布局与自有视觉，颜色一律走 core 样式库变量。 */
+ * / 分类网格项（.bz-collect-cell 主卡 + 右上角查看文档角标）/ ⚙️ 分类映射编辑行。
+ * 仅写布局与自有视觉，颜色一律走 core 样式库变量。 */
 
 /* ── 捕获弹窗（无关闭钮，靠遮罩 + ESC）── */
 .bz-collect-cap {
@@ -22068,12 +22069,22 @@ canvas { display: block; }
   gap: 10px;
 }
 
+/* 网格项：主点击（捕获）与右上角「查看文档」角标并列，角标独立命中 */
+.bz-collect-cell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
 .bz-collect-card {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
+  min-width: 0;
   min-height: 62px;
-  padding: 10px 12px;
+  /* 右侧留出角标位（28px + 边距），长分类名不压角标 */
+  padding: 10px 34px 10px 12px;
   border: 1px solid var(--bz-border, var(--background-modifier-border));
   border-radius: 10px;
   background: var(--background-secondary);
@@ -22089,6 +22100,22 @@ canvas { display: block; }
     background: var(--bz-surface-hover, var(--background-modifier-hover));
     border-color: var(--bz-border-hover, var(--background-modifier-border-hover));
   }
+
+  /* 元素+类比 .bz-icon-btn 单类高，压掉核心层的按钮 hover 底色 */
+  button.bz-collect-card-doc:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+  }
+}
+
+/* 打开该分类的收集文档（原生编辑器；文档不存在只提示不建） */
+button.bz-collect-card-doc {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
 }
 
 .bz-collect-card-name {
