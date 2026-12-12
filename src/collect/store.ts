@@ -9,6 +9,7 @@
  *  - 目标文件不存在 → 以 `initialFileContent()` 建文件；存在 → 读原文追加后 modify；
  *  - 与 QuickAdd 宏同格式共写，两者共存互不干扰。
  * 只读聚合（home 快照消费）：目标文件缺失/为空一律跳过，不建目录不建文件。
+ * 查看文档定位（主面板角标消费）：只查不建——查看动作不得有建文件副作用。
  */
 import type { CollectCategory, CollectEntry } from './data';
 import {
@@ -61,6 +62,15 @@ export async function readFileText(app: any, path: string): Promise<string | nul
   } catch {
     return null;
   }
+}
+
+/** 分类收集文档定位（主面板「查看文档」角标用；只读不建，不存在返回 null） */
+export function findCategoryDocument(app: any, category: CollectCategory): { path: string; file: any } | null {
+  const path = categoryFilePath(category);
+  if (!path) return null;
+  const file = fileAt(app, path);
+  if (!file || typeof (file as any).path !== 'string' || typeof (file as any).extension !== 'string') return null;
+  return { path: (file as any).path, file };
 }
 
 /**

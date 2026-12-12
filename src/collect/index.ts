@@ -19,7 +19,7 @@ export {
   getCategories, getCollectFolder, upsertCategory, removeCategory, renameCategory,
 } from './data';
 export type { CollectCategory, CollectEntry } from './data';
-export { captureToCategory, readRecentEntries, countSameDay, ensureFolder, readFileText } from './store';
+export { captureToCategory, readRecentEntries, countSameDay, ensureFolder, readFileText, findCategoryDocument } from './store';
 export type { CaptureResult } from './store';
 
 /** 分类命令 id（`bz-collect-<分类名>`） */
