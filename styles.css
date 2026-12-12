@@ -6703,7 +6703,7 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 }
 /* 触屏档同书页：概览纸上没有输入件，长按不许被系统文本选择浮标掐住（issue 217 同款教训） */
 @media (pointer: coarse) {
-  .bz-diary-ov-day, .bz-diary-ov-pace, .bz-diary-ov-detail, .bz-diary-ov-acts, .bz-diary-ov-reveal {
+  .bz-diary-ov-day, .bz-diary-ov-pace, .bz-diary-ov-ck, .bz-diary-ov-detail, .bz-diary-ov-acts, .bz-diary-ov-reveal {
     user-select: none; -webkit-user-select: none;
   }
 }
@@ -6715,6 +6715,21 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-diary-ov-row-k { color: var(--bz-diary-ink-soft); font-size: 13px; letter-spacing: 3px; }
 .bz-diary-ov-row-v { font-variant-numeric: tabular-nums; color: var(--bz-diary-ink); }
 .bz-diary-ov-row-v b { font-size: 20px; font-weight: 700; color: var(--bz-diary-seal-red); }
+/* 打卡细项（ADR-0314 / issue 586）：「打卡 5/10」总签退役，按计划家族一行一名——
+   明细行密度（矮节奏行一号）；全勾家族名字后缀 ✓、整行变淡（划线不灭字，可读性留着） */
+.bz-diary-ov-ck { flex: none; padding: 4px 2px 0; }
+.bz-diary-ov-ck:empty { display: none; }
+.bz-diary-ov-ck-row {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 2px 0; font-size: 13px; color: var(--bz-diary-ink);
+}
+.bz-diary-ov-ck-k {
+  color: var(--bz-diary-ink-soft); letter-spacing: 1px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.bz-diary-ov-ck-ok { font-style: normal; color: var(--bz-diary-seal-red); margin-left: 6px; }
+.bz-diary-ov-ck-v { font-variant-numeric: tabular-nums; flex: none; margin-left: 10px; }
+.bz-diary-ov-ck-row.is-done { opacity: .45; }
 /* 今日明细（issue 571）：`打卡 5/10 · 随笔 3 笔 …` 一排小签，超宽换行 */
 .bz-diary-ov-detail-row { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 4px; }
 .bz-diary-ov-chip { font-size: 14px; color: var(--bz-diary-ink); }
