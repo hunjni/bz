@@ -6,7 +6,8 @@
  *    → 确认写入。人性收集多一步三面胶囊单选（阳光面/中性面/阴暗面，必选不设默认，
  *    其余分类整行不显示）。不放关闭按钮，靠遮罩 + ESC（主窗口规范）。
  *  - 主面板（分类启动器）：`.bz-win-head` 头行（功能 → ⚙️ → 关闭秩序）+ 分类网格，
- *    点分类直接进入该分类捕获输入；移动端全屏走 `collectMobileDefaultFullscreen`。
+ *    点分类直接进入该分类捕获输入；卡片右上角「文档」角标打开该分类收集 md
+ *    （原生编辑器；文档不存在只提示不建文件）；移动端全屏走 `collectMobileDefaultFullscreen`。
  *  - ⚙️ 域设置弹窗：目标文件夹（core 统一路径选择器）+ 分类映射增删改。
  *
  * 样式一律写 `./styles.css`（铁律 9：`bz-` 前缀，构建聚合，禁止运行时注入）。
@@ -17,13 +18,14 @@ import { notice } from '../core/notice';
 import { openSettingsModal } from '../core/settings-modal';
 import { getSettings, saveSettings, tryGetSettings } from '../core/settings-provider';
 import { uiBtn, uiChoice, uiIconBtn, uiModal, uiDialogActions, uiSelect } from '../core/ui';
+import { stripMdExt } from '../core/ui/str';
 import type { GroupDecl, SettingsSchema } from '../core/settings-schema';
 import type { CollectCategory } from './data';
 import {
   DEFAULT_COLLECT_CATEGORIES, HUMANITY_CATEGORY, HUMANITY_FACES, normalizeCategories,
   getCategories, upsertCategory, removeCategory, renameCategory,
 } from './data';
-import { captureToCategory } from './store';
+import { captureToCategory, findCategoryDocument } from './store';
 
 // ===== BZG 适配层：bz fork 的 core/selection、core/mobile.ts applyMobileWindowFullscreen、
 // core/settings-common mobileFullscreenGroup 在 BZG 不存在，以内联实现等价替代 =====
@@ -287,6 +289,9 @@ function renderGrid(): void {
   const grid = document.createElement('div');
   grid.className = 'bz-collect-grid';
   for (const c of cats) {
+    const cell = document.createElement('div');
+    cell.className = 'bz-collect-cell';
+
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'bz-collect-card';
@@ -297,9 +302,40 @@ function renderGrid(): void {
     name.textContent = c.name;
     card.appendChild(name);
     card.addEventListener('click', () => openCollectCapture(hostApp ?? undefined, c.name));
-    grid.appendChild(card);
+
+    // 查看文档角标：主点击仍是捕获；角标独立命中，不触发主按钮（两动作互不干扰）
+    const docBtn = uiIconBtn({
+      icon: 'file-text',
+      title: `打开「${c.name}」收集文档`,
+      className: 'bz-collect-card-doc',
+      onClick: () => openCategoryDocument(c, hostApp ?? undefined),
+    });
+
+    cell.append(card, docBtn);
+    grid.appendChild(cell);
   }
   body.appendChild(grid);
+}
+
+/**
+ * 打开分类对应的收集文档（原生编辑器）。
+ * 文档不存在只提示、不建文件（查看动作无建文件副作用）；
+ * 跳转成功后再收面板——先关再开会让新叶子在面板移除过程中被重排
+ * （移动端全屏壳尤其明显，影院 openNoteFile 同款口径）。
+ */
+function openCategoryDocument(cat: CollectCategory, app: any): void {
+  const ref = app ?? hostApp;
+  if (!ref) {
+    notice('当前环境无法打开文档', 'error');
+    return;
+  }
+  const hit = findCategoryDocument(ref, cat);
+  if (!hit) {
+    notice(`「${cat.name}」还没有收集文档`, 'warning');
+    return;
+  }
+  void ref.workspace.openLinkText(stripMdExt(hit.path), '', false, { active: true })
+    .then(() => closeCollectPanel());
 }
 
 /* ---------- ⚙️ 域设置 ---------- */
