@@ -35,7 +35,8 @@ const STOCK_TAG = bare(sectionForTags(['股票']) ?? '# 股票');
 /** 块首行正则单源在 core/diary-format（`DIARY_BLOCK_HEAD_RE`，与首页时间线共用）；
  *  捕获组 1 = 可选勾选框（undefined = 快录行无框，`' '` = 未勾投影，x/X = 已勾投影） */
 const ACTIVITY_ROW_RE = /^\s*-\s(?:\[([ xX])\]\s*)?\d+\.\s/;
-const CHECKBOX_RE = /^\s*[-*]\s+\[([ xX])\]/;
+/** 代办事项复选框行（勾选括号 + 行文本）——文本切法与 plan-mirror 的快照键同款，归属按文本对齐 */
+const TODO_ROW_RE = /^\s*[-*]\s+\[([ xX])\]\s*(.*)$/;
 const WIKI_LINK_RE = /\[\[([^\]\n]+?)\]\]/g;
 
 /** 一份日文件的扫描结果（今日明细的读侧基座） */
@@ -58,6 +59,14 @@ export interface DayFileScan {
   /** 「## 代办事项」checkbox：已勾 / 总数（Q9 口径：勾了 5 个共 10 个 = `5/10`） */
   checkDone: number;
   checkTotal: number;
+  /** 「## 代办事项」复选框行原序（文本 + 勾选态）——打卡细项归属的日记侧输入（ADR-0314） */
+  checkRows: CheckinRowText[];
+}
+
+/** 代办事项复选框行（打卡细项的日记侧原料） */
+export interface CheckinRowText {
+  text: string;
+  checked: boolean;
 }
 
 /**
@@ -91,6 +100,7 @@ export function scanDayFile(raw: string): DayFileScan {
     links: [],
     checkDone: 0,
     checkTotal: 0,
+    checkRows: [],
   };
   const links = new Set<string>();
   let h1 = '';
@@ -121,10 +131,12 @@ export function scanDayFile(raw: string): DayFileScan {
     }
     if (h1 === NEWS_SECTION && /^\s*-\s+\[/.test(line)) out.newsItems++;
     if (h2 === TODO_SECTION) {
-      const cb = CHECKBOX_RE.exec(line);
+      const cb = TODO_ROW_RE.exec(line);
       if (cb) {
         out.checkTotal++;
-        if (cb[1] !== ' ') out.checkDone++;
+        const checked = cb[1].toLowerCase() === 'x';
+        if (checked) out.checkDone++;
+        out.checkRows.push({ text: cb[2].trim(), checked });
       }
     }
     for (const m of line.matchAll(WIKI_LINK_RE)) links.add(m[1].split('|')[0].trim());
@@ -197,9 +209,12 @@ export function computePaceRows(writtenDates: Iterable<string>, now: Date): Pace
 
 /** 今日明细（动态清单，用户拍板 2026-12-06：有的才上纸，类型跟着写日记贴纸走，不写死）。 */
 export interface TodayDetail {
-  /** 打卡：勾/总（日文件「## 代办事项」checkbox；总 0 = 今天没镜像出计划 → 不上纸） */
+  /** 打卡：勾/总（日文件「## 代办事项」checkbox；总 0 = 今天没镜像出计划 → 不上纸）。
+   *  概览纸不再显示总签（ADR-0314 拆细项），数字保留作口径底账。 */
   checkDone: number;
   checkTotal: number;
+  /** 打卡细项（ADR-0314）：按计划家族一行一名，空家族不上纸；对不上的行归「其他」殿后 */
+  checkGroups: CheckinGroupStat[];
   /** 有落笔的类型清单：[标签名, 笔数]，按写日记贴纸清单序（清单外类型殿后），只含 >0 的 */
   types: [string, number][];
   /** 行为记录总条数（快录 + 备忘录投影；0 → 不上纸，上纸显示 勾/总） */
@@ -212,6 +227,58 @@ export interface TodayDetail {
   links: number;
 }
 
+/** 打卡细项一行：家族显示名（父行原名带 emoji）+ 勾/总 */
+export interface CheckinGroupStat {
+  name: string;
+  done: number;
+  total: number;
+}
+
+/** 打卡细项的家族归属原料（plan-mirror 读侧 `readCheckinAttribution` 准备，纯数据可 node 测） */
+export interface CheckinAttribution {
+  /** 家族顺序 = 计划笔记首次出现序 */
+  planOrder: string[];
+  /** 家族显示名：计划名 → 父行文本原名（如「🧘 习惯养成」）；无父行的家族回落计划裸名 */
+  displayNames: Record<string, string>;
+  /** 可上纸行的归属对（镜像叶子 + 全量任务池行；含当天已勾后移出今日可见集的 carry 行）。
+   *  同文本首见优先（buildLeafRows 本身按文本去重，撞车罕见）。 */
+  pairs: Array<{ text: string; plan: string }>;
+}
+
+/** 「其他」桶名：日记里有、归属表认不出的行（手动加的任务/模型缺位），殿后上纸 */
+export const CHECKIN_OTHER = '其他';
+
+/**
+ * 打卡细项归组（纯函数，node 可测，ADR-0314）：勾/总**只数日记**（ADR-0307 口径不变），
+ * 家族归属**只看模型**——两源按行文本对齐。空家族不上纸（无 0/0 噪音）；归属原料缺位
+ * （计划笔记没了/读失败）不炸，全部行落「其他」。
+ */
+export function groupCheckinRows(
+  rows: CheckinRowText[],
+  attr: CheckinAttribution | null
+): CheckinGroupStat[] {
+  if (rows.length === 0) return [];
+  const planOf = new Map<string, string>();
+  if (attr) for (const p of attr.pairs) if (!planOf.has(p.text)) planOf.set(p.text, p.plan);
+  const buckets = new Map<string, { done: number; total: number }>();
+  const bump = (key: string, checked: boolean): void => {
+    const b = buckets.get(key) ?? { done: 0, total: 0 };
+    b.total++;
+    if (checked) b.done++;
+    buckets.set(key, b);
+  };
+  for (const r of rows) bump(planOf.get(r.text) ?? CHECKIN_OTHER, r.checked);
+  const out: CheckinGroupStat[] = [];
+  for (const plan of attr?.planOrder ?? []) {
+    const b = buckets.get(plan);
+    if (!b || b.total === 0) continue; // 空家族不上纸
+    out.push({ name: attr?.displayNames[plan] || plan, done: b.done, total: b.total });
+  }
+  const other = buckets.get(CHECKIN_OTHER);
+  if (other && other.total > 0) out.push({ name: CHECKIN_OTHER, done: other.done, total: other.total });
+  return out;
+}
+
 /**
  * 组合今日明细（纯函数）：当日日文件扫描（可 null = 今天还没建档）+ 今天的条目文件（kind=diary，
  * 只带用到的字段，主类型 = type 首值、空缺回落「日记」）。块与条目两形态合并同口径；
@@ -219,7 +286,8 @@ export interface TodayDetail {
  */
 export function combineTodayDetail(
   scan: DayFileScan | null,
-  diaryEntriesToday: { tags: string[] }[]
+  diaryEntriesToday: { tags: string[] }[],
+  checkGroups: CheckinGroupStat[] = []
 ): TodayDetail {
   const counts: Record<string, number> = { ...(scan?.typeCounts ?? {}) };
   for (const e of diaryEntriesToday) {
@@ -237,6 +305,7 @@ export function combineTodayDetail(
   return {
     checkDone: scan?.checkDone ?? 0,
     checkTotal: scan?.checkTotal ?? 0,
+    checkGroups,
     types,
     activity: scan?.activityRows ?? 0,
     activityDone: scan?.activityDone ?? 0,

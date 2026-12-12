@@ -2257,7 +2257,7 @@ describe('今日概览纸（ADR-0307）', () => {
     expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);
   });
 
-  it('主钮两态 + 明细动态清单：今天写过 → 「再记一笔」，明细有的才上纸（打卡/类型/新闻）', async () => {
+  it('主钮两态 + 明细动态清单：今天写过 → 「再记一笔」，明细有的才上纸（细项/类型/新闻）', async () => {
     const today = localDayKey();
     vault.files.set(
       `我的/日记/${today}.md`,
@@ -2266,8 +2266,12 @@ describe('今日概览纸（ADR-0307）', () => {
     const c = await openBook();
     await vi.waitFor(() => expect(q('[data-ov="write"]').textContent).toBe('再记一笔'));
     await vi.waitFor(() =>
-      expect(qa('.bz-diary-ov-chip').map((el) => el.textContent)).toEqual(['打卡1/2', '随笔1 笔', '梦1 笔', '新闻1 条'])
-    ); // 有的才上纸：打卡 1/2 + 类型跟贴纸清单序 + 新闻单行；行为/引用为 0 不出现
+      expect(qa('.bz-diary-ov-chip').map((el) => el.textContent)).toEqual(['随笔1 笔', '梦1 笔', '新闻1 条'])
+    ); // 有的才上纸：类型跟贴纸清单序 + 新闻单行；打卡总签退役（ADR-0314）、行为/引用为 0 不出现
+    // 打卡细项（ADR-0314）：测试库没种计划笔记 → 归属缺位，全部行兜底落「其他」一行一名
+    await vi.waitFor(() =>
+      expect(qa('.bz-diary-ov-ck-row').map((el) => el.textContent)).toEqual(['其他1/2'])
+    );
     q('[data-ov="write"]').click(); // 「再记一笔」= 沿用上一张贴纸摊纸
     expect(q('.bz-diary-wsp').hidden).toBe(false);
     expect((c as unknown as { hasDraft(): boolean }).hasDraft()).toBe(true);

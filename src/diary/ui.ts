@@ -78,13 +78,25 @@ import {
   writeDaystampHTML,
   overviewDaystampHTML,
   overviewDetailHTML,
+  overviewCheckinHTML,
   overviewPaceHTML,
   WEEK,
   type RenderCtx,
 } from './render';
 import { runTaskCheck, openTodayDiary } from './daily';
 import { openActivityCapture } from './quick-capture';
-import { collectWrittenDates, combineTodayDetail, computePaceRows, readDayScan, weekStartDate } from './overview-stats';
+import { readCheckinAttribution } from './plan-mirror';
+import { planDailyNotePath, planTaskPoolPath } from '../core/plan-note';
+import { getReviewFilePath } from '../review/data';
+import {
+  collectWrittenDates,
+  combineTodayDetail,
+  computePaceRows,
+  groupCheckinRows,
+  readDayScan,
+  weekStartDate,
+  type CheckinGroupStat,
+} from './overview-stats';
 import {
   findDiaryEntry,
   removeDiaryEntries,
@@ -459,6 +471,7 @@ export class DiaryAppController {
   private ovEl!: HTMLElement;
   private ovDayEl!: HTMLElement;
   private ovPaceEl!: HTMLElement;
+  private ovCkEl!: HTMLElement;
   private ovDetailEl!: HTMLElement;
   /** 右上角常驻的「收起」钮（整屏场景唯一可见出口） */
   private closeEl!: HTMLElement;
@@ -655,6 +668,7 @@ export class DiaryAppController {
     this.ovEl = q('.bz-diary-ov');
     this.ovDayEl = q('.bz-diary-ov-day');
     this.ovPaceEl = q('.bz-diary-ov-pace');
+    this.ovCkEl = q('.bz-diary-ov-ck');
     this.ovDetailEl = q('.bz-diary-ov-detail');
     this.ovWriteEl = q('[data-ov="write"]');
 
@@ -3744,11 +3758,25 @@ export class DiaryAppController {
       if (this.root?.style.display !== 'flex') return;
       this.scheduleRelayout();
     };
+    /* 概览细项回刷（ADR-0314）：只认今日日记/计划/任务池/review.json；review.json 不是
+       .md、CONFIG/计划 也不在墙目录面内，上面那条筛不到，须单列（modify + create 都认——
+       建档/首建计划也要把纸上的数字顶起来）。 */
+    const scheduleStats = (p: string | undefined): void => {
+      if (!p || !this.isOverviewStatsTarget(p)) return;
+      if (this.root?.style.display !== 'flex') return;
+      this.scheduleOverviewStats();
+    };
     this._vaultRefs.push(
       this.app().vault.on('modify', (file: { path?: string }) => schedule(file?.path))
     );
     this._vaultRefs.push(
       this.app().vault.on('create', (file: { path?: string }) => schedule(file?.path))
+    );
+    this._vaultRefs.push(
+      this.app().vault.on('modify', (file: { path?: string }) => scheduleStats(file?.path))
+    );
+    this._vaultRefs.push(
+      this.app().vault.on('create', (file: { path?: string }) => scheduleStats(file?.path))
     );
   }
 
@@ -3761,6 +3789,10 @@ export class DiaryAppController {
       }
     }
     this._vaultRefs = [];
+    if (this.ovStatsTimer !== null) {
+      clearTimeout(this.ovStatsTimer);
+      this.ovStatsTimer = null;
+    }
   }
 
   /** 防抖整册回刷（域事件与 vault 变更共用；重入时后一次覆盖前一次）。
@@ -4031,6 +4063,7 @@ export class DiaryAppController {
     if (!this.ovEl || this.hasDraft()) return; // 写作纸摊着：概览不抢戏
     this.ovDayEl.innerHTML = overviewDaystampHTML(localDayKey());
     this.ovPaceEl.innerHTML = '';
+    this.ovCkEl.innerHTML = '';
     this.ovDetailEl.innerHTML = '';
     this.ovWriteAgain = false; // 先回「写日记」态，统计读出来是今天写过再翻成「再记一笔」
     if (this.ovWriteEl) this.ovWriteEl.textContent = '写日记';
@@ -4056,11 +4089,20 @@ export class DiaryAppController {
       const dates = await collectWrittenDates(this.app(), { diaryDir: DIARY_DIRECTORY, since, until: today });
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       this.ovPaceEl.innerHTML = overviewPaceHTML(computePaceRows(dates, now));
-      /* 今日明细（571）：当日日文件扫描 + 今天的条目文件（墙数据已在手，零额外读盘） */
+      /* 今日明细（571）：当日日文件扫描 + 今天的条目文件（墙数据已在手，零额外读盘）；
+         打卡细项（586）：勾/总只数日记、家族归属看镜像模型——两源按行文本对齐（ADR-0314），
+         归属原料缺位（计划笔记没了）不炸，全部行落「其他」。 */
       const scan = await readDayScan(this.app(), { diaryDir: DIARY_DIRECTORY, date: today });
       if (this.ovStatsToken !== token || this.ovEl.hidden) return;
       const todayEntries = this.entries.filter((e) => e.kind === 'diary' && e.date === today);
-      this.ovDetailEl.innerHTML = overviewDetailHTML(combineTodayDetail(scan, todayEntries));
+      let groups: CheckinGroupStat[] = [];
+      if (scan && scan.checkRows.length > 0) {
+        const attr = await readCheckinAttribution(today);
+        if (this.ovStatsToken !== token || this.ovEl.hidden) return;
+        groups = groupCheckinRows(scan.checkRows, attr);
+      }
+      this.ovDetailEl.innerHTML = overviewDetailHTML(combineTodayDetail(scan, todayEntries, groups));
+      this.ovCkEl.innerHTML = overviewCheckinHTML(groups);
       /* 主钮两态：今天写过日记（落笔块/新闻联播单行或条目）→ 「再记一笔」沿用上一张贴纸；否则「写日记」白纸起 */
       this.ovWriteAgain = (scan?.blocks ?? 0) > 0 || (scan?.newsItems ?? 0) > 0 || todayEntries.length > 0;
       if (this.ovWriteEl) this.ovWriteEl.textContent = this.ovWriteAgain ? '再记一笔' : '写日记';
@@ -4073,6 +4115,32 @@ export class DiaryAppController {
   closeOverview(): void {
     if (!this.ovEl) return;
     this.ovEl.hidden = true;
+  }
+
+  /** 概览统计回刷防抖（ADR-0314）：纸摊着时勾选要跟手——日记/计划/任务池/review.json
+   *  一动就重排一次统计（fillOverviewStats 有令牌护栏，过期结果不落纸）。回刷判隐不判显：
+   *  纸已收起就什么都不做，重开自然现算。 */
+  private ovStatsTimer: ReturnType<typeof setTimeout> | null = null;
+  private scheduleOverviewStats(): void {
+    if (this.ovStatsTimer !== null) clearTimeout(this.ovStatsTimer);
+    this.ovStatsTimer = setTimeout(() => {
+      this.ovStatsTimer = null;
+      if (!this.ovEl || this.ovEl.hidden || this.hasDraft()) return;
+      void this.fillOverviewStats();
+    }, 350);
+  }
+
+  /** 纸摊着时的统计回刷目标：今日日记 / 今日计划 / 任务池 / review.json——
+   *  与 plan-mirror 的 onVaultModify 同一份名单（镜像写日记的最后一笔也会触发到这，
+   *  数字最终态必定落在镜像对账之后）；其余文件与这张纸无关，不搅动。 */
+  private isOverviewStatsTarget(p: string): boolean {
+    const today = localDayKey();
+    return (
+      p === `${DIARY_DIRECTORY}/${today}.md` ||
+      p === planDailyNotePath(today) ||
+      p === planTaskPoolPath(today) ||
+      p === getReviewFilePath()
+    );
   }
 
   /** 纸上功能键一次委托；纸外的死区（桌面露出的书沿）点击 = 收纸见书。 */

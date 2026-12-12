@@ -8,13 +8,17 @@
 import { describe, expect, it } from 'vitest';
 import { MockVault, mockAppWithVault } from '../mock-vault';
 import {
+  CHECKIN_OTHER,
   collectWrittenDates,
   combineTodayDetail,
   computePaceRows,
   dayWrittenFromScan,
+  groupCheckinRows,
   readDayScan,
   scanDayFile,
+  type CheckinAttribution,
 } from '../../src/diary/overview-stats';
+import { overviewCheckinHTML, overviewDetailHTML } from '../../src/diary/render';
 
 const RICH_DAY = [
   '---',
@@ -126,6 +130,12 @@ describe('scanDayFile：按主贴纸类型归组', () => {
     expect(s.links).toEqual(['2606131223', '好或坏的东载']);
     expect(s.checkDone).toBe(2);
     expect(s.checkTotal).toBe(3);
+    // 代办复选框行原序带勾选态（打卡细项归属的日记侧输入，ADR-0314）
+    expect(s.checkRows).toEqual([
+      { text: '八段锦 1次', checked: true },
+      { text: '做卫生', checked: false },
+      { text: '拉伸第1次', checked: true },
+    ]);
   });
 
   it('emoji 主类型：多贴纸连写取清单序首个、ZWJ 长序列不咬短序列、认不出退随笔', () => {
@@ -270,11 +280,89 @@ describe('combineTodayDetail：今日明细动态清单（有的才上纸）', (
     expect(combineTodayDetail(null, [])).toEqual({
       checkDone: 0,
       checkTotal: 0,
+      checkGroups: [],
       types: [],
       activity: 0,
       activityDone: 0,
       news: 0,
       links: 0,
     });
+  });
+});
+
+describe('groupCheckinRows：打卡细项归组（ADR-0314，日记计数 + 模型归属）', () => {
+  const ATTR: CheckinAttribution = {
+    planOrder: ['习惯养成', '日常学习', '阅读计划'],
+    displayNames: { 习惯养成: '🧘 习惯养成', 日常学习: '🧠 日常学习', 阅读计划: '📖 阅读计划' },
+    pairs: [
+      { text: '用眼卫生→番茄钟', plan: '习惯养成' },
+      { text: '早起：5:00-6:30', plan: '习惯养成' },
+      { text: '文献复习·某篇', plan: '日常学习' },
+      { text: '看书30页 #计划/阅读计划 🛫 2026-12-12 📅 2026-12-12', plan: '阅读计划' },
+    ],
+  };
+
+  it('按家族顺序出组、勾/总只数日记、空家族不上纸', () => {
+    const rows = [
+      { text: '早起：5:00-6:30', checked: true },
+      { text: '看书30页 #计划/阅读计划 🛫 2026-12-12 📅 2026-12-12', checked: false },
+      { text: '用眼卫生→番茄钟', checked: false },
+      { text: '文献复习·某篇', checked: true },
+    ];
+    const groups = groupCheckinRows(rows, ATTR);
+    expect(groups).toEqual([
+      { name: '🧘 习惯养成', done: 1, total: 2 },
+      { name: '🧠 日常学习', done: 1, total: 1 }, // 阅读计划在中间但 0 行 → 隐藏
+      { name: '📖 阅读计划', done: 0, total: 1 },
+    ]);
+  });
+
+  it('认不出的行归「其他」殿后；归属原料缺位（attr=null）全部落「其他」', () => {
+    const rows = [
+      { text: '早起：5:00-6:30', checked: true },
+      { text: '手动加的任务', checked: false },
+    ];
+    expect(groupCheckinRows(rows, ATTR)).toEqual([
+      { name: '🧘 习惯养成', done: 1, total: 1 },
+      { name: CHECKIN_OTHER, done: 0, total: 1 },
+    ]);
+    const all = [
+      { text: '早起：5:00-6:30', checked: false },
+      { text: '手动加的任务', checked: true },
+    ];
+    expect(groupCheckinRows(all, null)).toEqual([{ name: CHECKIN_OTHER, done: 1, total: 2 }]);
+  });
+
+  it('同文本首见优先；零行不出组', () => {
+    const attr: CheckinAttribution = {
+      planOrder: ['甲', '乙'],
+      displayNames: { 甲: '甲', 乙: '乙' },
+      pairs: [
+        { text: '同名行', plan: '甲' },
+        { text: '同名行', plan: '乙' },
+      ],
+    };
+    expect(groupCheckinRows([{ text: '同名行', checked: true }], attr)).toEqual([
+      { name: '甲', done: 1, total: 1 },
+    ]);
+    expect(groupCheckinRows([], ATTR)).toEqual([]);
+  });
+
+  it('渲染：家族行左名右勾/总、全勾 ✓+变淡、空数组不上纸；总签退役不再出「打卡」', () => {
+    const html = overviewCheckinHTML([
+      { name: '🧘 习惯养成', done: 0, total: 9 },
+      { name: '📖 阅读计划', done: 22, total: 22 },
+    ]);
+    expect(html).toContain('bz-diary-ov-ck-row');
+    expect(html).toContain('🧘 习惯养成');
+    expect(html).toContain('>0/9<');
+    expect(html).toContain('is-done'); // 全勾家族
+    expect(html).toContain('bz-diary-ov-ck-ok'); // ✓
+    expect(html).toContain('>22/22<');
+    expect(overviewCheckinHTML([])).toBe('');
+
+    const detail = overviewDetailHTML(combineTodayDetail(scanDayFile(RICH_DAY), []));
+    expect(detail).not.toContain('>打卡<'); // 总签退役（ADR-0314）
+    expect(detail).toContain('>行为<'); // 其余明细 chip 照旧
   });
 });

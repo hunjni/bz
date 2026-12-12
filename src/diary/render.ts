@@ -18,7 +18,7 @@
  */
 import { esc, iconSpan } from '../core/ui/str';
 import type { WallEntry, WallMedia } from './types';
-import type { PaceRow, PaceRows, TodayDetail } from './overview-stats';
+import type { CheckinGroupStat, PaceRow, PaceRows, TodayDetail } from './overview-stats';
 
 // ===== 媒体地址解析（纯层不碰 vault：回调由 ui 侧给） =====
 
@@ -608,17 +608,35 @@ export function overviewPaceHTML(rows: PaceRows): string {
 }
 
 /**
+ * 概览打卡细项（ADR-0314 / issue 586）：「打卡 5/10」总签退役，按计划家族一行一名——
+ * 左家族名（父行原名带 emoji，同「完成情况跟踪」行一字不差）右勾/总，明细行密度
+ * （矮节奏行一号）。全勾家族名字后 ✓、整行变淡。空数组不上纸（无 0/0 噪音）。
+ * 口径：勾/总只数日记「## 代办事项」，家族归属只看镜像模型（overview-stats.ts 单源）。
+ */
+export function overviewCheckinHTML(groups: CheckinGroupStat[]): string {
+  if (groups.length === 0) return '';
+  const row = (g: CheckinGroupStat): string => {
+    const doneAll = g.done >= g.total;
+    return (
+      `<div class="bz-diary-ov-ck-row${doneAll ? ' is-done' : ''}">` +
+      `<span class="bz-diary-ov-ck-k">${esc(g.name)}${doneAll ? '<i class="bz-diary-ov-ck-ok">✓</i>' : ''}</span>` +
+      `<span class="bz-diary-ov-ck-v">${g.done}/${g.total}</span></div>`
+    );
+  };
+  return groups.map(row).join('');
+}
+
+/**
  * 概览今日明细（ADR-0307 / issue 571 + 用户拍板 2026-12-06）：**有的才上纸**——
- * 打卡有计划才显、类型跟写日记贴纸清单动态出（今天写了哪类显哪类）、行为/引用有数才显；
- * 今天一笔皆无 → 整排空。
- * 行为格 = 勾/总、与打卡同款裸写（用户拍板 2026-12-09：快录行无框、记的就是已发生的事
+ * 类型跟写日记贴纸清单动态出（今天写了哪类显哪类）、行为/引用有数才显；
+ * 今天一笔皆无 → 整排空。打卡总签已拆成家族细项块（ADR-0314），不再在此上纸。
+ * 行为格 = 勾/总、裸写（用户拍板 2026-12-09：快录行无框、记的就是已发生的事
  * 天然算完成，投影行按备忘录勾选态——口径单源在 overview-stats.ts 的 activityDone）。
  */
 export function overviewDetailHTML(d: TodayDetail): string {
   const chip = (k: string, v: string | number): string =>
     `<span class="bz-diary-ov-chip"><i>${k}</i><b>${v}</b></span>`;
   const parts: string[] = [];
-  if (d.checkTotal > 0) parts.push(chip('打卡', `${d.checkDone}/${d.checkTotal}`));
   for (const [tag, n] of d.types) parts.push(chip(tag, `${n} 笔`));
   if (d.activity > 0) parts.push(chip('行为', `${d.activityDone}/${d.activity}`));
   if (d.news > 0) parts.push(chip('新闻', `${d.news} 条`));
@@ -685,11 +703,12 @@ export function bookPanelHTML(): string {
 
       <!-- 今日概览纸（ADR-0307）：bz-diary-open 的首屏——书上叠纸，收纸即见书。
            排在写作内页**之前**（同一层叠上下文里后到者在上）：从概览点「写日记」
-           摊出的写作纸要压在这张纸上面。统计区（节奏三行 / 今日明细）只是空壳，数字由 ui 侧填。 -->
+           摊出的写作纸要压在这张纸上面。统计区（节奏三行 / 打卡细项 / 今日明细）只是空壳，数字由 ui 侧填。 -->
       <div class="bz-diary-ov" hidden>
         <div class="bz-diary-ov-sheet">
           <div class="bz-diary-ov-day"></div>
           <div class="bz-diary-ov-pace"></div>
+          <div class="bz-diary-ov-ck"></div>
           <div class="bz-diary-ov-detail"></div>
           <div class="bz-diary-ov-acts">
             <span class="bz-diary-ov-act bz-diary-ov-primary" data-ov="write">写日记</span>

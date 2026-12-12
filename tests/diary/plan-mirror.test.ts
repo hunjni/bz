@@ -14,6 +14,7 @@ import {
   applyMirrorSections,
   diffDiaryFlips,
   processDiaryModify,
+  readCheckinAttribution,
   reconcileMemoChecks,
   reviewDocRowsForDate,
 } from '../../src/diary/plan-mirror';
@@ -283,6 +284,45 @@ describe('syncPlanMirror（正向：计划 → 日记三节）', () => {
     expect(todo).not.toContain('未复习');
     // 顺序：趋势（08:00）在盘口（09:00）之前
     expect(todo.indexOf('趋势')).toBeLessThan(todo.indexOf('盘口'));
+  });
+});
+
+describe('readCheckinAttribution（打卡细项归属读侧，ADR-0314，只读不写）', () => {
+  let vault: MockVault;
+
+  beforeEach(() => {
+    vault = new MockVault();
+    setApp(mockAppWithVault(vault) as any);
+  });
+
+  it('家族顺序/显示名取父行原名、归属对含叶子 + 全量任务池行（carry 行也在）+ 复习文档行', async () => {
+    vault.files.set(PLAN_PATH, PLAN_MD);
+    vault.files.set(ANNUAL_PATH, ANNUAL_MD);
+    vault.files.set(POOL_PATH, POOL_MD);
+    const at = (h: number): string => `${DATE}T${String(h).padStart(2, '0')}:00:00`;
+    vault.files.set(
+      REVIEW_PATH,
+      JSON.stringify([{ filePath: '学习/趋势.md', reviewHistory: [{ timestamp: at(8) }] }])
+    );
+
+    const attr = await readCheckinAttribution(DATE);
+    expect(attr).not.toBeNull();
+    // 家族顺序 = 计划笔记出现序
+    expect(attr!.planOrder).toEqual(['复盘', '阅读', '笔记复习', '日记', '运动', '日常生活']);
+    // 显示名 = 父行文本原名（带 emoji），与「完成情况跟踪」行一字不差
+    expect(attr!.displayNames['复盘']).toBe('📈 复盘');
+    expect(attr!.displayNames['运动']).toBe('💪 运动');
+    // 归属对：叶子（拉伸第1次 → 运动）+ 全量任务池行（含更早已勾的 carry 行 → 阅读）+ 复习文档（→ 笔记复习）
+    const planOf = (t: string): string | undefined => attr!.pairs.find((p) => p.text === t)?.plan;
+    expect(planOf('拉伸第1次')).toBe('运动');
+    expect(planOf(`更早做完的章节 #计划/阅读 🛫 ${TWO_DAYS_AGO} 📅 ${TWO_DAYS_AGO}`)).toBe('阅读');
+    expect(planOf('趋势')).toBe('笔记复习');
+    // 只读：不写任何文件
+    expect(vault.files.has(DIARY_PATH)).toBe(false);
+  });
+
+  it('计划笔记缺失 → null（调用方全部细项落「其他」）', async () => {
+    expect(await readCheckinAttribution(DATE)).toBeNull();
   });
 });
 

@@ -36,6 +36,7 @@ import {
   planTaskPoolPath,
   setPlanCheckState,
   setPoolCheckState,
+  type PlanMirrorModel,
   type PlanMirrorRow,
   type PoolTaskRow,
 } from '../core/plan-note';
@@ -59,6 +60,7 @@ import {
   insertBlockIntoSection,
 } from './section-write';
 import { normalizeActivityLines } from './activity-lines';
+import type { CheckinAttribution } from './overview-stats';
 
 /** 同步结果（调用方按需提示；自动路径只认 synced/错误） */
 export type PlanMirrorOutcome =
@@ -435,19 +437,28 @@ function clearDiarySnap(): void {
 // ===== 计划 → 日记（文本权威；整节重绘） =====
 
 /**
- * 对账一天：读同日期计划笔记 / 年度计划 / 任务池 / review.json / memo.json → 三节重绘写回日记。
- * 计划缺失/为空、日记缺失/无跟踪节，一律不动日记一个字节（结果见 PlanMirrorOutcome）。
- * 写盘入日文件串行队列；快照在任务内随最终内容刷新（回声抑制的锚点）。
+ * 镜像输入（只读不写、不碰快照）：读同日期计划笔记 / 年度计划 / 任务池 / review.json
+ * → 模型 + 任务池 + 今日叶子。计划笔记缺失/读失败 → null。
+ * syncPlanMirror（写盘）与 readCheckinAttribution（打卡细项读侧，ADR-0314）共用同一条读路，
+ * 保证「归属原料」与「写进日记的行」永远同源。
  */
-export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
+async function readMirrorInputs(date: string): Promise<{
+  dailyMd: string;
+  poolMd: string;
+  model: PlanMirrorModel;
+  pool: PoolTaskRow[];
+  leaves: PlanMirrorRow[];
+  /** 复习文档行文本（只读行的只读名单来源） */
+  reviewDocs: string[];
+} | null> {
   const app = getApp();
   const pf = app.vault.getAbstractFileByPath(planDailyNotePath(date)) as TFile | null;
-  if (!pf) return 'missing-plan';
+  if (!pf) return null;
   let dailyMd = '';
   try {
     dailyMd = await app.vault.read(pf);
   } catch {
-    return 'missing-plan';
+    return null;
   }
   // 年度计划只供模式/父行判定；缺失/读失败退化，不阻断
   let annualMd = '';
@@ -469,13 +480,47 @@ export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
       poolMd = '';
     }
   }
-
   const model = buildPlanMirrorModel(dailyMd, annualMd);
   const pool = parsePoolTasksAll(poolMd);
   const reviewDocs = model.reviewPlans.some((p) => model.planOrder.includes(p))
     ? (await readReviewDocRows(date)).map((r) => r.text)
     : [];
   const leaves = buildLeafRows(model, pool, reviewDocs, date);
+  return { dailyMd, poolMd, model, pool, leaves, reviewDocs };
+}
+
+/**
+ * 打卡细项归属读侧（ADR-0314，只读）：概览纸按家族拆「打卡勾/总」用的归属原料——
+ * 家族顺序 / 家族显示名（父行原名带 emoji）/ 文本→家族归属对（叶子 + 全量任务池行，
+ * 后者兜住「当天已勾后移出今日可见集」的 carry 行）。计划笔记缺失 → null（调用方全部落「其他」）。
+ */
+export async function readCheckinAttribution(date: string): Promise<CheckinAttribution | null> {
+  const inputs = await readMirrorInputs(date);
+  if (!inputs) return null;
+  const { model, pool, leaves } = inputs;
+  const displayNames: Record<string, string> = {};
+  for (const p of model.parents) if (p.plan && !displayNames[p.plan]) displayNames[p.plan] = p.text;
+  for (const plan of model.planOrder) if (!displayNames[plan]) displayNames[plan] = plan;
+  const pairs: Array<{ text: string; plan: string }> = [];
+  for (const l of leaves) if (l.plan) pairs.push({ text: l.text, plan: l.plan });
+  for (const t of pool) {
+    if (!t.plan) continue;
+    pairs.push({ text: t.raw, plan: t.plan });
+    if (t.text !== t.raw) pairs.push({ text: t.text, plan: t.plan });
+  }
+  return { planOrder: model.planOrder, displayNames, pairs };
+}
+
+/**
+ * 对账一天：读同日期计划笔记 / 年度计划 / 任务池 / review.json / memo.json → 三节重绘写回日记。
+ * 计划缺失/为空、日记缺失/无跟踪节，一律不动日记一个字节（结果见 PlanMirrorOutcome）。
+ * 写盘入日文件串行队列；快照在任务内随最终内容刷新（回声抑制的锚点）。
+ */
+export async function syncPlanMirror(date: string): Promise<PlanMirrorOutcome> {
+  const app = getApp();
+  const inputs = await readMirrorInputs(date);
+  if (!inputs) return 'missing-plan';
+  const { dailyMd, poolMd, model, pool, leaves, reviewDocs } = inputs;
   const memoStates = await readMemoStates(date);
   if (model.parents.length === 0 && leaves.length === 0) return 'empty-plan';
 
