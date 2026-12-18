@@ -506,7 +506,7 @@ describe('bookshelf 数据层', () => {
     expect(epub.status).toBe('在读');
   });
 
-  it('saveBookReview（借书卡「写书评」，2026-12-06）：md 书直写 bookReview 进 frontmatter + 内存同步；EPUB 不受理', async () => {
+  it('saveBookReview（借书卡「写书评」，2026-12-06）：md 书直写 bookReview 进 frontmatter + 内存同步；EPUB 不受理；空串=撤评整段删键', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nbookReview: 旧评\n---');
     vault.files.set('书库/EPUB书.epub', 'binary');
@@ -520,6 +520,10 @@ describe('bookshelf 数据层', () => {
     // EPUB 无 md 笔记：不受理（其书评无处展示）
     const epub = items.find((i) => i.isEpub)!;
     expect(epub ? await saveBookReview(app, epub, 'x') : false).toBe(false);
+    // 空串 = 撤评（2026-12-18 兑现弹窗「清空并保存=撤下书评」文案）：键整段删掉 + 内存归 null
+    expect(await saveBookReview(app, md, '')).toBe(true);
+    expect(md.bookReview).toBe(null);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!.bookReview).toBeUndefined();
   });
 
   it('开始阅读（ADR-0290）：md 未读书补写 readingDate=今天并翻在读；已有日期的不动（EPUB 靠 Weave 派生无需写）', async () => {
@@ -570,7 +574,7 @@ describe('bookshelf 数据层', () => {
     expect(sortItems(items, 'progress-first').map((i) => i.title)).toEqual(['算法导论', '围城', '认知觉醒']);
   });
 
-  it('书脊菜单 markup（ADR-0288/0289）：在读 md 四项齐（含中途弃读）；EPUB 在读可弃读不可标读完；弃读书变「改回在读」；珍藏文案随终态', () => {
+  it('书脊菜单 markup（ADR-0288/0289）：在读 md 各项齐（含中途弃读/写书评）；EPUB 在读可弃读不可标读完无书评；弃读书变「改回在读」；珍藏文案随终态', () => {
     const mkItem = (over: Record<string, unknown> = {}) => ({
       file: { path: '书库/x.md' }, title: '测试书', author: '佚名', category: null, cover: null, bookReview: null,
       readingDate: null, completionDate: null, progress: 0, readingTimeFormat: null, readingTimeMs: 0,
@@ -608,6 +612,11 @@ describe('bookshelf 数据层', () => {
     expect(abandonedMenu).toContain('改回在读');
     // 珍藏态：文案翻「取消珍藏」
     expect(ctxMenuHtml(mkItem({ favorite: true }) as any)).toContain('>取消珍藏<');
+    // 写书评（2026-12-18 菜单入口）：只给 md 书（借书卡同口径），文案随有无书评翻转
+    expect(reading).toContain('data-bs-ctx="review"');
+    expect(reading).toContain('写书评');
+    expect(ctxMenuHtml(mkItem({ status: '在读', bookReview: '值得反复读' }) as any)).toContain('改书评');
+    expect(epub).not.toContain('data-bs-ctx="review"');
     // 借书卡状态行跳书钮：在读=继续、未读=开始阅读（ADR-0290）
     expect(detailBodyHtml(mkItem({ status: '在读' }) as any, null)).toContain('data-bs-d-continue');
     expect(detailBodyHtml(mkItem({ status: '未读' }) as any, null)).toContain('开始阅读');
