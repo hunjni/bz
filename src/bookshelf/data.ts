@@ -390,6 +390,17 @@ export interface BsMark {
    *  rebuildItems 对 EPUB 直接覆盖（weave subjects 与豆瓣回填都让位）；md 书走
    *  frontmatter（数据源真相在 md），不落此处 */
   userCategory?: string;
+  /** EPUB 书评（2026-12-18 口径反转，ADR-0308 补记）：借书卡/书脊菜单「写书评」落——
+   *  EPUB 无 md 笔记进不了 frontmatter；不进镜像（review-mirror 只扫 我的/书籍 md）、
+   *  暂不上藏书票（日记域数据源只扫 md，issue 587 挂账）。md 书不走此处（真相在 frontmatter） */
+  review?: string;
+}
+
+/** 键保留谓词：mark 还有任何有效字段就留着键。2026-12-18 收紧——旧谓词只看 fav/abandoned，
+ *  只有 douban/userCategory 的书一来回珍藏/弃读就被整键删掉（豆瓣/手选分类静默丢失）；
+ *  review 加入后同样受它保护 */
+function markHasContent(mark: BsMark): boolean {
+  return !!(mark.fav || mark.abandoned || mark.douban || mark.userCategory || mark.review);
 }
 
 /** 盘值归一：旧布尔 true → {fav:true}；对象原样（未知键透传，写时自愈收口） */
@@ -422,7 +433,7 @@ export async function readBookMarks(app?: any): Promise<Map<string, BsMark>> {
   const out = new Map<string, BsMark>();
   for (const [k, raw] of Object.entries(data)) {
     const mark = normalizeMark(raw);
-    if (mark.fav || mark.abandoned || mark.douban || mark.userCategory) out.set(k, mark);
+    if (markHasContent(mark)) out.set(k, mark);
   }
   return out;
 }
@@ -443,7 +454,7 @@ export async function toggleBookFavorite(app: any, key: string, reason?: string)
       mark.fav = true;
       mark.favReason = String(reason ?? '').trim();
     }
-    if (mark.fav || mark.abandoned) data[key] = mark;
+    if (markHasContent(mark)) data[key] = mark;
     else delete data[key];
     await favStore(app).write(data);
     return { favorite: mark.fav === true, favReason: mark.fav ? mark.favReason || null : null };
@@ -467,7 +478,7 @@ export async function setBookAbandoned(app: any, key: string, abandoned: boolean
       delete mark.abandonedDate;
       delete mark.abandonedReason;
     }
-    if (mark.fav || mark.abandoned) data[key] = mark;
+    if (markHasContent(mark)) data[key] = mark;
     else delete data[key];
     await favStore(app).write(data);
   });
@@ -522,15 +533,41 @@ export async function markBookDone(app: App, it: BookshelfItem): Promise<boolean
  *  状态交还原派生口径。 */
 /** 书评写回（借书卡「写书评」入口 2026-12-06、书脊菜单入口 2026-12-18）：md 书
  *  processFrontMatter 直写 bookReview——此前的空白就是「从没有 UI 能写」造成的（issue 574
- *  系列）；EPUB 无 md 笔记不受理（其书评无处展示）。内存条目同步改。空串 = 撤评：
- *  键整段删掉不留空壳（parse 侧空值本就归 null）。 */
+ *  系列）；EPUB 落 BsMark.review（同日口径反转，原「EPUB 无处可写」——标记表珍藏/弃读
+ *  同款串行队列，见 setBookReviewMark）。内存条目同步改。空串 = 撤评：md 整段删键
+ *  （parse 侧空值本就归 null）、EPUB 删字段。 */
 export async function saveBookReview(app: App, it: BookshelfItem, review: string): Promise<boolean> {
-  if (it.isEpub || !it.file) return false;
+  if (it.isEpub) {
+    const ok = await setBookReviewMark(app, it, review);
+    if (ok) it.bookReview = review || null;
+    return ok;
+  }
+  if (!it.file) return false;
   await app.fileManager.processFrontMatter(it.file, (fm: Record<string, unknown>) => {
     if (review) fm.bookReview = review;
     else delete fm.bookReview;
   });
   it.bookReview = review || null;
+  return true;
+}
+
+/** EPUB 书评落标记表：键 = epubVaultPath（珍藏/弃读同键口径），read-modify-write 入
+ *  per-path 串行队列。不进镜像（review-mirror 只扫 我的/书籍 md）、暂不上藏书票（日记域
+ *  数据源只扫 md frontmatter——issue 587 挂账）；借书卡引文区立即可见（内存同步在
+ *  saveBookReview 尾部）。空串 = 撤评：删字段，mark 空了整键删 */
+async function setBookReviewMark(app: App, it: BookshelfItem, review: string): Promise<boolean> {
+  if (!it.epubVaultPath) return false;
+  const key = it.epubVaultPath;
+  const filePath = storageFile('bookshelf.json');
+  await enqueueFileTask(filePath, async () => {
+    const data = await favStore(app).read();
+    const mark = normalizeMark(data[key]);
+    if (review) mark.review = review;
+    else delete mark.review;
+    if (markHasContent(mark)) data[key] = mark;
+    else delete data[key];
+    await favStore(app).write(data);
+  });
   return true;
 }
 
@@ -582,6 +619,9 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
     // 用户手动分类（ADR-0292）：**永远优先**——EPUB 直接覆盖（weave subjects 与豆瓣
     // 回填都让位）；md 书 frontmatter 是数据源真相（UI 写侧已同步），不走此覆盖
     if (it.isEpub && mark?.userCategory) it.category = mark.userCategory;
+    // EPUB 书评（2026-12-18，ADR-0308 补记）：标记表并入——不并回的话任何一次
+    // weave-data 变更触发的 rebuild 都会把内存书评顶回 null（rebuildSeq 护栏只挡并发，不挡重扫）
+    if (it.isEpub && mark?.review) it.bookReview = mark.review;
   }
   M.items.length = 0;
   M.items.push(...merged);

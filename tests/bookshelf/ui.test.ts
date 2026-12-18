@@ -399,7 +399,7 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
-  it('书脊菜单写书评（2026-12-18 菜单入口）：只给 md 书、有评翻「改书评」；弹窗预填旧评，空值落笔=撤评整段删键', async () => {
+  it('书脊菜单写书评（2026-12-18 菜单入口）：md/EPUB 都有（EPUB 落 bookshelf.json 标记）、有评翻「改书评」；弹窗预填旧评，空值落笔=撤评整段删键', async () => {
     const vault = new MockVault();
     vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nbookReview: 旧评\n---');
     vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
@@ -413,9 +413,19 @@ describe('bookshelf 书脊墙（issue 218）', () => {
       const sp = spines(overlay).find((s) => s.title?.includes(title)) as HTMLElement;
       sp.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
     };
-    // EPUB：无书评项（书评只落 md frontmatter）
+    // EPUB（2026-12-18 起书评落标记表）：同样有书评项，写完落 bookshelf.json + 内存同步
     openMenuAt('百年孤独');
-    expect(ctx()!.querySelector('[data-bs-ctx="review"]')).toBeFalsy();
+    const epubItem = ctx()!.querySelector('[data-bs-ctx="review"]') as HTMLElement;
+    expect(epubItem).toBeTruthy();
+    expect(epubItem.textContent).toContain('写书评');
+    epubItem.click();
+    const dlgE = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const areaE = dlgE.querySelector('textarea') as HTMLTextAreaElement;
+    areaE.value = 'EPUB 也能记';
+    areaE.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlgE.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.isEpub)!.bookReview === 'EPUB 也能记');
+    expect(JSON.parse(vault.files.get('.obsidian/plugins/bz/storage/bookshelf.json')!)['books/x.epub'].review).toBe('EPUB 也能记');
     document.dispatchEvent(new Event('pointerdown'));
     // md 有旧评：文案「改书评」，弹窗预填；空值落笔不置灰（required=false，兑现清空文案）
     openMenuAt('认知觉醒');
