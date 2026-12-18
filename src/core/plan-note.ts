@@ -157,6 +157,17 @@ export function isPoolRowVisible(
 }
 
 /**
+ * 任务池行是否属于某搁置目标（2026-12-18）：展示文本 = `{目标名}（…）`，前缀匹配与
+ * planflow 书组归属的已知名规则同款。搁置书的**未勾**叶不进代办事项；当天已勾叶照常
+ * 留痕（完成记录不因勾选/搁置消失，ADR-0301 同款原则）。
+ */
+export function isShelvedPoolRow(text: string, shelved?: Set<string>): boolean {
+  if (!shelved || shelved.size === 0) return false;
+  for (const n of shelved) if (text.startsWith(`${n}（`)) return true;
+  return false;
+}
+
+/**
  * 任务池定点回写（纯函数，node 可测）：把**今日叶子**（到期=date、顺延未勾，或当天勾掉的）且
  * 展示文本等于 text 的行翻成 checked——只动勾选括号，其余字节不动；不增删行。语义与
  * setPlanCheckState 一致，只是范围过滤多一道「今日叶子」判定（任务.md 是全量任务池，只准碰今天的活）。
@@ -242,11 +253,13 @@ export interface PlanGoalSpec {
   unit: string;
   /** 目标模式（reading/review/diary/exercise/writing/chore/…；缺省空串） */
   mode: string;
+  /** 搁置标记（planflow goals[].shelved，2026-12-18）：被搁置的章节型目标整本退出今日——未勾任务池叶不进代办事项（与 planflow 今日打卡同口径）；缺省未搁置 */
+  shelved?: boolean;
 }
 
 /**
  * 窄解析年度计划 frontmatter（node 可测）：只抽 `plans:` 下各计划的 goals 条目
- * `name`/`floor`/`unit` 三键。不引 YAML 库——年度计划里有 readerAnchors 这类超长行，
+ * `name`/`floor`/`unit`/`mode` 与 `shelved`（搁置标记，2026-12-18）键。不引 YAML 库——年度计划里有 readerAnchors 这类超长行，
  * 逐行状态机最稳：frontmatter 边界（首两个 `---`）→ `plans:` 顶层键 → 两空格 `名:`
  * 为计划名 → 该计划 `goals:` 列表下的 `- name:` 开新 goal（缩进按实际层级宽收，
  * 真实文件为 6 空格；floor/unit 归当前 goal，真实文件为 8 空格）。
@@ -311,6 +324,8 @@ export function parsePlanGoalSpecs(annualMd: string): PlanGoalSpec[] {
     if (unitM && !/^\s+-\s/.test(line)) cur.unit = stripQuotes(unitM[1]);
     const modeM = line.match(/^\s+mode\s*:\s*(.+)$/);
     if (modeM && !/^\s+-\s/.test(line)) cur.mode = stripQuotes(modeM[1]);
+    const shelvedM = line.match(/^\s+shelved\s*:\s*(.+)$/);
+    if (shelvedM && !/^\s+-\s/.test(line) && stripQuotes(shelvedM[1]) === 'true') cur.shelved = true;
   }
   return goals.filter((g) => g.name);
 }
@@ -359,6 +374,8 @@ export interface PlanMirrorModel {
   planOrder: string[];
   /** 带 review 模式目标的计划名（复习文档行的落位家族） */
   reviewPlans: string[];
+  /** 各计划被搁置的目标名（planflow goals[].shelved，2026-12-18）：未勾任务池叶不进代办事项；无搁置不挂键 */
+  shelvedByPlan?: Map<string, Set<string>>;
 }
 
 /** 去前导 emoji/装饰符（父行判定用；与 matchesModeLine 剥法同款） */
@@ -390,6 +407,16 @@ function isParentRowText(text: string, plan: string): boolean {
 export function buildPlanMirrorModel(dailyMd: string, annualMd: string = ''): PlanMirrorModel {
   const rows = parsePlanCheckinLines(dailyMd);
   const goalMap = goalsByPlan(parsePlanGoalSpecs(annualMd));
+  // 搁置目标按计划分桶（buildLeafRows 收任务池叶时未勾叶整本剔除，与 planflow 今日打卡同口径）
+  const shelvedByPlan = new Map<string, Set<string>>();
+  for (const specs of goalMap.values()) {
+    for (const g of specs) {
+      if (!g.shelved) continue;
+      let set = shelvedByPlan.get(g.plan);
+      if (!set) shelvedByPlan.set(g.plan, (set = new Set()));
+      set.add(g.name);
+    }
+  }
 
   // 家族顺序 = 文件首次出现顺序
   const planOrder: string[] = [];
@@ -451,5 +478,12 @@ export function buildPlanMirrorModel(dailyMd: string, annualMd: string = ''): Pl
     }
   }
 
-  return { parents, leaves, planOrder, reviewPlans };
+  return {
+    parents,
+    leaves,
+    planOrder,
+    reviewPlans,
+    // 无搁置不挂键：既有的整对象断言/解构零扰动
+    ...(shelvedByPlan.size > 0 ? { shelvedByPlan } : {}),
+  };
 }
