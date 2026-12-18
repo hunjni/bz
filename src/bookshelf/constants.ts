@@ -40,6 +40,8 @@ export const ICON = {
   unabandon: 'undo-2',
   douban: 'cloud-download',
   review: 'pen-line',
+  /** 打分（ADR-0315）：star-half 与珍藏的 star 区分语义 */
+  score: 'star-half',
   category: 'tags',
 } as const;
 
