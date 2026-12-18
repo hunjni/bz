@@ -521,6 +521,45 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('书评弹窗顺手打分（ADR-0315）：已读书弹窗带十星行（预填旧分），落笔书评+评分一起落；非已读无星行', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-11-01\ncompletionDate: 2026-12-01\nbookReview: 旧评\n评分: 6\n---');
+    vault.files.set('书库/在读书.md', '---\ntags: [book]\nreadingDate: 2026-12-01\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const spineOf = (t: string) => spines(overlay).find((s) => s.title?.includes(t)) as HTMLElement;
+    // 已读书：星行显示并预填旧分 6
+    spineOf('认知觉醒').click();
+    let popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    (popup.querySelector('[data-bs-d-review]') as HTMLElement).click();
+    let dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const stars = Array.from(dlg.querySelectorAll('.bz-bs-score-star')) as HTMLElement[];
+    expect(stars).toHaveLength(10);
+    expect(stars.slice(0, 6).every((b) => b.classList.contains('on'))).toBe(true);
+    expect(stars.slice(6).every((b) => !b.classList.contains('on'))).toBe(true);
+    // 选 9 + 改书评 → 落笔一起落（frontmatter「评分」+ bookReview 双写）
+    stars[8].click();
+    const area = dlg.querySelector('textarea') as HTMLTextAreaElement;
+    area.value = '值得反复读';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.myScore === 9 && M.items.find((i) => i.title === '认知觉醒')!.bookReview === '值得反复读');
+    const fm = parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!;
+    expect(fm['评分']).toBe(9);
+    expect(fm.bookReview).toBe('值得反复读');
+    expect(popup.querySelector('.bz-bs-d-myscore')?.textContent).toContain('★ 9 / 10');
+    (popup.querySelector('[data-bs-d-close]') as HTMLElement).click();
+    // 非已读：书评弹窗无星行（打分资格口径不放宽）
+    spineOf('在读书').click();
+    popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    (popup.querySelector('[data-bs-d-review]') as HTMLElement).click();
+    dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect(dlg.querySelector('.bz-bs-score')).toBeFalsy();
+    document.dispatchEvent(new Event('pointerdown'));
+    closeOverlay();
+  });
+
   it('调整分类（ADR-0292）：菜单 → 已有分类块点选 + 自定义输入 → md 写 frontmatter + 内存同步 + 墙重排', async () => {
     const vault = new MockVault();
     vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');
