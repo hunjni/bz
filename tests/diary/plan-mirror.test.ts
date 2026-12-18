@@ -216,6 +216,62 @@ describe('syncPlanMirror（正向：计划 → 日记三节）', () => {
     expect(activity).not.toContain('拉伸 2次'); // 计划聚合残留删
   });
 
+  it('搁置书（planflow goals[].shelved）未勾叶整本退出代办事项；当天已勾叶留痕', async () => {
+    vault.files.set(PLAN_PATH, [
+      '# 📅 今日',
+      '',
+      '## ✅ 今日打卡',
+      `- [ ] 📖 阅读计划 #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+      '',
+      '## 备注',
+      '1. ',
+    ].join('\n'));
+    vault.files.set(ANNUAL_PATH, [
+      '---',
+      'plans:',
+      '  阅读:',
+      '    label: 📖',
+      '    daily: false',
+      '    goals:',
+      '      - name: 通鉴纪事本末',
+      '        count: 95',
+      '        unit: 节',
+      '        mode: reading',
+      '        shelved: true',
+      '      - name: 华杉讲透资治通鉴',
+      '        count: 183',
+      '        unit: 节',
+      '        mode: reading',
+      '---',
+    ].join('\n'));
+    vault.files.set(POOL_PATH, [
+      `- [ ] 通鉴纪事本末（第 5 卷 三家分晋） #计划/阅读 🛫 ${YESTERDAY} 📅 ${YESTERDAY}`,
+      `- [ ] 通鉴纪事本末（第 6 卷） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+      `- [x] 通鉴纪事本末（第 4 卷） #计划/阅读 🛫 ${DATE} 📅 ${DATE} ⏰ ${DATE} 12:00`,
+      `- [ ] 华杉讲透资治通鉴（2.1 三个坏习惯） #计划/阅读 🛫 ${DATE} 📅 ${DATE}`,
+    ].join('\n'));
+    vault.files.set(DIARY_PATH, [
+      '# 日程规划',
+      '',
+      '## 代办事项',
+      `- [x] 通鉴纪事本末（第 4 卷） #计划/阅读 🛫 ${DATE} 📅 ${DATE} ⏰ ${DATE} 12:00`,
+      '',
+      '## 完成情况跟踪',
+      '',
+      '## 备注',
+      '1. ',
+    ].join('\n'));
+
+    await expect(syncPlanMirror(DATE)).resolves.toBe('synced');
+    const todo = sectionOf(readDiary(vault), '## 代办事项', '## 完成情况跟踪');
+    // 未勾搁置叶（今日到期/逾期顺延）整行退出；其他书照常进
+    expect(todo).not.toContain('第 5 卷');
+    expect(todo).not.toContain('第 6 卷');
+    expect(todo).toContain('华杉讲透资治通鉴（2.1 三个坏习惯）');
+    // 搁置当天已勾叶：完成留痕不因搁置消失（⏰ = 当天的可见性规则不受搁置影响）
+    expect(todo).toContain('- [x] 通鉴纪事本末（第 4 卷）');
+  });
+
   it('备忘录勾选态跟 memo.json：当天完成的行回填为勾', async () => {
     vault.files.set(PLAN_PATH, PLAN_MD);
     vault.files.set(ANNUAL_PATH, ANNUAL_MD);

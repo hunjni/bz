@@ -11,7 +11,7 @@
  *    计划行永远不进这一节——不搬、不抢救、不清重。
  *
  * 写盘模型：
- *  - **计划 → 日记（文本权威）**：监听计划笔记 / 任务池 / review.json 变化 + 打开日记对账，
+ *  - **计划 → 日记（文本权威）**：监听计划笔记 / 年度计划 / 任务池 / review.json 变化 + 打开日记对账，
  *    两节整节重绘（跟踪节只重绘表格上方的镜像区，模板表格原样保留）；
  *  - **日记 → 计划（定点回写）**：diff 勾选翻转（快照 + 回声抑制）→ 只翻计划笔记 /
  *    任务池对应行的勾选括号；复习文档行只读（不参与 diff）；
@@ -28,6 +28,7 @@ import { enqueueFileTask } from '../core/storage';
 import {
   buildPlanMirrorModel,
   isPoolRowVisible,
+  isShelvedPoolRow,
   parsePlanCheckinLines,
   parsePoolTaskTexts,
   parsePoolTasksAll,
@@ -357,9 +358,11 @@ async function readReviewDocRows(date: string): Promise<ReviewDocRow[]> {
 /**
  * 合并今日叶子（纯函数）：按计划出现顺序分组——计划打卡叶 → 该计划的任务池叶 → 复习文档行
  * （复习文档落在带 review 模式的计划组内；该计划今天不在打卡区则不显示）。
+ * 搁置书（planflow goals[].shelved，2026-12-18）：**未勾**叶整本退出代办事项（与 planflow
+ * 今日打卡同口径）；当天已勾叶照常进（完成留痕不因搁置消失）。
  */
 export function buildLeafRows(
-  model: { leaves: PlanMirrorRow[]; planOrder: string[]; reviewPlans: string[] },
+  model: { leaves: PlanMirrorRow[]; planOrder: string[]; reviewPlans: string[]; shelvedByPlan?: Map<string, Set<string>> },
   pool: PoolTaskRow[],
   reviewDocs: string[],
   date: string
@@ -374,9 +377,14 @@ export function buildLeafRows(
   const reviewSet = new Set(model.reviewPlans);
   let reviewDone = false;
   for (const plan of model.planOrder) {
+    const shelved = model.shelvedByPlan?.get(plan);
     for (const r of model.leaves) if (r.plan === plan) push(r.text, r.checked, plan);
     // 代办事项的章节行整行镜像（含计划标签/日期/完成时刻）——与 PlanFlow 任务池行一致
-    for (const t of pool) if (t.plan === plan && isPoolRowVisible(t, date)) push(t.raw || t.text, t.checked, plan);
+    for (const t of pool) {
+      if (t.plan !== plan || !isPoolRowVisible(t, date)) continue;
+      if (isShelvedPoolRow(t.text, shelved) && !(t.checked && t.completedAt === date)) continue;
+      push(t.raw || t.text, t.checked, plan);
+    }
     if (!reviewDone && reviewSet.has(plan)) {
       for (const d of reviewDocs) push(d, true, plan);
       reviewDone = true;
@@ -687,7 +695,7 @@ function debounce(key: string, ms: number, fn: () => void): void {
   }, ms);
 }
 
-/** vault modify 分流：日记改动走反向 diff，计划/任务池/复习事实改动走正向对账 */
+/** vault modify 分流：日记改动走反向 diff，计划/年度计划/任务池/复习事实改动走正向对账 */
 function onVaultModify(file: TAbstractFile): void {
   if (!file) return;
   const today = todayStr();
@@ -697,6 +705,7 @@ function onVaultModify(file: TAbstractFile): void {
   }
   if (
     file.path === planDailyNotePath(today) ||
+    file.path === planAnnualNotePath(today) ||
     file.path === planTaskPoolPath(today) ||
     file.path === getReviewFilePath()
   ) {

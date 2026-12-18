@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildPlanMirrorModel,
   isPoolRowVisible,
+  isShelvedPoolRow,
   matchesModeLine,
   parsePlanCheckins,
   parsePlanCheckinLines,
@@ -22,6 +23,52 @@ import {
   setPlanCheckState,
   setPoolCheckState,
 } from '../../src/core/plan-note';
+
+describe('shelved 搁置标记（planflow goals[].shelved，2026-12-18）', () => {
+  const annualMd = [
+    '---',
+    'plans:',
+    '  阅读:',
+    '    label: 📖',
+    '    daily: false',
+    '    goals:',
+    '      - name: 通鉴纪事本末',
+    '        count: 95',
+    '        unit: 节',
+    '        mode: reading',
+    '        shelved: true',
+    '      - name: 华杉讲透资治通鉴',
+    '        count: 183',
+    '        unit: 节',
+    '        shelved: false',
+    '---',
+    '正文',
+  ].join('\n');
+
+  it('parsePlanGoalSpecs：shelved: true 抽出；缺省/其他值 = 未搁置（不挂键）', () => {
+    expect(parsePlanGoalSpecs(annualMd)).toEqual([
+      { plan: '阅读', name: '通鉴纪事本末', floor: 0, unit: '节', mode: 'reading', shelved: true },
+      { plan: '阅读', name: '华杉讲透资治通鉴', floor: 0, unit: '节', mode: '' },
+    ]);
+  });
+
+  it('buildPlanMirrorModel：shelvedByPlan 按计划分桶；无搁置不挂键', () => {
+    const daily = ['## ✅ 今日打卡', '- [ ] 阅读 #计划/阅读'].join('\n');
+    expect(buildPlanMirrorModel(daily, annualMd).shelvedByPlan).toEqual(
+      new Map([['阅读', new Set(['通鉴纪事本末'])]])
+    );
+    expect(buildPlanMirrorModel(daily, '').shelvedByPlan).toBeUndefined();
+  });
+
+  it('isShelvedPoolRow：目标名前缀命中；空集/未命中/缺省不命中', () => {
+    const shelved = new Set(['通鉴纪事本末']);
+    expect(isShelvedPoolRow('通鉴纪事本末（第 5 卷 三家分晋）', shelved)).toBe(true);
+    expect(isShelvedPoolRow('通鉴纪事本末（序）', shelved)).toBe(true);
+    expect(isShelvedPoolRow('华杉讲透资治通鉴（2.1 三个坏习惯）', shelved)).toBe(false);
+    expect(isShelvedPoolRow('通鉴纪事本末（第 5 卷）', new Set())).toBe(false);
+    expect(isShelvedPoolRow('通鉴纪事本末（第 5 卷）', undefined)).toBe(false);
+  });
+});
 
 describe('路径常量（单点：home 计划卡与 diary 镜像共用，别处不得再写字面量）', () => {
   it('每日笔记 / 年度计划路径按日期年份拼装', () => {
