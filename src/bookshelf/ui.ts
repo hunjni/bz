@@ -23,16 +23,17 @@ import { tryGetSettings, panelSizePersist } from '../core/settings-provider';
 import { isRemoteSkinReady } from '../core/skin-pack';
 import { uiModal, mountIcons, uiResizable, bindFormSubmit, closeAllModals } from '../core/ui';
 import { notice } from '../core/notice';
-import { esc } from '../core/ui/str';
+import { esc, iconSpan } from '../core/ui/str';
 import { fillBookDouban, fillShelfDouban, bookDepsFromSettings, type DoubanBookCandidate, type DoubanBookInfo } from './douban-fetcher';
 import { renderReadingReport, cancelReadingReport, handleReportInteraction, type ReportRenderOptions } from '../reading-report';
 import { M, applyDefaultView, type BookshelfItem, type BookshelfView, type SideId, type SortKey } from './state';
 import { rebuildItems, resolveFolderPath, resolveBookTag, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory } from './data'
-import { saveBookReview } from './data';
+import { saveBookReview, saveBookRating } from './data';
+import { ICON } from './constants';
 import { localDayKey } from '../core/utils';
 import {
   detailBodyHtml, ctxMenuHtml, labelsHtml, panelHtml, renderWallInto, sortSegHtml, wallLoadingHTML,
-  getDisplayItems as pipeDisplay,
+  getDisplayItems as pipeDisplay, myScoreText,
 } from './render';
 import { closeBookNoteModals } from './notes-ui';
 import { mountFolderGate } from '../core/folder-setup';
@@ -333,6 +334,15 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
       }
     });
   });
+  // 打分（ADR-0315）：仅已读出钮（shared.ts 裁剪）；十星弹窗存完台账行/按钮原位换字
+  popup.querySelector('[data-bs-d-score]')?.addEventListener('click', () => {
+    openScoreDialog(app, it, () => {
+      const cell = popup.querySelector('.bz-bs-d-myscore');
+      if (cell) cell.textContent = myScoreText(it.myScore);
+      const label = popup.querySelector('[data-bs-d-score] span');
+      if (label) label.textContent = it.myScore ? '改评分' : '打分';
+    });
+  });
   // 标记读完：写 frontmatter（completionDate + progress=100，内存先行同步改）→ 关卡 + 墙重排
   popup.querySelector('[data-bs-d-done]')?.addEventListener('click', () => {
     void markBookDone(app, it)
@@ -434,6 +444,12 @@ function openCtxMenu(app: App, it: BookshelfItem, x: number, y: number): void {
   menu.querySelector('[data-bs-ctx="review"]')?.addEventListener('click', () => {
     closeCtxMenu();
     openReviewDialog(app, it);
+  });
+  // 打分（ADR-0315 菜单入口）：与借书卡同一弹窗；仅已读出项（ctxMenuHtml 已裁剪）。
+  // 菜单侧存完不重渲——墙面不展示评分
+  menu.querySelector('[data-bs-ctx="score"]')?.addEventListener('click', () => {
+    closeCtxMenu();
+    openScoreDialog(app, it);
   });
   // 中途弃读（在读 → 弃读）：必填理由弹窗；弃读书菜单是「改回在读」撤销，不弹框
   menu.querySelector('[data-bs-ctx="abandon"]')?.addEventListener('click', () => {
@@ -546,12 +562,100 @@ function openReviewDialog(app: App, it: BookshelfItem, onSaved?: (review: string
     void saveBookReview(app, it, review)
       .then((ok) => {
         if (!ok) { notice('这本书没有能落书评的地方', 'warning'); return; }
-        // 文案按落点说诚实：EPUB 书评暂不上藏书票（日记域数据源只扫 md，issue 587）
-        notice(review ? (it.isEpub ? '书评已记下' : '书评已贴到藏书票上') : '书评已清空', 'success');
+        notice(review ? '书评已贴到藏书票上' : '书评已清空', 'success');
         onSaved?.(review);
       })
       .catch(() => notice('书评没写成，再试一次', 'warning'));
-  }, it.isEpub ? '写书评（记在书库标记里；清空并保存 = 撤下书评）' : '写书评（贴到藏书票上；清空并保存 = 撤下书评）', false);
+  }, '写书评（贴到藏书票上；清空并保存 = 撤下书评）', false);
+}
+
+/** 打分弹窗（ADR-0315）：十星点选（穿本域皮 bz-bs-reason-popup + 书架墙肤类）——点星高亮
+ *  预览、「落笔」存 1~10、「撤分」清空回未打分。十星本体用 lucide star（ICON.score 的
+ *  star-half 只给入口钮，与珍藏 star 区分语义）。仅已读入口（借书卡/菜单两侧已裁剪，
+ *  saveBookRating 数据面再兜底）；存完借书卡原位换字由 onSaved 负责。 */
+function openScoreDialog(app: App, it: BookshelfItem, onSaved?: () => void): void {
+  let selected = it.myScore ?? 0;
+  const body = document.createElement('div');
+  body.className = 'bz-bs-score';
+  const label = document.createElement('div');
+  label.className = 'bz-bs-score-title';
+  label.textContent = `《${it.title}》`;
+  const row = document.createElement('div');
+  row.className = 'bz-bs-score-row';
+  const num = document.createElement('div');
+  num.className = 'bz-bs-score-num';
+  const stars: HTMLElement[] = [];
+  const paint = () => {
+    stars.forEach((b, i) => b.classList.toggle('on', i < selected));
+    num.textContent = selected ? `${selected} / 10` : '未打分';
+  };
+  for (let k = 1; k <= 10; k++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'bz-bs-score-star';
+    b.title = `${k} 分`;
+    b.innerHTML = iconSpan(ICON.fav); // 十星本体就是 star 形（填充态靠 .on 着色）
+    b.addEventListener('click', () => {
+      selected = k;
+      paint();
+      syncFoot();
+    });
+    stars.push(b);
+    row.appendChild(b);
+  }
+  paint();
+  body.appendChild(label);
+  body.appendChild(row);
+  body.appendChild(num);
+  const foot = document.createElement('div');
+  foot.className = 'bz-bs-reason-foot';
+  const clearBtn = document.createElement('button');
+  clearBtn.type = 'button';
+  clearBtn.className = 'bz-bs-reason-btn';
+  clearBtn.textContent = '撤分';
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'bz-bs-reason-btn primary';
+  ok.textContent = '落笔';
+  const syncFoot = () => {
+    ok.disabled = !selected;
+    clearBtn.disabled = !it.myScore && !selected;
+  };
+  syncFoot();
+  foot.appendChild(clearBtn);
+  foot.appendChild(ok);
+  body.appendChild(foot);
+
+  const { popup, close } = uiModal({
+    content: body,
+    maxWidth: 420,
+    head: true,
+    title: it.myScore ? '改评分' : '打分',
+    className: `bz-bs-reason-popup ${bsSkinClass()}`,
+  });
+  mountIcons(popup);
+  const fail = () => notice('只有读完的书能打分', 'warning');
+  ok.addEventListener('click', () => {
+    if (!selected) return;
+    void saveBookRating(app, it, selected)
+      .then((done) => {
+        if (!done) { fail(); return; }
+        notice(`已记 ${selected} 分`);
+        close();
+        onSaved?.();
+      })
+      .catch(() => notice('评分没写成，再试一次', 'warning'));
+  });
+  clearBtn.addEventListener('click', () => {
+    void saveBookRating(app, it, null)
+      .then((done) => {
+        if (!done) { fail(); return; }
+        notice('评分已撤');
+        close();
+        onSaved?.();
+      })
+      .catch(() => notice('评分没写成，再试一次', 'warning'));
+  });
 }
 
 // ---------- 分类调整对话框（ADR-0292） ----------

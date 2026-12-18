@@ -656,3 +656,15 @@
   .bz-bs-d-popup.bz-overlay-popup { width: min(430px, 100vw - 32px); max-width: none !important; max-height: calc(var(--bz-vvh, 100vh) - 48px); }
   .bz-bs-d-seal { display: none; }
 }
+
+/* ---------- 打分弹窗（ADR-0315）：十星点选，穿 bz-bs-reason-popup 域皮；金色 on 态对齐影视票评分色 ---------- */
+.bz-bs-score { padding: 2px 0 4px; }
+.bz-bs-score-title { font-weight: 600; font-size: var(--bz-font-meta, 14px); margin-bottom: 12px; text-align: center; letter-spacing: 1px; color: var(--bz-text-strong, inherit); }
+.bz-bs-score-row { display: flex; justify-content: center; gap: 2px; }
+.bz-bs-score-star { background: none; border: none; cursor: pointer; padding: 3px 2px; color: var(--bz-text-faint, #b9ab8e); transition: color .15s ease, transform .15s ease; }
+.bz-bs-score-star i, .bz-bs-score-star svg { width: 20px; height: 20px; display: block; }
+.bz-bs-score-star.on { color: #b2732a; }
+@media (hover: hover) {
+  .bz-bs-score-star:hover { transform: scale(1.12); }
+}
+.bz-bs-score-num { margin-top: 8px; text-align: center; font-size: var(--bz-font-caption, 12px); letter-spacing: 2px; color: var(--bz-text-muted, #8a6a33); }

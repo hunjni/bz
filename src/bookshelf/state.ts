@@ -55,6 +55,10 @@ export interface BookshelfItem {
   doubanCount: string | null;
   /** 豆瓣条目链接（补全判据——批量扫描以此判定「缺豆瓣信息的书」） */
   doubanUrl: string | null;
+  /** 我的评分（ADR-0315）：1~10 整数，**仅已读**可打；md = frontmatter 中文键「评分」
+   *  （与影院个人评分同名同制，真相在 md），EPUB = BsMark.rating（bookshelf.json）。
+   *  与豆瓣评分（外部）相对、与珍藏（质性标记）正交。未打分 null */
+  myScore: number | null;
   /** 派生展示态：未读 / 在读 / 已读 / 弃读（弃读为 bookshelf.json 标记覆盖态，ADR-0289） */
   status: string;
   /** true = Weave 数据驱动的 EPUB 条目（ADR-0013 口径） */

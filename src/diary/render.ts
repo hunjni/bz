@@ -383,6 +383,8 @@ export function exlibrisHTML(e: WallEntry, ctx: RenderCtx): string {
   const byline = x.author
     ? esc(x.author) + (x.category ? ' · ' + esc(x.category) : '')
     : esc(x.category || '');
+  // 我的评分（ADR-0315）：有分才显示，金色对齐影视票评分（bz-diary-tk-score）
+  const score = x.score ? '<div class="bz-diary-ex-score">★ ' + esc(String(x.score)) + ' / 10</div>' : '';
   return (
     '<div class="bz-diary-exlibris" data-eid="' +
     esc(e.id || '') +
@@ -394,6 +396,7 @@ export function exlibrisHTML(e: WallEntry, ctx: RenderCtx): string {
     '<div class="bz-diary-ex-author">' +
     byline +
     '</div>' +
+    score +
     '<div class="bz-diary-ex-review">' +
     inlineMd(x.review || '') +
     '</div>' +

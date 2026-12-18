@@ -10,7 +10,7 @@ import { setSettingsProvider } from '../../src/core/settings-provider';
 import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
-  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory, saveBookReview,
+  rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory, saveBookReview, saveBookRating,
   loadReviewedEpubBooks,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
@@ -540,7 +540,7 @@ describe('bookshelf 数据层', () => {
   it('标记保留谓词（2026-12-18 收紧）：只有 douban/userCategory/review 的键不再被珍藏/弃读翻转整键删（旧谓词只看 fav/abandoned 会静默丢豆瓣）', async () => {
     const vault = new MockVault();
     vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
-      books: { e: { meta: { title: 'EPUB书' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+      books: { e: { meta: { title: 'EPUB书' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 }, stats: { completedTime: 1760000000000 } } } },
     }));
     vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({
       'books/x.epub': { douban: { score: '8.1' }, userCategory: '历史' },
@@ -568,6 +568,55 @@ describe('bookshelf 数据层', () => {
     mark = JSON.parse(vault.files.get(path)!)[ 'books/x.epub'];
     expect(mark?.review).toBeUndefined();
     expect(mark?.douban.score).toBe('8.1');
+    // 评分（ADR-0315）同样受保留谓词保护：写分→珍藏开→关，rating 存活
+    expect(await saveBookRating(app, epub, 7)).toBe(true);
+    await toggleBookFavorite(app, 'books/x.epub', '理由');
+    await toggleBookFavorite(app, 'books/x.epub');
+    mark = JSON.parse(vault.files.get(path)!)[ 'books/x.epub'];
+    expect(mark?.rating).toBe(7);
+    expect(mark?.douban.score).toBe('8.1');
+  });
+
+  it('saveBookRating（ADR-0315 打分）：仅已读收分——md 写 frontmatter「评分」、EPUB 落 BsMark.rating（重扫不丢）；撤分删键；非法分值/非已读 false', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-11-01\ncompletionDate: 2026-12-01\n---');
+    vault.files.set('书库/没读完.md', '---\ntags: [book]\nreadingDate: 2026-12-01\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { e: { meta: { title: 'EPUB书' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 1 }, stats: { completedTime: 1760000000000 } } } },
+    }));
+    const app = makeApp(vault);
+    const items = await rebuildItems(app);
+    const md = items.find((i) => i.title === '认知觉醒')!;
+    const epub = items.find((i) => i.isEpub)!;
+    const fresh = items.find((i) => i.title === '没读完')!;
+    expect(md.status).toBe('已读');
+    expect(epub.status).toBe('已读');
+    const path = '.obsidian/plugins/bz/storage/bookshelf.json';
+    // md：frontmatter 中文键「评分」+ 内存同步
+    expect(await saveBookRating(app, md, 8)).toBe(true);
+    expect(md.myScore).toBe(8);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!['评分']).toBe(8);
+    // md 撤分：键整段删 + 内存归 null
+    expect(await saveBookRating(app, md, null)).toBe(true);
+    expect(md.myScore).toBe(null);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!['评分']).toBeUndefined();
+    // EPUB：BsMark.rating + 内存同步；rebuild 重扫并回不丢
+    expect(await saveBookRating(app, epub, 9)).toBe(true);
+    expect(epub.myScore).toBe(9);
+    expect(JSON.parse(vault.files.get(path)!)['books/x.epub'].rating).toBe(9);
+    expect((await rebuildItems(app)).find((i) => i.isEpub)!.myScore).toBe(9);
+    // 非法分值不收：0 / 11 / 小数（现状 9 分不受扰动）
+    expect(await saveBookRating(app, epub, 0)).toBe(false);
+    expect(await saveBookRating(app, epub, 11)).toBe(false);
+    expect(await saveBookRating(app, epub, 7.5)).toBe(false);
+    expect(epub.myScore).toBe(9);
+    // EPUB 撤分：字段删、mark 空了整键删
+    expect(await saveBookRating(app, epub, null)).toBe(true);
+    expect(JSON.parse(vault.files.get(path)!)['books/x.epub']).toBeUndefined();
+    // 非已读（在读/未读）一律 false（EPUB 带 completedTime 恒已读，撤分后仍可再打）
+    expect(await saveBookRating(app, fresh, 5)).toBe(false);
+    expect(await saveBookRating(app, epub, 5)).toBe(true);
+    expect(epub.myScore).toBe(5);
   });
 
   it('loadReviewedEpubBooks（issue 587 书页数据口）：标记表并回后只回有评书；纯读取不动 M.items', async () => {
@@ -579,13 +628,14 @@ describe('bookshelf 数据层', () => {
       },
     }));
     vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({
-      'books/a.epub': { review: 'EPUB 上墙评' },
+      'books/a.epub': { review: 'EPUB 上墙评', rating: 8 },
     }));
     const app = makeApp(vault);
     const before = M.items.length;
     const reviewed = await loadReviewedEpubBooks(app);
     expect(reviewed.map((i) => i.title)).toEqual(['有评书']);
     expect(reviewed[0].bookReview).toBe('EPUB 上墙评');
+    expect(reviewed[0].myScore).toBe(8); // ADR-0315：评分随口带出（书票/全文纸显示）
     expect(reviewed[0].completionDate).toBeTruthy();
     expect(reviewed[0].isEpub).toBe(true);
     // 纯读取：不触发 rebuild，M.items 不被这一手替换
@@ -687,6 +737,17 @@ describe('bookshelf 数据层', () => {
     expect(ctxMenuHtml(mkItem({ status: '在读', bookReview: '值得反复读' }) as any)).toContain('改书评');
     expect(epub).toContain('data-bs-ctx="review"');
     expect(epub).toContain('写书评');
+    // 打分（ADR-0315）：只给已读书——在读不给，已读给（文案随有无分翻转）
+    expect(reading).not.toContain('data-bs-ctx="score"');
+    expect(doneMenu).toContain('data-bs-ctx="score"');
+    expect(doneMenu).toContain('打分');
+    expect(ctxMenuHtml(mkItem({ status: '已读', myScore: 8 }) as any)).toContain('改评分');
+    // 借书卡：已读出「我的评分」台账行（与豆瓣评分并列）+ 打分钮；在读两者皆无
+    expect(detailBodyHtml(mkItem({ status: '已读' }) as any, null)).toContain('我的评分');
+    expect(detailBodyHtml(mkItem({ status: '已读', myScore: 8 }) as any, null)).toContain('★ 8 / 10');
+    expect(detailBodyHtml(mkItem({ status: '已读' }) as any, null)).toContain('data-bs-d-score');
+    expect(detailBodyHtml(mkItem({ status: '在读' }) as any, null)).not.toContain('我的评分');
+    expect(detailBodyHtml(mkItem({ status: '在读' }) as any, null)).not.toContain('data-bs-d-score');
     // 借书卡状态行跳书钮：在读=继续、未读=开始阅读（ADR-0290）
     expect(detailBodyHtml(mkItem({ status: '在读' }) as any, null)).toContain('data-bs-d-continue');
     expect(detailBodyHtml(mkItem({ status: '未读' }) as any, null)).toContain('开始阅读');

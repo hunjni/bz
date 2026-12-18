@@ -478,7 +478,7 @@ describe('parseBookFile（书库 frontmatter 解析）', () => {
   it('completionDate 优先于 readingDate', async () => {
     const app = makeApp({
       '书库/来自新世界.md':
-        '---\ntitle: 来自新世界\ncompletionDate: 2024-06-10\nreadingDate: 2024-05-01\nbookReview: 神作\ncover: CONFIG/BOOK/来自新世界/cover.jpeg\n---\n',
+        '---\ntitle: 来自新世界\ncompletionDate: 2024-06-10\nreadingDate: 2024-05-01\nbookReview: 神作\n评分: 9\ncover: CONFIG/BOOK/来自新世界/cover.jpeg\n---\n',
     });
     const file = bookFile('书库/来自新世界.md');
     const entry = await parseBookFile(file, app);
@@ -488,8 +488,23 @@ describe('parseBookFile（书库 frontmatter 解析）', () => {
     expect(entry!.content).toContain('神作');
     expect(entry!.content).toContain('![[CONFIG/BOOK/来自新世界/cover.jpeg]]');
     expect(entry!.id).toContain('book-');
+    // 我的评分（ADR-0315）：frontmatter「评分」进 extra.score（藏书票/全文纸星示）
+    expect(entry!.extra?.score).toBe(9);
     // 时间（A1）：不再取文件创建时间，回落固定 00:00（对端书库域补结构化时间前的过渡口径）
     expect(entry!.time).toBe('00:00');
+  });
+
+  it('评分（ADR-0315）：frontmatter「评分」1~10 整数进 extra.score；越界/小数/缺失不收（宁缺毋错）', async () => {
+    const app = makeApp({
+      '书库/甲.md': '---\ntitle: 甲\ncompletionDate: 2024-01-01\nbookReview: 好\n评分: 8\n---\n',
+      '书库/乙.md': '---\ntitle: 乙\ncompletionDate: 2024-01-02\nbookReview: 好\n评分: 7.5\n---\n',
+      '书库/丙.md': '---\ntitle: 丙\ncompletionDate: 2024-01-03\nbookReview: 好\n评分: 11\n---\n',
+      '书库/丁.md': '---\ntitle: 丁\ncompletionDate: 2024-01-04\nbookReview: 好\n---\n',
+    });
+    expect((await parseBookFile(bookFile('书库/甲.md'), app))!.extra?.score).toBe(8);
+    expect((await parseBookFile(bookFile('书库/乙.md'), app))!.extra?.score).toBeUndefined();
+    expect((await parseBookFile(bookFile('书库/丙.md'), app))!.extra?.score).toBeUndefined();
+    expect((await parseBookFile(bookFile('书库/丁.md'), app))!.extra?.score).toBeUndefined();
   });
 
   it('无 completionDate 时用 readingDate', async () => {
@@ -527,11 +542,11 @@ describe('parseEpubReviewItem（有评 EPUB 书 → 书页条目，issue 587）'
   const mkItem = (over: Record<string, unknown> = {}) => ({
     isEpub: true, epubVaultPath: 'books/a.epub', title: '有评书', author: '某人',
     category: '历史', cover: 'CONFIG/BOOK/EPUB COVER/有评书.jpg', bookReview: '评',
-    readingDate: '2026-12-01', completionDate: '2026-12-18', ...over,
+    readingDate: '2026-12-01', completionDate: '2026-12-18', myScore: null, ...over,
   }) as any;
 
   it('有评 EPUB 塑成与 md 书目同构条目：日期=读完日优先、id 锚 epubVaultPath、封面拼 content、extra 过滤缺省字面量', () => {
-    const e = parseEpubReviewItem(mkItem({}));
+    const e = parseEpubReviewItem(mkItem({ myScore: 9 }));
     expect(e).not.toBeNull();
     expect(e!.date).toBe('2026-12-18');
     expect(e!.time).toBe('00:00');
@@ -542,10 +557,12 @@ describe('parseEpubReviewItem（有评 EPUB 书 → 书页条目，issue 587）'
     expect(e!.content).toContain('评');
     expect(e!.content).toContain('![[CONFIG/BOOK/EPUB COVER/有评书.jpg]]');
     expect(e!.extra).toMatchObject({ title: '有评书', review: '评', author: '某人', category: '历史', cover: 'CONFIG/BOOK/EPUB COVER/有评书.jpg' });
-    // 书库域缺省字面量不上票（未知作者/未分类是缺省不是数据）
+    expect(e!.extra?.score).toBe(9); // 我的评分（ADR-0315）随口带出
+    // 书库域缺省字面量不上票（未知作者/未分类是缺省不是数据）；未打分 score 不出现
     const plain = parseEpubReviewItem(mkItem({ author: '未知作者', category: '未分类', cover: null }));
     expect(plain!.extra?.author).toBeUndefined();
     expect(plain!.extra?.category).toBeUndefined();
+    expect(plain!.extra?.score).toBeUndefined();
     expect(plain!.content).not.toContain('![[');
   });
 

@@ -320,6 +320,11 @@ export async function parseBookFile(file: any, app: any): Promise<DiaryEntry | n
         cover: cover && String(cover).trim() !== '' ? String(cover).trim() : undefined,
         author: fm.author && String(fm.author).trim() && String(fm.author).trim() !== 'undefined' ? String(fm.author).trim() : undefined,
         category: fm.category && String(fm.category).trim() ? String(fm.category).trim() : undefined,
+        // 我的评分（ADR-0315）：中文键「评分」，1~10 整数才收（宁缺毋错，与书库域 clampScore 同口径）
+        score: (() => {
+          const n = Number(fm['评分']);
+          return Number.isInteger(n) && n >= 1 && n <= 10 ? n : undefined;
+        })(),
       },
     };
   } catch (err) {
@@ -368,6 +373,8 @@ export function parseEpubReviewItem(it: BookshelfItem): DiaryEntry | null {
       cover: cover || undefined,
       author,
       category,
+      // 我的评分（ADR-0315）：书库域已钳 1~10，随口带出（书票/全文纸星示）
+      score: it.myScore ?? undefined,
     },
   };
 }

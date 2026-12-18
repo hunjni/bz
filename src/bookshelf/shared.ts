@@ -123,6 +123,11 @@ export function getDisplayItems(items: BookshelfItem[], view: BsView): Bookshelf
   return sortItems(list, view.sortMode);
 }
 
+/** 我的评分展示（ADR-0315）：未打分「—」，打了「★ n / 10」——借书卡台账与打分后原位换字共用 */
+export function myScoreText(score: number | null): string {
+  return score ? `★ ${score} / 10` : '—';
+}
+
 /** 借书卡 body HTML（issue 223 只读；封面源由调用方给——插件 vault resource URL，壳分类色 SVG data URI） */
 export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): string {
   const cover = coverSrc ? `<img src="${esc(coverSrc)}" alt="">` : `<div class="bz-bs-d-cover-ph">${iconSpan('library')}<span>无封面</span></div>`;
@@ -143,10 +148,11 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
   /* 借书卡操作行（ADR-0287/0291）：「珍藏」全程可点（data-bs-d-fav，标签随终态翻转）；
      「标记读完」只给在读 md 书（EPUB 读完由 Weave 报 completedTime，手标越契约）；
      「写书评」人人都有（2026-12-18 口径反转）：md 落书目 frontmatter bookReview（贴到
-     藏书票）、EPUB 落 bookshelf.json 标记 BsMark.review（暂不上藏书票，issue 587）；
+     藏书票）、EPUB 落 bookshelf.json 标记 BsMark.review；
+     「打分」只给已读书（ADR-0315，data-bs-d-score，1~10 整数十星弹窗）；
      「豆瓣补全」全程可点（data-bs-d-douban，缺失才填可重复补）——issue 223「纯只读」
      拍板在此只开这些口写动作，编辑/删除仍然禁止；
-     行为接线在 ui.ts openBookDetail（data-bs-d-fav / data-bs-d-review / data-bs-d-done / data-bs-d-douban） */
+     行为接线在 ui.ts openBookDetail（data-bs-d-fav / data-bs-d-review / data-bs-d-score / data-bs-d-done / data-bs-d-douban） */
   const favBtn = it.favorite
     ? `<button type="button" class="bz-bs-d-act on" data-bs-d-fav title="取消珍藏">${iconSpan(ICON.fav)}<span>已珍藏</span></button>`
     : `<button type="button" class="bz-bs-d-act" data-bs-d-fav title="收藏为好书">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
@@ -154,6 +160,9 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
     ? `<button type="button" class="bz-bs-d-act" data-bs-d-done title="标记读完">${iconSpan(ICON.done)}<span>标记读完</span></button>`
     : '';
   const reviewBtn = `<button type="button" class="bz-bs-d-act" data-bs-d-review title="${it.isEpub ? '写书评（记在书库标记里）' : '写书评（贴到藏书票上）'}">${iconSpan(ICON.review)}<span>写书评</span></button>`;
+  const scoreBtn = it.status === '已读'
+    ? `<button type="button" class="bz-bs-d-act" data-bs-d-score title="打分（1~10，读完的裁决）">${iconSpan(ICON.score)}<span>${it.myScore ? '改评分' : '打分'}</span></button>`
+    : '';
   const doubanBtn = `<button type="button" class="bz-bs-d-act" data-bs-d-douban title="从豆瓣补全出版信息与评分">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
   const doubanScore = it.doubanScore
     ? `<tr><td>豆瓣评分</td><td>${esc(it.doubanScore)}${it.doubanCount ? `（${esc(it.doubanCount)} 人）` : ''}</td></tr>`
@@ -168,7 +177,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
       <div class="bz-bs-d-info">
         <h2 class="bz-bs-d-title">${esc(it.title)}</h2>
         <div class="bz-bs-d-sub">${esc(it.author)} · ${esc(it.category || '未分类')}${it.isEpub ? ' · EPUB' : ''}</div>
-        <div class="bz-bs-d-acts">${favBtn}${reviewBtn}${doneBtn}${doubanBtn}</div>
+        <div class="bz-bs-d-acts">${favBtn}${reviewBtn}${scoreBtn}${doneBtn}${doubanBtn}</div>
         <div class="bz-bs-d-body">
         ${review}
         <table class="bz-bs-d-ledger">
@@ -182,6 +191,7 @@ export function detailBodyHtml(it: BookshelfItem, coverSrc: string | null): stri
           ${it.pubDate ? `<tr><td>出版时间</td><td>${esc(it.pubDate)}</td></tr>` : ''}
           ${it.translator ? `<tr><td>译者</td><td>${esc(it.translator)}</td></tr>` : ''}
           ${it.isbn ? `<tr><td>ISBN</td><td>${esc(it.isbn)}</td></tr>` : ''}
+          ${it.status === '已读' ? `<tr><td>我的评分</td><td><span class="bz-bs-d-myscore">${myScoreText(it.myScore)}</span></td></tr>` : ''}
           ${doubanScore}
           <tr><td>划线 / 想法</td><td>${it.highlights} 条 / ${it.thinks} 条</td></tr>
           ${it.pages ? `<tr><td>页 数</td><td>${it.pages} 页</td></tr>` : ''}
@@ -207,8 +217,9 @@ export interface RenderHooks { mountIcons(root: HTMLElement): void }
  *  手标越契约——ADR-0287 决策 5 同口径）；「中途弃读」给在读书（md/EPUB 都可——弃读是
  *  bz 侧标记不越任何契约），弃读书变「改回在读」（撤销不弹理由）；珍藏钮文案随终态；
  *  「写书评/改书评」人人都有（2026-12-18 口径反转，ADR-0308 补记）：md 落 frontmatter
- *  （贴到藏书票）、EPUB 落 bookshelf.json 标记（暂不上藏书票，issue 587），文案随有无
- *  书评翻转；「打开原书」恒有，未读书改名「开始阅读」（md 点下补写 readingDate，ADR-0290）。 */
+ *  （贴到藏书票）、EPUB 落 bookshelf.json 标记（issue 587 起上书页），文案随有无
+ *  书评翻转；「打分/改评分」只给已读书（ADR-0315，1~10 十星弹窗）；「打开原书」恒有，
+ *  未读书改名「开始阅读」（md 点下补写 readingDate，ADR-0290）。 */
 export function ctxMenuHtml(it: BookshelfItem): string {
   const done = !it.isEpub && it.file && it.status === '在读'
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="done">${iconSpan(ICON.done)}<span>标记读完</span></button>`
@@ -222,8 +233,11 @@ export function ctxMenuHtml(it: BookshelfItem): string {
     ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>取消珍藏</span></button>`
     : `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="fav">${iconSpan(ICON.fav)}<span>珍藏</span></button>`;
   const review = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="review">${iconSpan(ICON.review)}<span>${it.bookReview ? '改书评' : '写书评'}</span></button>`;
+  const score = it.status === '已读'
+    ? `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="score">${iconSpan(ICON.score)}<span>${it.myScore ? '改评分' : '打分'}</span></button>`
+    : '';
   const douban = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="douban">${iconSpan(ICON.douban)}<span>豆瓣补全</span></button>`;
   const cat = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="category">${iconSpan(ICON.category)}<span>调整分类</span></button>`;
   const open = `<button type="button" class="bz-bs-ctx-item" data-bs-ctx="open">${iconSpan(ICON.open)}<span>${it.status === '未读' ? '开始阅读' : '打开原书'}</span></button>`;
-  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${review}${douban}${cat}${open}</div>`;
+  return `<div class="bz-bs-ctx-menu">${done}${abandon}${fav}${review}${score}${douban}${cat}${open}</div>`;
 }

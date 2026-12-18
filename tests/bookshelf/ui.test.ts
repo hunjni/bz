@@ -487,6 +487,40 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('打分弹窗（ADR-0315）：已读 md 出「打分」钮 → 十星选 8 落笔（frontmatter「评分」+ 台账/按钮原位换字）→ 撤分回空态', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nreadingDate: 2026-11-01\ncompletionDate: 2026-12-01\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const spineOf = () => spines(document.querySelector('.bz-panel-overlay') as HTMLElement).find((s) => s.title?.includes('认知觉醒')) as HTMLElement;
+    spineOf().click();
+    const popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    const scoreBtn = popup.querySelector('[data-bs-d-score]') as HTMLElement;
+    expect(scoreBtn.textContent).toContain('打分');
+    scoreBtn.click();
+    let dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect(dlg.querySelector('.bz-bs-score')).toBeTruthy();
+    const stars = Array.from(dlg.querySelectorAll('.bz-bs-score-star')) as HTMLElement[];
+    expect(stars).toHaveLength(10);
+    stars[7].click();
+    (dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.myScore === 8);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!['评分']).toBe(8);
+    expect(popup.querySelector('.bz-bs-d-myscore')?.textContent).toContain('★ 8 / 10');
+    expect((popup.querySelector('[data-bs-d-score] span') as HTMLElement).textContent).toContain('改评分');
+    // 撤分：重开弹窗（预选旧分、落笔可用）→ 撤分 → 台账回「—」+ 按钮翻回「打分」
+    (popup.querySelector('[data-bs-d-score]') as HTMLElement).click();
+    dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    expect((dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLButtonElement).disabled).toBe(false);
+    (dlg.querySelector('.bz-bs-reason-btn:not(.primary)') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.myScore === null);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!['评分']).toBeUndefined();
+    expect(popup.querySelector('.bz-bs-d-myscore')?.textContent).toContain('—');
+    expect((popup.querySelector('[data-bs-d-score] span') as HTMLElement).textContent).toContain('打分');
+    (popup.querySelector('[data-bs-d-close]') as HTMLElement).click();
+    closeOverlay();
+  });
+
   it('调整分类（ADR-0292）：菜单 → 已有分类块点选 + 自定义输入 → md 写 frontmatter + 内存同步 + 墙重排', async () => {
     const vault = new MockVault();
     vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');

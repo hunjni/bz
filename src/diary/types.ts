@@ -61,6 +61,8 @@ export interface DiaryEntryExtra {
   author?: string;
   /** 书：分类（藏书票 `ex-author` 后段，与作者以 ` · ` 相接） */
   category?: string;
+  /** 书：我的评分（ADR-0315，1~10 整数；md=frontmatter「评分」、EPUB=书库标记）——藏书票/书评纸星示 */
+  score?: number;
   /** 剪藏：原文链接（剪藏票点击跳转） */
   url?: string;
   /** 剪藏：来源域名（剪藏票站点章） */

@@ -80,6 +80,14 @@ export function parseReadingTimeMs(fm: Record<string, unknown> | undefined | nul
   return Math.round(ms);
 }
 
+/** 我的评分钳制（ADR-0315）：1~10 整数才收；0、小数、越界、非数一律归 null（宁缺毋错——
+ *  「没打分」与「烂到 0 分」共用 0 会打架，故 0 不是合法分值） */
+function clampScore(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 10) return null;
+  return n;
+}
+
 /** md 书目解析（同步；metadataCache frontmatter） */
 export function parseBookFile(file: TFile, app: App, folderPath: string, bookTag: string): BookshelfItem | null {
   const metadata = app.metadataCache.getFileCache(file);
@@ -132,6 +140,8 @@ export function parseBookFile(file: TFile, app: App, folderPath: string, bookTag
     doubanScore: fm['豆瓣评分']?.toString() || null,
     doubanCount: fm['评分人数']?.toString() || null,
     doubanUrl: /^https?:\/\//.test(String(fm['豆瓣链接'] ?? '')) ? String(fm['豆瓣链接']) : null,
+    // 我的评分（ADR-0315）：中文键「评分」与影院个人评分同名同制（1~10 整数），宁缺毋错
+    myScore: clampScore(fm['评分']),
     favorite: false, // rebuildItems 统一并入 bookshelf.json 标记（珍藏/弃读）
     favReason: null,
     abandonedDate: null,
@@ -283,6 +293,8 @@ function buildEpubItem(app: App, aggregate: any): BookshelfItem | null {
     category: epubCategoryValue,
     cover: resolveEpubCoverPath(app, meta),
     bookReview: null,
+    // 我的评分（ADR-0315）：EPUB 缺省 null，rebuildItems 从 BsMark.rating 并入
+    myScore: null,
     readingDate,
     completionDate,
     readingAt: progress > 0 ? toDateTime(lastReadTime) : null,
@@ -361,6 +373,7 @@ export async function loadReviewedEpubBooks(app: App): Promise<BookshelfItem[]> 
   for (const it of items) {
     const mark = marks.get(it.epubVaultPath || '');
     if (mark?.review) it.bookReview = mark.review;
+    if (mark?.rating) it.myScore = mark.rating; // ADR-0315：评分随口带出（书票/全文纸显示）
   }
   return items.filter((it) => it.bookReview);
 }
@@ -407,13 +420,15 @@ export interface BsMark {
    *  EPUB 无 md 笔记进不了 frontmatter；不进镜像（review-mirror 只扫 我的/书籍 md）、
    *  暂不上藏书票（日记域数据源只扫 md，issue 587 挂账）。md 书不走此处（真相在 frontmatter） */
   review?: string;
+  /** 我的评分（ADR-0315）：EPUB 落此处（md 走 frontmatter 中文键「评分」，真相在 md）；1~10 整数 */
+  rating?: number;
 }
 
 /** 键保留谓词：mark 还有任何有效字段就留着键。2026-12-18 收紧——旧谓词只看 fav/abandoned，
  *  只有 douban/userCategory 的书一来回珍藏/弃读就被整键删掉（豆瓣/手选分类静默丢失）；
- *  review 加入后同样受它保护 */
+ *  review/rating（ADR-0315 评分）加入后同样受它保护 */
 function markHasContent(mark: BsMark): boolean {
-  return !!(mark.fav || mark.abandoned || mark.douban || mark.userCategory || mark.review);
+  return !!(mark.fav || mark.abandoned || mark.douban || mark.userCategory || mark.review || mark.rating);
 }
 
 /** 盘值归一：旧布尔 true → {fav:true}；对象原样（未知键透传，写时自愈收口） */
@@ -564,23 +579,58 @@ export async function saveBookReview(app: App, it: BookshelfItem, review: string
   return true;
 }
 
-/** EPUB 书评落标记表：键 = epubVaultPath（珍藏/弃读同键口径），read-modify-write 入
- *  per-path 串行队列。不进镜像（review-mirror 只扫 我的/书籍 md）、暂不上藏书票（日记域
- *  数据源只扫 md frontmatter——issue 587 挂账）；借书卡引文区立即可见（内存同步在
- *  saveBookReview 尾部）。空串 = 撤评：删字段，mark 空了整键删 */
-async function setBookReviewMark(app: App, it: BookshelfItem, review: string): Promise<boolean> {
-  if (!it.epubVaultPath) return false;
-  const key = it.epubVaultPath;
+/** EPUB 标记表 read-modify-write 串行收口（书评/评分共用）：fn 改 mark，fn 后按
+ *  markHasContent 决定保留或整键删 */
+async function updateEpubMark(app: App, key: string, fn: (mark: BsMark) => void): Promise<void> {
   const filePath = storageFile('bookshelf.json');
   await enqueueFileTask(filePath, async () => {
     const data = await favStore(app).read();
     const mark = normalizeMark(data[key]);
-    if (review) mark.review = review;
-    else delete mark.review;
+    fn(mark);
     if (markHasContent(mark)) data[key] = mark;
     else delete data[key];
     await favStore(app).write(data);
   });
+}
+
+/** EPUB 书评落标记表：键 = epubVaultPath（珍藏/弃读同键口径），走 updateEpubMark 串行队列。
+ *  不进镜像（review-mirror 只扫 我的/书籍 md）；藏书票已随 issue 587 对有评 EPUB 开放；
+ *  借书卡引文区立即可见（内存同步在 saveBookReview 尾部）。空串 = 撤评：删字段，mark
+ *  空了整键删 */
+async function setBookReviewMark(app: App, it: BookshelfItem, review: string): Promise<boolean> {
+  if (!it.epubVaultPath) return false;
+  const key = it.epubVaultPath;
+  await updateEpubMark(app, key, (mark) => {
+    if (review) mark.review = review;
+    else delete mark.review;
+  });
+  return true;
+}
+
+/** 我的评分写回（ADR-0315，借书卡/书脊菜单「打分」入口）：**仅已读**收分（1~10 整数，
+ *  null = 撤分）。md 书 processFrontMatter 直写 frontmatter 中文键「评分」——与影院个人
+ *  评分同名同制，真相在 md；EPUB 落 BsMark.rating（updateEpubMark 串行队列）。内存条目
+ *  同步改。非已读/非法分值一律 false（UI 侧入口已按已读裁剪，这里是数据面兜底） */
+export async function saveBookRating(app: App, it: BookshelfItem, score: number | null): Promise<boolean> {
+  if (it.status !== '已读') return false;
+  const v = score === null ? null : clampScore(score);
+  if (score !== null && v === null) return false;
+  if (it.isEpub) {
+    if (!it.epubVaultPath) return false;
+    const key = it.epubVaultPath;
+    await updateEpubMark(app, key, (mark) => {
+      if (v === null) delete mark.rating;
+      else mark.rating = v;
+    });
+    it.myScore = v;
+    return true;
+  }
+  if (!it.file) return false;
+  await app.fileManager.processFrontMatter(it.file, (fm: Record<string, unknown>) => {
+    if (v === null) delete fm['评分'];
+    else fm['评分'] = v;
+  });
+  it.myScore = v;
   return true;
 }
 
@@ -635,6 +685,8 @@ export async function rebuildItems(app: App): Promise<BookshelfItem[]> {
     // EPUB 书评（2026-12-18，ADR-0308 补记）：标记表并入——不并回的话任何一次
     // weave-data 变更触发的 rebuild 都会把内存书评顶回 null（rebuildSeq 护栏只挡并发，不挡重扫）
     if (it.isEpub && mark?.review) it.bookReview = mark.review;
+    // 我的评分（ADR-0315）：EPUB 从标记表并回（md 真相在 frontmatter「评分」，不走此处）
+    if (it.isEpub && mark?.rating) it.myScore = mark.rating;
   }
   M.items.length = 0;
   M.items.push(...merged);

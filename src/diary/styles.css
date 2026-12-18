@@ -855,6 +855,7 @@
 .bz-diary-tk-meta { font-size: 12.5px; color: var(--bz-diary-ink-soft); line-height: 20px; margin-top: 6px; }
 .bz-diary-tk-meta b { color: #4a3313; }
 .bz-diary-tk-score { color: #b2732a;  }
+.bz-diary-ex-score { margin-top: 4px; font-size: 13px; color: #b2732a; letter-spacing: 1px; }
 .bz-diary-tk-poster { width: 72px; height: 96px; object-fit: cover; background: #d8c9a4; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .bz-diary-tk-date {  font-size: 13px; color: #8a6a33; }
 .bz-diary-tk-review {

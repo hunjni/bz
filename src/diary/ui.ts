@@ -2022,7 +2022,7 @@ export class DiaryAppController {
     } else if (e.kind === 'book') {
       this.openSheet(
         `《${x.title || ''}》书评`,
-        `<div class="bz-diary-sheet-meta">${[x.author, x.category, e.date ? `读毕 ${e.date}` : '']
+        `<div class="bz-diary-sheet-meta">${[x.author, x.category, x.score ? `★ ${x.score} / 10` : '', e.date ? `读毕 ${e.date}` : '']
           .filter(Boolean)
           .join(' · ')}</div>${this.sheetParas(x.review || '')}`
       );
