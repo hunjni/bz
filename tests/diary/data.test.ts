@@ -20,7 +20,7 @@ import {
 } from '../../src/diary/data';
 import { setSettingsProvider } from '../../src/core/settings-provider';
 import { emitDomainEvent } from '../../src/core/domain-bus';
-import { parseBookFile, parseLetterFile, parseMovieFile } from '../../src/diary/parser';
+import { parseBookFile, parseEpubReviewItem, parseLetterFile, parseMovieFile } from '../../src/diary/parser';
 import { serializeDiaryEntryFile } from '../../src/core/diary-format';
 
 const DIARY_DIR = '我的/日记';
@@ -519,6 +519,44 @@ describe('parseBookFile（书库 frontmatter 解析）', () => {
     });
     expect(await parseBookFile(bookFile('书库/未读.md'), app)).toBeNull();
     expect(await parseBookFile(bookFile('书库/坏日期.md'), app)).toBeNull();
+  });
+});
+
+describe('parseEpubReviewItem（有评 EPUB 书 → 书页条目，issue 587）', () => {
+  /** 构造书库域 EPUB 条目形状（只含塑形函数消费的字段） */
+  const mkItem = (over: Record<string, unknown> = {}) => ({
+    isEpub: true, epubVaultPath: 'books/a.epub', title: '有评书', author: '某人',
+    category: '历史', cover: 'CONFIG/BOOK/EPUB COVER/有评书.jpg', bookReview: '评',
+    readingDate: '2026-12-01', completionDate: '2026-12-18', ...over,
+  }) as any;
+
+  it('有评 EPUB 塑成与 md 书目同构条目：日期=读完日优先、id 锚 epubVaultPath、封面拼 content、extra 过滤缺省字面量', () => {
+    const e = parseEpubReviewItem(mkItem({}));
+    expect(e).not.toBeNull();
+    expect(e!.date).toBe('2026-12-18');
+    expect(e!.time).toBe('00:00');
+    expect(e!.id).toBe('book-books-a.epub-2026-12-18');
+    expect(e!.tags).toEqual(['书']);
+    expect(e!.filename).toBe('books/a.epub');
+    expect(e!.content).toContain('**《有评书》**');
+    expect(e!.content).toContain('评');
+    expect(e!.content).toContain('![[CONFIG/BOOK/EPUB COVER/有评书.jpg]]');
+    expect(e!.extra).toMatchObject({ title: '有评书', review: '评', author: '某人', category: '历史', cover: 'CONFIG/BOOK/EPUB COVER/有评书.jpg' });
+    // 书库域缺省字面量不上票（未知作者/未分类是缺省不是数据）
+    const plain = parseEpubReviewItem(mkItem({ author: '未知作者', category: '未分类', cover: null }));
+    expect(plain!.extra?.author).toBeUndefined();
+    expect(plain!.extra?.category).toBeUndefined();
+    expect(plain!.content).not.toContain('![[');
+  });
+
+  it('无书评跳过；读完日缺位回落起读日；两日期都无/非法返回 null（md 同口径）', () => {
+    expect(parseEpubReviewItem(mkItem({ bookReview: null }))).toBeNull();
+    expect(parseEpubReviewItem(mkItem({ bookReview: '   ' }))).toBeNull();
+    const fallback = parseEpubReviewItem(mkItem({ completionDate: null }));
+    expect(fallback!.date).toBe('2026-12-01');
+    expect(fallback!.id).toBe('book-books-a.epub-2026-12-01');
+    expect(parseEpubReviewItem(mkItem({ completionDate: null, readingDate: null }))).toBeNull();
+    expect(parseEpubReviewItem(mkItem({ completionDate: '坏日期' }))).toBeNull();
   });
 });
 

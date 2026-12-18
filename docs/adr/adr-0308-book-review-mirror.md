@@ -37,3 +37,12 @@
 - **镜像不受影响**：`我的/书籍` 回流只对 md 书，EPUB 在镜像两侧天然不出现。
 - **展示边界**：藏书票/回忆墙/书评全文纸的数据源（日记域 `mdFilesUnder` + `parseBookFile`）直扫 md frontmatter、不读书库内存——EPUB 书评**暂不上书页**，借书卡引文区即写即见；提示文案按落点分叉（EPUB「书评已记下」）。开通需给日记域开 EPUB 数据口，挂账 issue 587。
 - 顺手收紧标记保留谓词（`markHasContent`）：旧谓词只看 fav/abandoned，只有 douban/userCategory 的书一来回珍藏就被整键删掉（豆瓣/手选分类静默丢失）——review 加入后一并受保护。
+
+## 补记（2026-12-18 二，issue 587 当日结清——EPUB 书评上书页）
+
+上一节「暂不上书页」的挂账当日拍板结清：
+
+- **书库域**：新增 `loadReviewedEpubBooks`（issue 587 数据口）——loadEpubItems + 标记表并回 bookReview 的**轻量纯读取**组合，不动 `M.items`（跨域消费方安全调用，home/river 直调 scan+load 不碰状态的同款取舍）；合并口径单源在书库域，消费方不重复实现。
+- **日记域**：`loadOtherEntries` 加第五路有评 EPUB 源，`parseEpubReviewItem` 塑成与 md 书目同构条目（日期 = 读完日优先回落起读日、无评/无合法日期不上墙、id 锚 epubVaultPath——书库域主键口径，与 md 锚 .md 路径结构性不冲突、封面 = weave vault 绝对路径拼 content）——藏书票/回忆墙/书评全文纸渲染与点击链路**零新增接线**（全文纸走 byEid 内存映射自动可达）。
+- **跨域直连有先例**：diary→bookshelf 既有 import（diary/config.ts 的 resolveFolderPath），home/river、recap/aggregate 拼书目的同款范式；ADR-0003「域间共享状态显式 import」认可此向。
+- EPUB 书票按完成日归页（同 md 口径）：今天读完的书票与今天日记同页；旧票等后台补读进索引/台历/检索，不触发重排（墙的既有语义）。

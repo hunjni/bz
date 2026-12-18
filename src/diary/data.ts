@@ -17,8 +17,9 @@
  * 在后台读完——数据层最终是全量，只摊开哪一卷由 UI 的分卷（`./volume`）决定。
  */
 import type { App, TFile } from 'obsidian';
-import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile, parseClipEntry } from './parser';
+import { parseEntryFile, parseMovieFile, parseLetterFile, parseBookFile, parseEpubReviewItem, parseClipEntry } from './parser';
 import { diaryMetaFromEntryPath } from '../core/diary-format';
+import { loadReviewedEpubBooks } from '../bookshelf/data';
 import { DIARY_DIRECTORY, LETTER_DIRECTORY, movieDirectory, bookDirectory, articleDirectory, inWallDirs } from './config';
 import { onDomainEvent } from '../core/domain-bus';
 import { tryGetSettings } from '../core/settings-provider';
@@ -348,19 +349,35 @@ async function loadSpecialEntries(
   return entries;
 }
 
+/** 有评 EPUB 书目 → 书页条目（issue 587）：书库域 loadReviewedEpubBooks 跨域取
+ *  （diary→bookshelf 直连有先例，diary/config.ts import resolveFolderPath 同源），
+ *  parseEpubReviewItem 塑成与 md 书目同构的条目——藏书票/全文纸渲染链路零新增接线 */
+async function loadEpubReviewEntries(app: App): Promise<WallEntry[]> {
+  const items = await loadReviewedEpubBooks(app);
+  const dir = bookDirectory();
+  const out: WallEntry[] = [];
+  for (const it of items) {
+    const e = parseEpubReviewItem(it);
+    if (e) out.push(toWallEntry(e, 'book', dir));
+  }
+  return out;
+}
+
 /**
- * 影视/信/书三类（① 三目录并行）：一个文件一条，量小且日期取自 frontmatter
- * （影视/书连正文都不用读，只走 metadataCache），故**一次解析齐**，作为窗口流里那一侧的游标源。
+ * 影视/信/书三类（① 多目录并行）：一个文件一条，量小且日期取自 frontmatter
+ * （影视/书连正文都不用读，只走 metadataCache），故**一次解析齐**，作为窗口流里那一侧的游标源；
+ * 书这一侧另有第五路有评 EPUB 源（issue 587，数据来自书库标记表而非 md）。
  * 排序与全墙同口径：date 降序、time 降序。
  */
 async function loadOtherEntries(app: App): Promise<WallEntry[]> {
-  const [movieE, letterE, bookE, clipE] = await Promise.all([
+  const [movieE, letterE, bookE, clipE, epubE] = await Promise.all([
     loadSpecialEntries(app, movieDirectory(), 'movie', parseMovieFile),
     loadSpecialEntries(app, LETTER_DIRECTORY, 'letter', parseLetterFile),
     loadSpecialEntries(app, bookDirectory(), 'book', parseBookFile),
     loadSpecialEntries(app, articleDirectory(), 'clip', parseClipEntry),
+    loadEpubReviewEntries(app),
   ]);
-  const entries = [...movieE, ...letterE, ...bookE, ...clipE];
+  const entries = [...movieE, ...letterE, ...bookE, ...epubE, ...clipE];
   entries.sort((a, b) => cmpDesc(a.date, a.time, b.date, b.time));
   return entries;
 }

@@ -13,6 +13,7 @@
 import { moment } from 'obsidian';
 import { parseDiaryEntryFile, resolveDiaryEntryMeta } from '../core/diary-format';
 import { getTagEmoji } from './config';
+import type { BookshelfItem } from '../bookshelf/state';
 import type { DiaryEntry } from './types';
 
 /** 加密条目：内容含 🔐 的条目在列表中隐藏，但保留在数据映射中防止写入丢失 */
@@ -325,6 +326,50 @@ export async function parseBookFile(file: any, app: any): Promise<DiaryEntry | n
     console.error(`解析书文件失败 ${file.path}:`, err);
     return null;
   }
+}
+
+/**
+ * 有评 EPUB 书 → 书页条目（issue 587，ADR-0308 补记）：与 parseBookFile 同构的塑形，
+ * 数据源是书库域条目（loadReviewedEpubBooks，BsMark.review 已并入 bookReview）而非 md 文件。
+ * - 无书评、无合法日期（completionDate 优先、回落 readingDate）一律 null 跳过（md 同口径）；
+ * - id 锚 epubVaultPath（书库域主键口径，与 md 锚 .md 路径结构性不冲突）；
+ * - 封面 = weave 给的 vault 绝对路径，同拼 `![[…]]` 进 content（extractMedia 提取）；
+ * - author/category 过滤展示缺省值（未知作者/未分类是书库域的缺省字面量，非真实数据）。
+ */
+export function parseEpubReviewItem(it: BookshelfItem): DiaryEntry | null {
+  const review = it.bookReview && String(it.bookReview).trim() !== '' ? String(it.bookReview).trim() : '';
+  if (!review) return null;
+
+  let dateStr = it.completionDate || it.readingDate;
+  if (!dateStr || !moment(dateStr, 'YYYY-MM-DD', true).isValid()) return null;
+  dateStr = moment(dateStr).format('YYYY-MM-DD');
+
+  const title = it.title;
+  let content = `**《${title}》**\n\n${review}`;
+  const cover = it.cover && String(it.cover).trim() !== '' ? String(it.cover).trim() : '';
+  if (cover) content += `\n\n![[${cover}]]`;
+
+  const author = it.author && String(it.author).trim() && String(it.author).trim() !== '未知作者' ? String(it.author).trim() : undefined;
+  const category = it.category && String(it.category).trim() && String(it.category).trim() !== '未分类' ? String(it.category).trim() : undefined;
+
+  return {
+    date: dateStr,
+    time: FALLBACK_TIME,
+    timeValue: FALLBACK_TIME_VALUE,
+    tags: ['书'],
+    emoji: getTagEmoji('书'),
+    content,
+    filename: it.epubVaultPath || '',
+    lineNumber: 0,
+    id: `book-${(it.epubVaultPath || '').replace(/\//g, '-')}-${dateStr}`,
+    extra: {
+      title,
+      review,
+      cover: cover || undefined,
+      author,
+      category,
+    },
+  };
 }
 
 /** 剪藏条目（ADR-0309）：`articleDirectory` 里 frontmatter 带 `url`（官方 Web Clipper 的
