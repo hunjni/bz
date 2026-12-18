@@ -352,6 +352,19 @@ export async function loadEpubItems(app: App): Promise<BookshelfItem[]> {
   return items;
 }
 
+/** 有评 EPUB 书目（issue 587，日记书页数据口）：loadEpubItems + 标记表并回 bookReview 的
+ *  **轻量纯读取**组合——不动 M.items（与 rebuildItems 的全量重建不同，供跨域消费方安全调用，
+ *  home/river 直调 scan+load 不碰状态的同款取舍）。只回 bookReview 非空的书，合并口径与
+ *  rebuildItems 的 EPUB 书评并回一致（单源在这边，消费方不重复实现） */
+export async function loadReviewedEpubBooks(app: App): Promise<BookshelfItem[]> {
+  const [items, marks] = await Promise.all([loadEpubItems(app), readBookMarks(app)]);
+  for (const it of items) {
+    const mark = marks.get(it.epubVaultPath || '');
+    if (mark?.review) it.bookReview = mark.review;
+  }
+  return items.filter((it) => it.bookReview);
+}
+
 /** 重建在途序号（audit I）：并发 rebuild 只有最新一次落袋——旧快照（同步扫描结果）晚到时
  *  不得回写覆盖新数据；参照 library ui 的 bookNotesLoadSeq 先例 */
 let rebuildSeq = 0;

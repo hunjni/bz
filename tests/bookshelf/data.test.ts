@@ -11,6 +11,7 @@ import { M, resetBookshelfState } from '../../src/bookshelf/state';
 import {
   scanMarkdownBooks, loadEpubItems, resolveFolderPath, resolveBookTag, formatReadingTime,
   rebuildItems, isBookshelfPath, bookKey, toggleBookFavorite, markBookDone, setBookAbandoned, startBookReading, setBookCategory, saveBookReview,
+  loadReviewedEpubBooks,
 } from '../../src/bookshelf/data';
 import { localDayKey } from '../../src/core/utils';
 // 深审 arch A1：data.ts 不再依赖渲染纯层（读 M 的状态包装迁 ui.ts）——
@@ -567,6 +568,31 @@ describe('bookshelf 数据层', () => {
     mark = JSON.parse(vault.files.get(path)!)[ 'books/x.epub'];
     expect(mark?.review).toBeUndefined();
     expect(mark?.douban.score).toBe('8.1');
+  });
+
+  it('loadReviewedEpubBooks（issue 587 书页数据口）：标记表并回后只回有评书；纯读取不动 M.items', async () => {
+    const vault = new MockVault();
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: {
+        e1: { meta: { title: '有评书' }, file: { vaultPath: 'books/a.epub' }, reading: { position: { percent: 1 }, stats: { completedTime: 1760000000000 } } },
+        e2: { meta: { title: '无评书' }, file: { vaultPath: 'books/b.epub' }, reading: { position: { percent: 0.5 } } },
+      },
+    }));
+    vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({
+      'books/a.epub': { review: 'EPUB 上墙评' },
+    }));
+    const app = makeApp(vault);
+    const before = M.items.length;
+    const reviewed = await loadReviewedEpubBooks(app);
+    expect(reviewed.map((i) => i.title)).toEqual(['有评书']);
+    expect(reviewed[0].bookReview).toBe('EPUB 上墙评');
+    expect(reviewed[0].completionDate).toBeTruthy();
+    expect(reviewed[0].isEpub).toBe(true);
+    // 纯读取：不触发 rebuild，M.items 不被这一手替换
+    expect(M.items.length).toBe(before);
+    // 撤评后即从名单消失
+    vault.files.set('.obsidian/plugins/bz/storage/bookshelf.json', JSON.stringify({}));
+    expect((await loadReviewedEpubBooks(app)).map((i) => i.title)).toEqual([]);
   });
 
   it('开始阅读（ADR-0290）：md 未读书补写 readingDate=今天并翻在读；已有日期的不动（EPUB 靠 Weave 派生无需写）', async () => {
