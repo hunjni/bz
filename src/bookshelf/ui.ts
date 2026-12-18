@@ -539,18 +539,19 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
 }
 
 /** 书评编辑弹窗（借书卡 + 书脊菜单共用，2026-12-18 抽口）：预填旧评；required=false——
- *  空值可落笔 = 撤评（兑现 placeholder 文案承诺）；落盘走 saveBookReview，成功后
- *  notice + onSaved（借书卡原位换引文；菜单侧不传——墙面不展示书评）。 */
+ *  空值可落笔 = 撤评（兑现 placeholder 文案承诺）；落盘走 saveBookReview（md→frontmatter、
+ *  EPUB→标记表），成功后 notice + onSaved（借书卡原位换引文；菜单侧不传——墙面不展示书评）。 */
 function openReviewDialog(app: App, it: BookshelfItem, onSaved?: (review: string) => void): void {
   openReasonDialog('书评', it.bookReview || '', (review) => {
     void saveBookReview(app, it, review)
       .then((ok) => {
-        if (!ok) { notice('只有书库里的 md 书能写书评', 'warning'); return; }
-        notice(review ? '书评已贴到藏书票上' : '书评已清空', 'success');
+        if (!ok) { notice('这本书没有能落书评的地方', 'warning'); return; }
+        // 文案按落点说诚实：EPUB 书评暂不上藏书票（日记域数据源只扫 md，issue 587）
+        notice(review ? (it.isEpub ? '书评已记下' : '书评已贴到藏书票上') : '书评已清空', 'success');
         onSaved?.(review);
       })
       .catch(() => notice('书评没写成，再试一次', 'warning'));
-  }, '写书评（贴到藏书票上；清空并保存 = 撤下书评）', false);
+  }, it.isEpub ? '写书评（记在书库标记里；清空并保存 = 撤下书评）' : '写书评（贴到藏书票上；清空并保存 = 撤下书评）', false);
 }
 
 // ---------- 分类调整对话框（ADR-0292） ----------
