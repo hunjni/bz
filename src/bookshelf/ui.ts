@@ -323,8 +323,8 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
     });
   });
   /* 写书评（2026-12-06 用户拍板；2026-12-18 起书脊菜单共用同一编辑器）：textarea 弹窗
-     （预填已有书评）→ processFrontMatter 直写 bookReview → 借书卡引文原位换字（有评换
-     引文、没评换占位）。镜像已改「只填空」不会顶掉这里写的内容。 */
+     （预填已有书评；已读书带顺手打分星行）→ 存 bookReview（+选了星时同步评分）→ 借书卡
+     引文/评分行原位换字。镜像已改「只填空」不会顶掉这里写的内容。 */
   popup.querySelector('[data-bs-d-review]')?.addEventListener('click', () => {
     openReviewDialog(app, it, (review) => {
       const qEl = popup.querySelector('.bz-bs-d-quote');
@@ -332,6 +332,10 @@ function openBookDetail(it: BookshelfItem, app: App, spine?: HTMLElement | null)
         qEl.classList.toggle('dim', !review);
         qEl.textContent = review ? `“${review}”` : '——尚无书评——';
       }
+      const cell = popup.querySelector('.bz-bs-d-myscore');
+      if (cell) cell.textContent = myScoreText(it.myScore);
+      const scoreLabel = popup.querySelector('[data-bs-d-score] span');
+      if (scoreLabel) scoreLabel.textContent = it.myScore ? '改评分' : '打分';
     });
   });
   // 打分（ADR-0315）：仅已读出钮（shared.ts 裁剪）；十星弹窗存完台账行/按钮原位换字
@@ -554,19 +558,98 @@ function openReasonDialog(title: string, initial: string, onConfirm: (reason: st
   area.focus();
 }
 
-/** 书评编辑弹窗（借书卡 + 书脊菜单共用，2026-12-18 抽口）：预填旧评；required=false——
- *  空值可落笔 = 撤评（兑现 placeholder 文案承诺）；落盘走 saveBookReview（md→frontmatter、
- *  EPUB→标记表），成功后 notice + onSaved（借书卡原位换引文；菜单侧不传——墙面不展示书评）。 */
+/** 书评编辑弹窗（借书卡 + 书脊菜单共用，2026-12-18 抽口）：textarea + 可选十星行——
+ *  星行**只给已读书**显示（ADR-0315 打分资格口径不变），落笔时书评与评分一起存；
+ *  不选星/再点同星取消 = 只存书评不动已有评分（撤分走打分弹窗）。预填旧评；空值落笔 =
+ *  撤评（兑现 placeholder 文案承诺）。落盘 saveBookReview（md→frontmatter、EPUB→标记表）
+ *  + 选了星时同步 saveBookRating；成功后 notice + onSaved（借书卡原位换引文/评分行，
+ *  菜单侧不传——墙面不展示书评/评分）。 */
 function openReviewDialog(app: App, it: BookshelfItem, onSaved?: (review: string) => void): void {
-  openReasonDialog('书评', it.bookReview || '', (review) => {
-    void saveBookReview(app, it, review)
-      .then((ok) => {
-        if (!ok) { notice('这本书没有能落书评的地方', 'warning'); return; }
-        notice(review ? '书评已贴到藏书票上' : '书评已清空', 'success');
-        onSaved?.(review);
-      })
-      .catch(() => notice('书评没写成，再试一次', 'warning'));
-  }, '写书评（贴到藏书票上；清空并保存 = 撤下书评）', false);
+  let selected = it.myScore ?? 0;
+  const canScore = it.status === '已读';
+  const body = document.createElement('div');
+  body.className = 'bz-bs-reason';
+  const label = document.createElement('div');
+  label.className = 'bz-bs-reason-label';
+  label.textContent = '书评';
+  const area = document.createElement('textarea');
+  area.className = 'bz-bs-reason-area';
+  area.rows = 4;
+  area.placeholder = '写书评（贴到藏书票上；清空并保存 = 撤下书评）';
+  area.value = it.bookReview || '';
+  body.appendChild(label);
+  body.appendChild(area);
+  const stars: HTMLElement[] = [];
+  let num: HTMLElement | null = null;
+  if (canScore) {
+    const scoreBlock = document.createElement('div');
+    scoreBlock.className = 'bz-bs-score';
+    const row = document.createElement('div');
+    row.className = 'bz-bs-score-row';
+    num = document.createElement('div');
+    num.className = 'bz-bs-score-num';
+    const paint = () => {
+      stars.forEach((b, i) => b.classList.toggle('on', i < selected));
+      if (num) num.textContent = selected ? `顺手打分：${selected} / 10` : '顺手打分：不打';
+    };
+    for (let k = 1; k <= 10; k++) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bz-bs-score-star';
+      b.title = `${k} 分`;
+      b.innerHTML = iconSpan(ICON.fav);
+      b.addEventListener('click', () => {
+        selected = selected === k ? 0 : k; // 再点同星取消——这次落笔不动评分
+        paint();
+      });
+      stars.push(b);
+      row.appendChild(b);
+    }
+    paint();
+    scoreBlock.appendChild(row);
+    scoreBlock.appendChild(num);
+    body.appendChild(scoreBlock);
+  }
+  const foot = document.createElement('div');
+  foot.className = 'bz-bs-reason-foot';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'bz-bs-reason-btn';
+  cancel.textContent = '取消';
+  const ok = document.createElement('button');
+  ok.type = 'button';
+  ok.className = 'bz-bs-reason-btn primary';
+  ok.textContent = '落笔';
+  foot.appendChild(cancel);
+  foot.appendChild(ok);
+  body.appendChild(foot);
+
+  const { popup, close } = uiModal({
+    content: body,
+    maxWidth: 480,
+    head: true,
+    title: '书评',
+    className: `bz-bs-reason-popup ${bsSkinClass()}`,
+  });
+  mountIcons(popup);
+  const submit = () => {
+    const review = area.value.trim();
+    void (async () => {
+      const okReview = await saveBookReview(app, it, review);
+      if (!okReview) { notice('这本书没有能落书评的地方', 'warning'); return; }
+      if (canScore && selected > 0 && selected !== it.myScore) {
+        const okScore = await saveBookRating(app, it, selected);
+        if (!okScore) notice('评分没写成——只有读完的书能打分', 'warning');
+      }
+      notice(review ? '书评已贴到藏书票上' : '书评已清空', 'success');
+      close();
+      onSaved?.(review);
+    })().catch(() => notice('书评没写成，再试一次', 'warning'));
+  };
+  ok.addEventListener('click', submit);
+  cancel.addEventListener('click', () => close());
+  bindFormSubmit(popup, submit);
+  area.focus();
 }
 
 /** 打分弹窗（ADR-0315）：十星点选（穿本域皮 bz-bs-reason-popup + 书架墙肤类）——点星高亮
