@@ -542,7 +542,11 @@ export function pickTests({ root = ROOT, since = 'HEAD', cache = null, files: ov
     }
   }
 
-  const files = [...picked].sort();
+  // e2e 剔除（与 walkTests 同口径）：反向闭包会把 tests/e2e/** 拽进 picked——域内源码沿
+  // settings 链爬到 self-update、被更新通道那条真实网络 e2e import 就是实例。漏剔的话
+  // 增量复用后它成为唯一待跑项，vitest 空过滤器直接 exit 1（假红；2026-11-08 只修过
+  // 全量侧的 walkTests，2026-12-18 闭包侧补齐）。
+  const files = [...picked].filter((p) => !/^tests[\\/]e2e[\\/]/.test(p)).sort();
   const filtered = cache ? applyCache({ root, files, index, cache }) : { files, reused: [] };
   return {
     mode: 'affected',
