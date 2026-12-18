@@ -337,6 +337,21 @@ describe('pickTests', () => {
     expect(plan.files).toContain('tests/memo/fake-data.test.ts');
     expect(plan.files).toContain('tests/memo/fake-ui.test.ts');
   });
+
+  it('import 闭包爬到真实网络 e2e 也不把它拽进默认门禁（2026-12-18 补漏：反向闭包此前只剔过全量列表没剔过 picked）', () => {
+    const root = makeRepo({
+      'src/a.ts': 'export const a = 1;',
+      'src/mid.ts': "import { a } from './a'; export const m = a;",
+      'src/tail.ts': "import { m } from './mid'; export const t = m;",
+      'tests/t.test.ts': "import '../src/a';",
+      'tests/e2e/real-net.test.ts': "import '../../src/tail';",
+    });
+    // 域内源码 → 链上爬三层被 e2e 文件 import：e2e 不进默认门禁（vitest 主配置排除，
+    // 真实网络专跑），漏进 picked 时增量复用后它成唯一待跑项 → 空过滤器 exit 1 假红
+    const plan = pickTests({ root, files: ['src/a.ts'] });
+    expect(plan.files).toContain('tests/t.test.ts');
+    expect(plan.files.every((f) => !/^tests[\\/]e2e[\\/]/.test(f))).toBe(true);
+  });
 });
 
 // ───────────────────────── 4. 缓存 ─────────────────────────

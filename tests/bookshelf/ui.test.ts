@@ -399,6 +399,84 @@ describe('bookshelf 书脊墙（issue 218）', () => {
     closeOverlay();
   });
 
+  it('书脊菜单写书评（2026-12-18 菜单入口）：只给 md 书、有评翻「改书评」；弹窗预填旧评，空值落笔=撤评整段删键', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\nbookReview: 旧评\n---');
+    vault.files.set('CONFIG/STORAGE/weave-data.json', JSON.stringify({
+      books: { a: { meta: { title: '百年孤独' }, file: { vaultPath: 'books/x.epub' }, reading: { position: { percent: 0.5 } } } },
+    }));
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const overlay = document.querySelector('.bz-panel-overlay') as HTMLElement;
+    const ctx = () => overlay.querySelector('.bz-bs-ctx') as HTMLElement | null;
+    const openMenuAt = (title: string) => {
+      const sp = spines(overlay).find((s) => s.title?.includes(title)) as HTMLElement;
+      sp.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }));
+    };
+    // EPUB：无书评项（书评只落 md frontmatter）
+    openMenuAt('百年孤独');
+    expect(ctx()!.querySelector('[data-bs-ctx="review"]')).toBeFalsy();
+    document.dispatchEvent(new Event('pointerdown'));
+    // md 有旧评：文案「改书评」，弹窗预填；空值落笔不置灰（required=false，兑现清空文案）
+    openMenuAt('认知觉醒');
+    const item = ctx()!.querySelector('[data-bs-ctx="review"]') as HTMLElement;
+    expect(item.textContent).toContain('改书评');
+    item.click();
+    const dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const area = dlg.querySelector('textarea') as HTMLTextAreaElement;
+    expect(area.value).toBe('旧评');
+    const okBtn = dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLButtonElement;
+    area.value = '';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(okBtn.disabled).toBe(false);
+    okBtn.click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.bookReview === null);
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!.bookReview).toBeUndefined();
+    // 菜单文案翻回「写书评」；再写一评照常落盘
+    openMenuAt('认知觉醒');
+    const item2 = ctx()!.querySelector('[data-bs-ctx="review"]') as HTMLElement;
+    expect(item2.textContent).toContain('写书评');
+    item2.click();
+    const dlg2 = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const area2 = dlg2.querySelector('textarea') as HTMLTextAreaElement;
+    area2.value = '值得反复读';
+    area2.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlg2.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => M.items.find((i) => i.title === '认知觉醒')!.bookReview === '值得反复读');
+    document.dispatchEvent(new Event('pointerdown'));
+    closeOverlay();
+  });
+
+  it('借书卡写书评：落笔原位换引文；清空落笔换回占位（撤评通道 2026-12-18 放行空值）', async () => {
+    const vault = new MockVault();
+    vault.files.set('书库/认知觉醒.md', '---\ntags: [book]\nauthor: 周岭\nreadingDate: 2026-08-01\n---');
+    const app = makeApp(vault);
+    await openPanel(vault, app);
+    const spineOf = () => spines(document.querySelector('.bz-panel-overlay') as HTMLElement).find((s) => s.title?.includes('认知觉醒')) as HTMLElement;
+    spineOf().click();
+    const popup = document.querySelector('.bz-bs-d-popup') as HTMLElement;
+    (popup.querySelector('[data-bs-d-review]') as HTMLElement).click();
+    const dlg = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const area = dlg.querySelector('textarea') as HTMLTextAreaElement;
+    area.value = '值得反复读';
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlg.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => popup.querySelector('.bz-bs-d-quote')?.textContent === '“值得反复读”');
+    expect(parseFrontmatter(vault.files.get('书库/认知觉醒.md')!)!.bookReview).toBe('值得反复读');
+    // 清空落笔 = 撤评：引文原位换回占位
+    (popup.querySelector('[data-bs-d-review]') as HTMLElement).click();
+    const dlg2 = document.querySelector('.bz-bs-reason-popup') as HTMLElement;
+    const area2 = dlg2.querySelector('textarea') as HTMLTextAreaElement;
+    expect(area2.value).toBe('值得反复读'); // 预填旧评
+    area2.value = '';
+    area2.dispatchEvent(new Event('input', { bubbles: true }));
+    (dlg2.querySelector('.bz-bs-reason-btn.primary') as HTMLElement).click();
+    await waitFor(() => popup.querySelector('.bz-bs-d-quote')?.classList.contains('dim') === true);
+    expect(popup.querySelector('.bz-bs-d-quote')?.textContent).toContain('尚无书评');
+    (popup.querySelector('[data-bs-d-close]') as HTMLElement).click();
+    closeOverlay();
+  });
+
   it('调整分类（ADR-0292）：菜单 → 已有分类块点选 + 自定义输入 → md 写 frontmatter + 内存同步 + 墙重排', async () => {
     const vault = new MockVault();
     vault.files.set('书库/A.md', '---\ntags: [book]\ncategory: 历史\n---');
