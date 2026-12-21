@@ -2300,7 +2300,7 @@ function openChangeCategoryModal(
  *  含增值/亏损调整与卖出盈亏）。 */
 export async function openStockDetail(app: App): Promise<void> {
   initAccountingStore();
-  let tab: '转款' | '收益' = '转款';
+  let tab: '转款' | '收益' | '买卖' = '转款';
 
   const box = document.createElement('div');
   box.className = 'bz-acc-detail';
@@ -2423,8 +2423,8 @@ export async function openStockDetail(app: App): Promise<void> {
     );
 
     // tab 控件
-    const tabChoice = uiChoice<'转款' | '收益'>({
-      options: [{ value: '转款', label: '转款' }, { value: '收益', label: '股票收益' }],
+    const tabChoice = uiChoice<'转款' | '收益' | '买卖'>({
+      options: [{ value: '转款', label: '转款' }, { value: '收益', label: '股票收益' }, { value: '买卖', label: '买卖' }],
       value: tab,
       className: 'bz-acc-report-scope',
       label: '明细口径',
@@ -2432,11 +2432,11 @@ export async function openStockDetail(app: App): Promise<void> {
     });
     tabHost.replaceChildren(tabChoice.el);
 
-    // 持仓 tab 时底部显示「卖出」快捷钮
-    sellBtn.style.display = tab === '收益' ? '' : 'none';
+    // 收益/买卖 tab 底部显示「卖出」快捷钮
+    sellBtn.style.display = tab === '收益' || tab === '买卖' ? '' : 'none';
     sellBtn.textContent = '卖出股票';
 
-    // 转款 tab 只看真转款（transfer；补录也是 transfer）；买卖（stock_buy/sell）归收益 tab
+    // 转款 tab 只看真转款（transfer；补录也是 transfer）；买卖（stock_buy/sell）归独立买卖 tab
     const transfers = data.transferRecords
       .filter((tr) => (tr.fromAccount === '股票' || tr.toAccount === '股票') && tr.type === 'transfer')
       .sort((a, b) => (a.timestamp < b.timestamp ? 1 : -1))
@@ -2447,6 +2447,30 @@ export async function openStockDetail(app: App): Promise<void> {
       .slice(0, 60);
 
     list.replaceChildren();
+    /** 一行统计：主标签 + 值，口径算式放标签下的小字（手机上不折成多行）；转款/收益/买卖三个 tab 共用 */
+    const statRow = (label: string, value = '', income = false, sub = ''): void => {
+      const el = document.createElement('div');
+      el.className = 'bz-acc-report-row';
+      const left = document.createElement('div');
+      const a = document.createElement('span');
+      a.className = 'bz-acc-report-name';
+      a.textContent = label;
+      left.appendChild(a);
+      if (sub) {
+        const s = document.createElement('span');
+        s.className = 'bz-acc-rowsub';
+        s.textContent = sub;
+        left.appendChild(s);
+      }
+      el.appendChild(left);
+      if (value) {
+        const b = document.createElement('span');
+        b.className = 'bz-acc-report-amt' + (income ? ' is-income' : '');
+        b.textContent = value;
+        el.appendChild(b);
+      }
+      statsBox.appendChild(el);
+    };
     if (tab === '转款') {
       let tin = 0;
       let tout = 0;
@@ -2531,10 +2555,82 @@ export async function openStockDetail(app: App): Promise<void> {
       return;
     }
 
+    // 买卖 tab（2026-12-21 用户要求升格）：现金与持仓的金额级划转独立成 tab，与转款/收益平级；
+    // 说明（备注原文）拼在行文字里，每笔可整笔撤销
+    if (tab === '买卖') {
+      statsBox.replaceChildren();
+      const buys = stockFlows.filter((t) => t.type === 'stock_buy');
+      const sells = stockFlows.filter((t) => t.type === 'stock_sell');
+      const flowSum = (arr: TransferRecord[]) => arr.reduce((s, t) => s + (Number(t.amount) || 0), 0);
+      statRow(`买入 ${buys.length} 笔`, money(flowSum(buys)), false, '现金与持仓互搬，不计盈亏');
+      statRow(`卖出 ${sells.length} 笔`, money(flowSum(sells)), true);
+      if (!stockFlows.length) {
+        list.appendChild(uiEmpty({ icon: 'trending-up', title: '还没有买入/卖出划转', desc: '现金桶右键「买入股票」、持仓桶右键「卖出股票」，记的划转都在这里。' }));
+        return;
+      }
+      for (const flow of stockFlows) {
+        const buy = flow.type === 'stock_buy';
+        const amount = buy ? -Number(flow.amount) : Number(flow.amount);
+        const row = document.createElement('div');
+        row.className = 'bz-acc-detail-row' + (amount >= 0 ? ' is-in' : '');
+        const d = document.createElement('span');
+        d.className = 'bz-acc-detail-date';
+        d.textContent = flow.date;
+        const w = document.createElement('span');
+        w.className = 'bz-acc-detail-what';
+        w.textContent = `${buy ? '买入出手' : '卖出回款'}（${flow.notes ?? ''}）`;
+        const a = document.createElement('span');
+        a.className = 'bz-acc-detail-amt';
+        a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
+        row.append(d, w, a);
+        attachItemActions(row, [
+          {
+            icon: 'rotate-ccw', label: buy ? '撤销这笔买入' : '撤销这笔卖出', kind: 'danger',
+            onClick: () => {
+              void (async () => {
+                const ok = await openFlowDialog({
+                  title: buy ? '撤销这笔买入？' : '撤销这笔卖出？',
+                  message: `${flow.date} ${money(flow.amount)}\n${buy ? '现金加回、持仓等额减' : '持仓加回、现金等额减'}；不动盈亏流水，撤销后还可恢复。`,
+                  actions: [
+                    { label: '保留', value: 'keep' },
+                    { label: '撤销划转', value: 'delete', danger: true },
+                  ],
+                  className: 'bz-acc-flow-dialog',
+                });
+                if (ok !== 'delete') return;
+                try {
+                  const out = await reverseStockFlow(flow.id);
+                  if (!out) return;
+                  const said = buy ? `已撤销买入 ${money(out.amount)}` : `已撤销卖出 ${money(out.amount)}`;
+                  notice(said, 'success');
+                  notifyUndo(
+                    said,
+                    () => {
+                      void (async () => {
+                        await restoreDeleteSnapshot(out.snapshot);
+                        notice('已恢复这笔划转', 'info');
+                        await refreshPanel();
+                      })();
+                    },
+                    { type: 'restore' }
+                  );
+                  await render();
+                } catch (e) {
+                  notice(e instanceof Error ? e.message : String(e), 'warning');
+                }
+              })();
+            },
+          },
+        ], { sheetClass: 'bz-acc-sheet', sheetTitle: `${buy ? '买入出手' : '卖出回款'} ${money(flow.amount)}`, sheetSub: flow.date });
+        list.appendChild(row);
+      }
+      return;
+    }
+
     // 股票收益 tab：总盈亏 = 差额法（汇总 − 累计净转入），是权威口径；
     // 明细汇总（期初 + 增减）与它对比，就是「账算得对不对」的判定（2026-11-30 用户要求）。
     // 汇总只放在最上面这一处，明细行不再逐笔算累计（同日用户要求：读明细不要被累计干扰）；
-    // 明细与买卖都按**新的在上、旧的在下**排列。
+    // 盈亏明细按**新的在上、旧的在下**排列（买卖划转在独立的买卖 tab，同样新的在上）。
     const tot = stockTotalPnl(data);
     const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data);
     const ledger = stockPnlLedger(data);
@@ -2543,30 +2639,6 @@ export async function openStockDetail(app: App): Promise<void> {
     // setStockHoldingValue 的缺省 notes）不算「用户写的详情」，照旧不显示——免得每行都挂一截「从 X 调整为 Y」的噪音
     const stockNoteAutoRe = /^(?:手续费: 股票现金 从 |持仓调整: )/;
     statsBox.replaceChildren();
-    /** 一行统计：主标签 + 值，口径算式放标签下的小字（手机上不折成多行） */
-    const statRow = (label: string, value = '', income = false, sub = ''): void => {
-      const el = document.createElement('div');
-      el.className = 'bz-acc-report-row';
-      const left = document.createElement('div');
-      const a = document.createElement('span');
-      a.className = 'bz-acc-report-name';
-      a.textContent = label;
-      left.appendChild(a);
-      if (sub) {
-        const s = document.createElement('span');
-        s.className = 'bz-acc-rowsub';
-        s.textContent = sub;
-        left.appendChild(s);
-      }
-      el.appendChild(left);
-      if (value) {
-        const b = document.createElement('span');
-        b.className = 'bz-acc-report-amt' + (income ? ' is-income' : '');
-        b.textContent = value;
-        el.appendChild(b);
-      }
-      statsBox.appendChild(el);
-    };
     statRow('总盈亏', `${tot.pnl >= 0 ? '盈 +' : '亏 −'}${money(Math.abs(tot.pnl))}`, tot.pnl >= 0,
       `汇总 ${money(tot.worth)} − 净转入 ${money(tot.invested)}`);
     // 明细汇总 vs 总盈亏：两条路算同一件事。对得上只打勾、对不上只打叉（2026-11-30 用户要求）；
@@ -2581,7 +2653,7 @@ export async function openStockDetail(app: App): Promise<void> {
       h.textContent = title;
       list.appendChild(h);
     };
-    // ---- 段一：盈亏明细（新的在上；汇总已在上面，这里不重复算累计）----
+    // ---- 盈亏明细（新的在上；汇总已在上面，这里不重复算累计）----
     sectionHead('盈亏明细');
     if (!ledger.rows.length) {
       const tip = document.createElement('div');
@@ -2653,74 +2725,6 @@ export async function openStockDetail(app: App): Promise<void> {
             },
           ], { sheetClass: 'bz-acc-sheet', sheetTitle: text, sheetSub: `${rec.date ?? ''} · ${money(recordAmount(rec))}` });
         }
-        list.appendChild(row);
-      }
-    }
-    // ---- 段二：买卖明细（现金与持仓的划转，不计盈亏；可整笔撤销）----
-    const buys = stockFlows.filter((t) => t.type === 'stock_buy');
-    const sells = stockFlows.filter((t) => t.type === 'stock_sell');
-    const flowSum = (arr: TransferRecord[]) => arr.reduce((s, t) => s + (Number(t.amount) || 0), 0);
-    sectionHead(`买卖明细 · 不计盈亏（买 ${buys.length} 笔 ${money(flowSum(buys))} / 卖 ${sells.length} 笔 ${money(flowSum(sells))}）`);
-    if (!stockFlows.length) {
-      const tip = document.createElement('div');
-      tip.className = 'bz-acc-none';
-      tip.textContent = '还没有买入/卖出划转';
-      list.appendChild(tip);
-    } else {
-      for (const flow of stockFlows) {
-        const buy = flow.type === 'stock_buy';
-        const amount = buy ? -Number(flow.amount) : Number(flow.amount);
-        const row = document.createElement('div');
-        row.className = 'bz-acc-detail-row' + (amount >= 0 ? ' is-in' : '');
-        const d = document.createElement('span');
-        d.className = 'bz-acc-detail-date';
-        d.textContent = flow.date;
-        const w = document.createElement('span');
-        w.className = 'bz-acc-detail-what';
-        w.textContent = `${buy ? '买入出手' : '卖出回款'}（${flow.notes ?? ''}）`;
-        const a = document.createElement('span');
-        a.className = 'bz-acc-detail-amt';
-        a.textContent = `${amount >= 0 ? '+' : '−'}${money(Math.abs(amount))}`;
-        row.append(d, w, a);
-        attachItemActions(row, [
-          {
-            icon: 'rotate-ccw', label: buy ? '撤销这笔买入' : '撤销这笔卖出', kind: 'danger',
-            onClick: () => {
-              void (async () => {
-                const ok = await openFlowDialog({
-                  title: buy ? '撤销这笔买入？' : '撤销这笔卖出？',
-                  message: `${flow.date} ${money(flow.amount)}\n${buy ? '现金加回、持仓等额减' : '持仓加回、现金等额减'}；不动盈亏流水，撤销后还可恢复。`,
-                  actions: [
-                    { label: '保留', value: 'keep' },
-                    { label: '撤销划转', value: 'delete', danger: true },
-                  ],
-                  className: 'bz-acc-flow-dialog',
-                });
-                if (ok !== 'delete') return;
-                try {
-                  const out = await reverseStockFlow(flow.id);
-                  if (!out) return;
-                  const said = buy ? `已撤销买入 ${money(out.amount)}` : `已撤销卖出 ${money(out.amount)}`;
-                  notice(said, 'success');
-                  notifyUndo(
-                    said,
-                    () => {
-                      void (async () => {
-                        await restoreDeleteSnapshot(out.snapshot);
-                        notice('已恢复这笔划转', 'info');
-                        await refreshPanel();
-                      })();
-                    },
-                    { type: 'restore' }
-                  );
-                  await render();
-                } catch (e) {
-                  notice(e instanceof Error ? e.message : String(e), 'warning');
-                }
-              })();
-            },
-          },
-        ], { sheetClass: 'bz-acc-sheet', sheetTitle: `${buy ? '买入出手' : '卖出回款'} ${money(flow.amount)}`, sheetSub: flow.date });
         list.appendChild(row);
       }
     }
