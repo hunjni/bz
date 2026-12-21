@@ -18,11 +18,15 @@
  * 触发时机：`visualViewport` 的 `resize`（键盘弹出/收起、旋屏、浏览器地址栏收放）
  * 与 `scroll`（iOS 上键盘弹出只发 scroll 不发 resize）。全站只挂一个 document
  * 级监听（非面板级），面板开关不重复注册。
+ * 本模块另兼一件与软键盘直接相关的小事：移动端「退后台清粘焦点」（见
+ * onStaleFocusBlur——切 App 回来 IME 不重新挂接的规避），同走这一组监听生命周期。
  *
  * 与 `src/smartcat/interaction.ts` 的关系：那里有一套 UA 判定 + visualViewport
  * 监听，但它服务的是小橘气泡的拖拽定位（把猫抬到键盘上方），与本模块的
  * 「面板高度随键盘收缩」是两个诉求，未强行合并，避免动到小橘的行为单源。
  * ============================================================ */
+
+import { isMobileEnv } from './mobile';
 
 /** --bz-vvh 在 :root 上的变量名（components.css 的 .bz-panel-mtop 消费） */
 export const VVH_VAR = '--bz-vvh';
@@ -67,6 +71,8 @@ export function bindMobileViewport(): Cleanup {
   // 兜底：个别内核 visualViewport 事件不全，window resize / orientationchange 也同步一次
   window.addEventListener('resize', syncMobileViewport);
   window.addEventListener('orientationchange', syncMobileViewport);
+  // 退后台清粘焦点（见 onStaleFocusBlur）：Android 切 App 后 IME 不重新挂接的规避
+  document.addEventListener('visibilitychange', onStaleFocusBlur);
   syncMobileViewport();
 
   cleanup = () => {
@@ -74,10 +80,27 @@ export function bindMobileViewport(): Cleanup {
     removeEventListenerSafe(vv, 'scroll', syncMobileViewport);
     window.removeEventListener('resize', syncMobileViewport);
     window.removeEventListener('orientationchange', syncMobileViewport);
+    document.removeEventListener('visibilitychange', onStaleFocusBlur);
     document.documentElement.style.removeProperty(VVH_VAR);
     cleanup = null;
   };
   return cleanup;
+}
+
+/**
+ * 退后台清粘焦点（2026-12-21 用户报障第 2 段「切走 App 再回来，点输入框不弹键盘直到重启」）：
+ * 切走 App 时 Android 收起软键盘，但 WebView 里的 input 焦点还残留着——回到 Obsidian 后
+ * 点的仍是「已持焦输入框」，浏览器对已持焦元素不再派发 focus 事件，IME 便不重新挂接，
+ * 表现为整个页面无光标无键盘（inputmode=decimal 修的是数字专用 IME 改绑这另一种死法，
+ * 治不了这个）。退后台瞬间把残留的输入焦点 blur 掉：回来后任意一次点击都是新手势 +
+ * 新 focus 事件，IME 必挂。
+ * 仅移动端（桌面 Alt-Tab 回来不该丢输入焦点）；只碰 input/textarea，不动 contenteditable
+ * （CM 编辑器的焦点模型自洽，且 Obsidian 桌面/移动编辑器都不该被插件清焦点）。
+ */
+function onStaleFocusBlur(): void {
+  if (!isMobileEnv() || !document.hidden) return;
+  const el = document.activeElement;
+  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
 }
 
 /** 解绑（unload 时调用；未挂载时 no-op） */
