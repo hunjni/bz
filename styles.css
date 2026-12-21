@@ -7103,6 +7103,7 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-diary-tk-meta { font-size: 12.5px; color: var(--bz-diary-ink-soft); line-height: 20px; margin-top: 6px; }
 .bz-diary-tk-meta b { color: #4a3313; }
 .bz-diary-tk-score { color: #b2732a;  }
+.bz-diary-ex-score { margin-top: 4px; font-size: 13px; color: #b2732a; letter-spacing: 1px; }
 .bz-diary-tk-poster { width: 72px; height: 96px; object-fit: cover; background: #d8c9a4; box-shadow: 0 2px 6px rgba(0,0,0,.25); }
 .bz-diary-tk-date {  font-size: 13px; color: #8a6a33; }
 .bz-diary-tk-review {
@@ -8767,6 +8768,8 @@ a.bz-crumb:hover, button.bz-crumb:hover { color: var(--bz-text-1); }
 .bz-acc-detail-row--link:hover { background: var(--bz-surface-hover, rgba(128, 128, 128, 0.08)); }
 }
 .bz-acc-detail-sub { display: block; font-size: 12px; color: var(--bz-text-muted); margin-top: 2px; }
+/* 盈亏明细行的说明小字独占整行：行是 76px/1fr/auto 三列网格，不跨列会被挤进 76px 日期列 */
+.bz-acc-detail-row .bz-acc-detail-sub { grid-column: 1 / -1; margin-top: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bz-acc-detail-list { max-height: 44vh; overflow-y: auto; display: flex; flex-direction: column; }
 .bz-acc-detail-row--sel { grid-template-columns: auto 76px 1fr auto; }
 .bz-acc-detail-row {
@@ -24213,6 +24216,18 @@ button.bz-collect-card-doc {
   .bz-bs-d-popup.bz-overlay-popup { width: min(430px, 100vw - 32px); max-width: none !important; max-height: calc(var(--bz-vvh, 100vh) - 48px); }
   .bz-bs-d-seal { display: none; }
 }
+
+/* ---------- 打分弹窗（ADR-0315）：十星点选，穿 bz-bs-reason-popup 域皮；金色 on 态对齐影视票评分色 ---------- */
+.bz-bs-score { padding: 2px 0 4px; }
+.bz-bs-score-title { font-weight: 600; font-size: var(--bz-font-meta, 14px); margin-bottom: 12px; text-align: center; letter-spacing: 1px; color: var(--bz-text-strong, inherit); }
+.bz-bs-score-row { display: flex; justify-content: center; gap: 2px; }
+.bz-bs-score-star { background: none; border: none; cursor: pointer; padding: 3px 2px; color: var(--bz-text-faint, #b9ab8e); transition: color .15s ease, transform .15s ease; }
+.bz-bs-score-star i, .bz-bs-score-star svg { width: 20px; height: 20px; display: block; }
+.bz-bs-score-star.on { color: #b2732a; }
+@media (hover: hover) {
+  .bz-bs-score-star:hover { transform: scale(1.12); }
+}
+.bz-bs-score-num { margin-top: 8px; text-align: center; font-size: var(--bz-font-caption, 12px); letter-spacing: 2px; color: var(--bz-text-muted, #8a6a33); }
 /* ============================================================
  * 阅读数据分析报告（reading-report）域样式
  * audit H：热力图单元格的尺寸/@media/:hover 从内联 style 迁入——
