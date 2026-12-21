@@ -41,20 +41,33 @@ describe('股票账户的买入与手续费（2026-11-30 用户要求）', () =>
     expect(ui).toContain('将记手续费 ${money(fee)}（计入亏损）');
   });
 
-  it('收益页：手续费单列、盈亏与买卖分段、汇总只在顶部且与总盈亏对比、明细新在上', () => {
+  it('收益页：手续费单列、汇总只在顶部且与总盈亏对比、盈亏明细新在上', () => {
     expect(ui).toContain('const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data)');
     expect(ui).toContain('const ledger = stockPnlLedger(data)');
     expect(ui).toContain('手续费 ${feeCount} 笔');
-    // 买卖明细单独成段，不与盈亏混排
-    expect(ui).toContain('买卖明细 · 不计盈亏（买 ');
     // 汇总只在最上面一处；明细行不再逐笔算累计（2026-11-30 用户要求）
     expect(ui).toContain("${ledger.reconciles ? '✓' : '✗'}");
     expect(ui).not.toContain("与总盈亏一致");
     expect(ui).not.toContain('item.running');
     // 明细「新的在上、旧的在下」
     expect(ui).toContain('[...ledger.rows].reverse()');
+  });
+
+  it('买卖升格为第三个 tab（2026-12-21 用户要求）：与转款/收益平级，收益 tab 不再堆买卖段', () => {
+    expect(ui).toContain("{ value: '买卖', label: '买卖' }");
+    expect(ui).toContain("let tab: '转款' | '收益' | '买卖' = '转款';");
+    // 旧的内嵌段头彻底退场
+    expect(ui).not.toContain('买卖明细 · 不计盈亏（买 ');
+    // 收益/买卖 tab 都给底部「卖出」快捷钮
+    expect(ui).toContain("sellBtn.style.display = tab === '收益' || tab === '买卖' ? '' : 'none';");
+  });
+
+  it('买卖 tab：统计行 + 逐笔划转（说明括号内联）+ 整笔撤销；空态指引入口', () => {
+    expect(ui).toContain('买入 ${buys.length} 笔');
+    expect(ui).toContain("${buy ? '买入出手' : '卖出回款'}（${flow.notes ?? ''}）");
     expect(ui).toContain('await reverseStockFlow(flow.id)');
     expect(callbacks("label: buy ? '撤销这笔买入' : '撤销这笔卖出'")).toBe(1);
+    expect(ui).toContain("uiEmpty({ icon: 'trending-up', title: '还没有买入/卖出划转'");
   });
 });
 
