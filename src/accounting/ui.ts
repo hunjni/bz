@@ -98,6 +98,17 @@ function money(n: number): string {
   return `¥${(Number(n) || 0).toFixed(2)}`;
 }
 
+/** 桌面自动聚焦输入框，移动端不聚（2026-12-21 用户报障「点输入框没光标、不弹键盘」）：
+ *  rAF 聚焦不在触摸手势上下文里（中间隔着抽屉关闭、异步读账本），Android IME 时灵时不灵——
+ *  灵了正常；不灵时 DOM 焦点已在输入框上而 IME 会话没挂上（键盘不弹、光标不画），且后续
+ *  点击「已持焦输入框」不再触发 focus 事件，IME 永远挂不上——整个输入框就死了。
+ *  手机端首点输入框 = 新手势，IME 必挂；桌面无软键盘竞态，保留自动聚焦。
+ *  与 core focus-trap「移动端跳过 input 聚焦防软键盘」、cinema 弹窗同口径。 */
+function autofocusDesktopOnly(inp: HTMLElement): void {
+  if (isMobileEnv()) return;
+  requestAnimationFrame(() => inp.focus());
+}
+
 /* ---------- 录入下拉的「＋ 自定义…」（永久保留，2026-11-28 用户要求） ---------- */
 
 /** uiSelect 的哨兵值：选中 = 弹自定义命名框 */
@@ -145,7 +156,7 @@ function promptTextModal(opts: { title: string; desc?: string; placeholder?: str
       done(v);
       close();
     });
-    requestAnimationFrame(() => inp.focus());
+    autofocusDesktopOnly(inp);
   });
 }
 
@@ -998,7 +1009,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   });
 
   rebuildModeDependent();
-  requestAnimationFrame(() => nameInp.focus());
+  autofocusDesktopOnly(nameInp);
 }
 
 /* ---------- 转账 / 调余额 ---------- */
@@ -1682,7 +1693,7 @@ async function openEditAmountModal(
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /* ---------- 消费汇总（年报/月报） ---------- */
@@ -2288,7 +2299,7 @@ function openChangeCategoryModal(
         }
       })();
     });
-    requestAnimationFrame(() => subInp.focus());
+    autofocusDesktopOnly(subInp);
   })();
 }
 
@@ -2809,7 +2820,7 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
       }
     })();
   });
-  requestAnimationFrame(() => totalInp.focus());
+  autofocusDesktopOnly(totalInp);
 }
 
 /** 卖出股票弹窗（卖出金额进股票现金，持仓等额减；输入时实时预览两侧变动） */
@@ -2883,7 +2894,7 @@ export async function openStockSellDialog(app: App, onDone?: () => void | Promis
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /** 买入股票弹窗（买入金额从股票现金扣除、持仓等额加；**不记盈亏**——2026-11-30 用户要求：
@@ -2960,7 +2971,7 @@ export async function openStockBuyDialog(app: App, onDone?: () => void | Promise
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /* ---------- 转款明细修订 / 补录 ---------- */
@@ -3029,7 +3040,7 @@ export async function openTransferEditModal(
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /** 补录转款（只记明细不动余额）：方向 + 对手账户 + 金额 + 日期 */
@@ -3115,7 +3126,7 @@ export async function openManualTransferDialog(app: App, onDone?: () => void | P
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /** 收益 tab 的改金额入口（复用 updateRecordAmount + 快照撤销） */
@@ -3172,7 +3183,7 @@ async function confirmEditRecordAmount(
       }
     })();
   });
-  requestAnimationFrame(() => amountInp.focus());
+  autofocusDesktopOnly(amountInp);
 }
 
 /** 改支付方式/账户（选错就地修正，ADR-0310）：两个下拉 + 当前值展示；收入隐藏支付方式（无此语义），
