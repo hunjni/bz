@@ -630,7 +630,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   const nameInp = uiInput({ placeholder: '记了什么 / 收了什么' });
   box.appendChild(uiField({ label: '物品名', control: nameInp }));
 
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '金额', control: amountInp }));
 
   const dateInp = uiInput({ type: 'date', value: today });
@@ -750,7 +750,7 @@ async function buildRecordModal(app: App, opts: RecordModalOpts): Promise<void> 
   advBody.className = 'bz-acc-adv-body';
   adv.appendChild(advBody);
 
-  const instInp = uiInput({ type: 'number', placeholder: '期数，如 3' });
+  const instInp = uiInput({ inputmode: 'decimal', placeholder: '期数，如 3' });
   const instField = uiField({ label: '免息分期期数', control: instInp, desc: '录入即拆成多条待扣款（每期一条）' });
   advBody.appendChild(instField);
 
@@ -1033,7 +1033,7 @@ export async function openTransferDialog(app: App, presets?: { from?: string; to
   box.appendChild(uiField({ label: '转出账户', control: fromSel.el }));
   const toSel = uiSelect<string>({ options: names.map((n) => ({ value: n, label: n })), value: to, placeholder: '转入账户', onChange: (v) => { to = v; } });
   box.appendChild(uiField({ label: '转入账户', control: toSel.el }));
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '金额', control: amountInp }));
   const dateInp = uiInput({ type: 'date', value: todayKey() });
   box.appendChild(uiField({ label: '日期', control: dateInp }));
@@ -1098,7 +1098,7 @@ export async function openAdjustDialog(app: App, presetAccount?: string, onDone?
   const hint = document.createElement('div');
   hint.className = 'bz-acc-pending-meta';
   box.appendChild(hint);
-  const balanceInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const balanceInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '调整后余额', control: balanceInp }));
   const preview = document.createElement('div');
   preview.className = 'bz-acc-pending-meta';
@@ -1646,7 +1646,7 @@ async function openEditAmountModal(
   head.className = 'bz-acc-pending-meta';
   head.textContent = `${record.date ?? ''} · ${record.itemName ?? ''} · 现 ${money(recordAmount(record))}`;
   box.appendChild(head);
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(recordAmount(record)) });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00', value: String(recordAmount(record)) });
   box.appendChild(uiField({ label: '改为', control: amountInp, desc: '部分退款就改成实际金额；待扣金额同步更新，差额自动进/出资金账户' }));
   const errLine = document.createElement('div');
   errLine.className = 'bz-acc-form-err';
@@ -2757,7 +2757,7 @@ export async function openStockHoldingAdjustDialog(app: App, onDone?: () => void
   head.className = 'bz-acc-pending-meta';
   head.textContent = '填调整后的持仓总额，差额自动记盈亏';
   box.appendChild(head);
-  const totalInp = uiInput({ type: 'number', value: cur.toFixed(2), placeholder: '调整后的持仓总额' });
+  const totalInp = uiInput({ inputmode: 'decimal', value: cur.toFixed(2), placeholder: '调整后的持仓总额' });
   box.appendChild(uiField({ label: '调整后持仓金额', control: totalInp, desc: `当前持仓 ${money(cur)}` }));
   const deltaLine = document.createElement('div');
   deltaLine.className = 'bz-acc-pending-meta';
@@ -2830,7 +2830,7 @@ export async function openStockSellDialog(app: App, onDone?: () => void | Promis
   const stock = stockAccountOf(data.accounts, data.stocks);
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '卖出金额（进股票现金）', control: amountInp, desc: `当前现金 ${money(stock.cash)} · 持仓 ${money(stock.cost)}` }));
   // 与买入弹窗对称的实时预览（2026-11-30 用户问：买/卖的金额能不能当场看到变动）
   const preview = document.createElement('div');
@@ -2909,7 +2909,7 @@ export async function openStockBuyDialog(app: App, onDone?: () => void | Promise
   head.className = 'bz-acc-pending-meta';
   head.textContent = '现金扣、持仓加；不计盈亏';
   box.appendChild(head);
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '买入金额（从股票现金扣除）', control: amountInp, desc: `当前现金 ${money(cash)}` }));
   const preview = document.createElement('div');
   preview.className = 'bz-acc-pending-meta';
@@ -2994,7 +2994,7 @@ export async function openTransferEditModal(
   head.className = 'bz-acc-pending-meta';
   head.textContent = `${tr.date} · 现 ${money(tr.amount)}`;
   box.appendChild(head);
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(tr.amount) });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00', value: String(tr.amount) });
   box.appendChild(uiField({ label: '改为', control: amountInp, desc: '只改明细记录，余额不动；历史差额用「调余额」对' }));
   const errLine = document.createElement('div');
   errLine.className = 'bz-acc-form-err';
@@ -3087,7 +3087,7 @@ export async function openManualTransferDialog(app: App, onDone?: () => void | P
   }
   buildAcc();
 
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00' });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00' });
   box.appendChild(uiField({ label: '金额', control: amountInp }));
   const dateInp = uiInput({ type: 'date', value: todayKey() });
   box.appendChild(uiField({ label: '日期', control: dateInp }));
@@ -3137,7 +3137,7 @@ async function confirmEditRecordAmount(
 ): Promise<void> {
   const box = document.createElement('div');
   box.className = 'bz-acc-form';
-  const amountInp = uiInput({ type: 'number', placeholder: '0.00', value: String(recordAmount(rec)) });
+  const amountInp = uiInput({ inputmode: 'decimal', placeholder: '0.00', value: String(recordAmount(rec)) });
   box.appendChild(uiField({ label: '改为', control: amountInp, desc: '差额按方向进/出股票账户' }));
   const errLine = document.createElement('div');
   errLine.className = 'bz-acc-form-err';

@@ -49,6 +49,10 @@ export interface BzChipOpts {
 
 export interface BzInputOpts {
   type?: 'text' | 'password' | 'number' | 'date' | 'time';
+  /** 虚拟键盘形态（HTMLInputMode，仅移动端生效）：金额类输入传 'decimal' 弹数字键盘
+   *  而不走 input[type=number] 的专用 IME——后者的会话改绑在 Android WebView 上有
+   *  卡死竞态（2026-12-21 用户报障「第一次能输、之后全局无键盘直到重启」） */
+  inputmode?: 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search';
   placeholder?: string;
   value?: string;
   error?: boolean;

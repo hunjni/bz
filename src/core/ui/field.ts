@@ -9,6 +9,7 @@ export function uiInput(opts: BzInputOpts): HTMLInputElement {
   const inp = document.createElement('input');
   inp.className = 'bz-input' + (opts.error ? ' bz-input--error' : '');
   inp.type = opts.type || 'text';
+  if (opts.inputmode) inp.inputMode = opts.inputmode;
   if (opts.placeholder) inp.placeholder = opts.placeholder;
   if (opts.value !== undefined) inp.value = opts.value;
   if (opts.disabled) inp.disabled = true;
