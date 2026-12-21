@@ -229,3 +229,19 @@ describe('盈亏明细行显示手写说明（2026-12-21 用户要求）', () =>
     expect(css).toMatch(/\.bz-acc-detail-row \.bz-acc-detail-sub \{ grid-column: 1 \/ -1;/);
   });
 });
+
+/* 2026-12-21 用户报障「手机端点输入框没光标、不弹键盘、无法输入」（买卖/记一笔都偶发）：
+ * rAF 聚焦不在触摸手势上下文里，Android IME 时灵时不灵——不灵时输入框已持焦而 IME 未挂上，
+ * 后续点击「已持焦输入框」不再触发 focus 事件，整个输入框就死了。修法：弹窗自动聚焦收口到
+ * autofocusDesktopOnly（isMobileEnv 早退），手机端首点输入框 = 新手势必挂 IME；桌面保留自动聚焦 */
+describe('移动端弹窗不自动聚焦输入框（2026-12-21 用户报障）', () => {
+  it('全部 rAF 聚焦收口到助手：isMobileEnv 早退、桌面保留、不再有裸聚焦点', () => {
+    expect(ui).toContain('function autofocusDesktopOnly(inp: HTMLElement): void {');
+    expect(ui).toContain('if (isMobileEnv()) return;');
+    // rAF 聚焦全文件只剩助手体内 1 处（桌面路径）；其余弹窗一律走助手
+    const rafFocus = ui.match(/requestAnimationFrame\(\(\) => \w+\.focus\(\)\)/g) || [];
+    expect(rafFocus.length).toBe(1);
+    // 定义 1 处 + 调用 10 处（录入/命名/金额/子分类/持仓调整/买卖/转款/调整各弹窗）
+    expect(callbacks('autofocusDesktopOnly(')).toBe(11);
+  });
+});
