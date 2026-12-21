@@ -40,6 +40,7 @@ import {
   sellStockHolding,
   buyStockHolding,
   reverseStockFlow,
+  isStockHoldingRevalue,
   updateTransferAmount,
   deleteRecordDetailOnly,
   deleteTransferRecord,
@@ -2699,17 +2700,20 @@ export async function openStockDetail(app: App): Promise<void> {
           sub.textContent = note;
           row.appendChild(sub);
         }
-        // 期初锚只读（它是基准，删掉整个对账就塌了）；其余盈亏行挂改金额/删除记账
+        // 期初锚只读（它是基准，删掉整个对账就塌了）；其余盈亏行挂删除记账，重估行不再挂
+        // 「改金额」——改金额对收入记录是改现金差额，重估动的是持仓，改了就双错（2026-12-21 报障）
         if (!item.opening) {
           attachItemActions(row, [
-            { icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, rec, render) },
+            ...(!isStockHoldingRevalue(rec)
+              ? [{ icon: 'pencil-line', label: '改金额', onClick: () => void confirmEditRecordAmount(app, rec, render) }]
+              : []),
             {
               icon: 'trash-2', label: '删除记账', kind: 'danger',
               onClick: () => {
                 void (async () => {
                   const ok = await openFlowDialog({
                     title: '删除这笔记账？',
-                    message: `${rec.date ?? ''} ${rec.itemName ?? ''} ${money(recordAmount(rec))}\n关联余额一并回滚，删错可撤销。`,
+                    message: `${rec.date ?? ''} ${rec.itemName ?? ''} ${money(recordAmount(rec))}\n${isStockHoldingRevalue(rec) ? '持仓金额一并还原（现金不动），删错可撤销。' : '关联余额一并回滚，删错可撤销。'}`,
                     actions: [
                       { label: '保留', value: 'keep' },
                       { label: '删除', value: 'delete', danger: true },
@@ -2717,7 +2721,14 @@ export async function openStockDetail(app: App): Promise<void> {
                     className: 'bz-acc-flow-dialog',
                   });
                   if (ok !== 'delete') return;
-                  const out = await deleteRecord(rec.id);
+                  let out: Awaited<ReturnType<typeof deleteRecord>> = null;
+                  try {
+                    out = await deleteRecord(rec.id);
+                  } catch (e) {
+                    // 重估删除的回滚可能撞「持仓不能为负」守卫（后续操作已把持仓改小）——如实提示
+                    notice(e instanceof Error ? e.message : String(e), 'warning');
+                    return;
+                  }
                   if (!out) return;
                   notifyUndo(
                     `已删除「${rec.itemName ?? ''}」`,

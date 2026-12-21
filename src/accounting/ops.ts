@@ -559,6 +559,7 @@ export async function updateRecordAmount(id: string, newAmount: number): Promise
     const record = data.records.find((r) => r.id === id);
     if (!record) return null;
     if (record.stockTransaction) throw new Error('股票交易记录不支持改金额（请删除后重记）');
+    if (isStockHoldingRevalue(record)) throw new Error('持仓重估不支持改金额（改的是现金差额；请删除后用「更改金额」重做）');
     const snapshot: DeleteSnapshot = structuredClone({
       records: data.records,
       transferRecords: data.transferRecords,
@@ -797,6 +798,13 @@ export interface StockAdjustResult {
   delta: number;
   record: AccountingRecord;
   snapshot: DeleteSnapshot;
+}
+
+/** 是否持仓重估流水（setStockHoldingValue 的产物，itemName 固定二值、用户无法自命名）：
+ *  它只动持仓、不动现金——删除要走「还原持仓」的专属回滚，改金额要拒绝，
+ *  都不能落进「收入记录」的现金冲账口径（2026-12-21 用户报障「删错账钱跑到现金」）。 */
+export function isStockHoldingRevalue(rec: { itemName?: string }): boolean {
+  return rec.itemName === '股票持仓增值' || rec.itemName === '股票持仓减值';
 }
 
 /**
@@ -1248,6 +1256,11 @@ export async function deleteRecord(id: string): Promise<{ snapshot: DeleteSnapsh
           };
         }
       }
+    } else if (isStockHoldingRevalue(record)) {
+      // 持仓重估删除（2026-12-21 用户报障「删了记错的持仓账，钱跑到现金里」）：重估只动持仓
+      // 不动现金——回滚手工持仓成本、现金分文不动。此前落进下面的「收入删除」分支，把
+      // place=股票 误当现金账户反向冲账（删一笔减值反而给现金加钱），且持仓从没还原——双错。
+      bumpManualHolding(data, -(Number(record.amount) || 0));
     } else if (record.category === '收入') {
       // 收入删除：从入账账户扣回
       const account = record.place || record.paymentChannel || '';

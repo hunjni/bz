@@ -228,6 +228,11 @@ describe('盈亏明细行显示手写说明（2026-12-21 用户要求）', () =>
     const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
     expect(css).toMatch(/\.bz-acc-detail-row \.bz-acc-detail-sub \{ grid-column: 1 \/ -1;/);
   });
+
+  it('重估行不挂「改金额」（改金额对收入记录是改现金差额，会错改现金）；删除回滚撞守卫时如实提示', () => {
+    expect(ui).toContain('!isStockHoldingRevalue(rec)');
+    expect(ui).toContain('let out: Awaited<ReturnType<typeof deleteRecord>> = null;');
+  });
 });
 
 /* 2026-12-21 用户报障「手机端点输入框没光标、不弹键盘、无法输入」（买卖/记一笔都偶发）：

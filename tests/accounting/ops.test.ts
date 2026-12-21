@@ -530,6 +530,67 @@ describe('setStockHoldingValue（目标值口径）', () => {
   });
 });
 
+/* 2026-12-21 用户报障「删了记错的持仓账，钱跑到现金里」：重估只动持仓不动现金，删除必须
+ * 只还原持仓（此前落进「收入删除」分支把 place=股票 误当现金账户反向冲账，且持仓没还原）；
+ * 改金额同理拒改——它对收入记录是改现金差额，在重估行上会错改现金 */
+describe('删除/改金额 持仓重估（2026-12-21 用户报障）', () => {
+  const MANUAL = { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 1000, averageCost: 0 };
+
+  it('删增值重估：持仓还原到改前，现金分文不动，记录消失', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await setStockHoldingValue(1500);
+    const d1 = await loadAccounting();
+    expect(d1.records).toHaveLength(1);
+    await deleteRecord(d1.records[0].id);
+    const d = await loadAccounting();
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000); // 持仓还原
+    expect(d.accounts['股票']).toBe(100); // 现金分文不动
+    expect(d.records).toHaveLength(0);
+  });
+
+  it('删减值重估（复现报障场景）：现金不再凭空加钱', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await setStockHoldingValue(800); // 减值 -200
+    const d1 = await loadAccounting();
+    await deleteRecord(d1.records[0].id);
+    const d = await loadAccounting();
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1000); // 持仓还原
+    expect(d.accounts['股票']).toBe(100); // 此前这里会变 300（删 -200 反向冲成 +200）
+    expect(d.records).toHaveLength(0);
+  });
+
+  it('删重估后回滚快照可原样恢复（notifyUndo 语义不受影响）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await setStockHoldingValue(1500);
+    const d1 = await loadAccounting();
+    const out = await deleteRecord(d1.records[0].id);
+    await restoreDeleteSnapshot(out!.snapshot);
+    const d = await loadAccounting();
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1500); // 撤销删除 = 重估回来了
+    expect(d.accounts['股票']).toBe(100);
+    expect(d.records).toHaveLength(1);
+  });
+
+  it('持仓重估拒改金额（改金额对收入记录是改现金差额，在重估行上会错改现金）', async () => {
+    const vault = new MockVault();
+    await makeApp(vault);
+    seed(vault, { accounts: { 股票: 100 }, stocks: { 'MANUAL-手工持仓': MANUAL } });
+    await setStockHoldingValue(1500);
+    const d1 = await loadAccounting();
+    await expect(updateRecordAmount(d1.records[0].id, 999)).rejects.toThrow('持仓重估不支持改金额');
+    const d = await loadAccounting();
+    expect(d.records[0].amount).toBe(500); // 金额未被改动
+    expect(d.stocks['MANUAL-手工持仓'].totalCost).toBe(1500);
+    expect(d.accounts['股票']).toBe(100);
+  });
+});
+
 /* 2026-11-30 用户要求：现金右键「买入股票」不记盈亏——买卖是现金与持仓的划转；划转可整笔撤销 */
 describe('买入股票 / 撤销买卖划转', () => {
   const MANUAL = { stockCode: 'MANUAL', stockName: '手工持仓', totalQuantity: 0, totalCost: 1000, averageCost: 0, purchaseHistory: [] };
