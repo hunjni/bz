@@ -2539,6 +2539,9 @@ export async function openStockDetail(app: App): Promise<void> {
     const { profit, loss, feeTotal, feeCount } = stockPnlBreakdown(data);
     const ledger = stockPnlLedger(data);
     const feeIds = new Set(stockFeeRecords(data).map((r) => r.id));
+    // 手写说明判定（2026-12-21 用户要求）：程序自动生成的模板文案（ops 里 adjustBalance /
+    // setStockHoldingValue 的缺省 notes）不算「用户写的详情」，照旧不显示——免得每行都挂一截「从 X 调整为 Y」的噪音
+    const stockNoteAutoRe = /^(?:手续费: 股票现金 从 |持仓调整: )/;
     statsBox.replaceChildren();
     /** 一行统计：主标签 + 值，口径算式放标签下的小字（手机上不折成多行） */
     const statRow = (label: string, value = '', income = false, sub = ''): void => {
@@ -2604,6 +2607,15 @@ export async function openStockDetail(app: App): Promise<void> {
         a.className = 'bz-acc-detail-amt';
         a.textContent = `${item.amount >= 0 ? '+' : '−'}${money(Math.abs(item.amount))}`;
         row.append(d, w, a);
+        // 手写说明随行显示（2026-12-21 用户要求）：记账时写进「说明」的买卖详情（如「卖出XX 500股@1700」）
+        // 存了但从不渲染，这里补一行整宽小字；期初锚是基准，不解释
+        const note = item.opening ? '' : (rec.notes ?? '').trim();
+        if (note && !stockNoteAutoRe.test(note)) {
+          const sub = document.createElement('span');
+          sub.className = 'bz-acc-detail-sub';
+          sub.textContent = note;
+          row.appendChild(sub);
+        }
         // 期初锚只读（它是基准，删掉整个对账就塌了）；其余盈亏行挂改金额/删除记账
         if (!item.opening) {
           attachItemActions(row, [
