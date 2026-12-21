@@ -18,8 +18,9 @@
  * 触发时机：`visualViewport` 的 `resize`（键盘弹出/收起、旋屏、浏览器地址栏收放）
  * 与 `scroll`（iOS 上键盘弹出只发 scroll 不发 resize）。全站只挂一个 document
  * 级监听（非面板级），面板开关不重复注册。
- * 本模块另兼一件与软键盘直接相关的小事：移动端「退后台清粘焦点」（见
- * onStaleFocusBlur——切 App 回来 IME 不重新挂接的规避），同走这一组监听生命周期。
+ * 本模块另兼两件与软键盘直接相关的小事（同走这一组监听生命周期）：移动端「退后台
+ * 清粘焦点」与「回前台键盘助推」（见 onVisibility / onFocusBoost / tryNativeKeyboardShow
+ * ——切 App 回来 IME 不重新挂接的两段规避，后者托 Capacitor 原生桥）。
  *
  * 与 `src/smartcat/interaction.ts` 的关系：那里有一套 UA 判定 + visualViewport
  * 监听，但它服务的是小橘气泡的拖拽定位（把猫抬到键盘上方），与本模块的
@@ -71,8 +72,10 @@ export function bindMobileViewport(): Cleanup {
   // 兜底：个别内核 visualViewport 事件不全，window resize / orientationchange 也同步一次
   window.addEventListener('resize', syncMobileViewport);
   window.addEventListener('orientationchange', syncMobileViewport);
-  // 退后台清粘焦点（见 onStaleFocusBlur）：Android 切 App 后 IME 不重新挂接的规避
-  document.addEventListener('visibilitychange', onStaleFocusBlur);
+  // 退后台清粘焦点 + 回前台键盘助推（见 onVisibility / onFocusBoost）：Android 切 App 后
+  // IME 不重新挂接的两段规避——DOM 焦点层清干净 + 原生桥强制唤起
+  document.addEventListener('visibilitychange', onVisibility);
+  document.addEventListener('focusin', onFocusBoost);
   syncMobileViewport();
 
   cleanup = () => {
@@ -80,7 +83,8 @@ export function bindMobileViewport(): Cleanup {
     removeEventListenerSafe(vv, 'scroll', syncMobileViewport);
     window.removeEventListener('resize', syncMobileViewport);
     window.removeEventListener('orientationchange', syncMobileViewport);
-    document.removeEventListener('visibilitychange', onStaleFocusBlur);
+    document.removeEventListener('visibilitychange', onVisibility);
+    document.removeEventListener('focusin', onFocusBoost);
     document.documentElement.style.removeProperty(VVH_VAR);
     cleanup = null;
   };
@@ -88,19 +92,58 @@ export function bindMobileViewport(): Cleanup {
 }
 
 /**
- * 退后台清粘焦点（2026-12-21 用户报障第 2 段「切走 App 再回来，点输入框不弹键盘直到重启」）：
- * 切走 App 时 Android 收起软键盘，但 WebView 里的 input 焦点还残留着——回到 Obsidian 后
- * 点的仍是「已持焦输入框」，浏览器对已持焦元素不再派发 focus 事件，IME 便不重新挂接，
- * 表现为整个页面无光标无键盘（inputmode=decimal 修的是数字专用 IME 改绑这另一种死法，
- * 治不了这个）。退后台瞬间把残留的输入焦点 blur 掉：回来后任意一次点击都是新手势 +
- * 新 focus 事件，IME 必挂。
+ * visibilitychange 双分支：
+ * - 退后台（hidden）：清粘焦点。切走 App 时 Android 收起软键盘，但 WebView 里的 input
+ *   焦点还残留着——回来后点的若是「已持焦输入框」，浏览器不再派发 focus 事件，IME 便
+ *   不重新挂接。退后台瞬间 blur 掉，回来后任意一次点击都是新手势 + 新 focus。
+ * - 回前台（visible）：记时间戳，供 onFocusBoost 的助推窗口判定。
  * 仅移动端（桌面 Alt-Tab 回来不该丢输入焦点）；只碰 input/textarea，不动 contenteditable
  * （CM 编辑器的焦点模型自洽，且 Obsidian 桌面/移动编辑器都不该被插件清焦点）。
  */
-function onStaleFocusBlur(): void {
-  if (!isMobileEnv() || !document.hidden) return;
-  const el = document.activeElement;
-  if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
+function onVisibility(): void {
+  if (!isMobileEnv()) return;
+  if (document.hidden) {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
+  } else {
+    lastResumeAt = Date.now();
+  }
+}
+
+/** 回前台键盘助推窗口（ms）：切回来后头一会儿的输入聚焦都托原生桥兜底 */
+const RESUME_BOOST_MS = 15_000;
+let lastResumeAt = 0;
+
+/**
+ * 回前台后的 input 聚焦助推（2026-12-21 用户报障第 3 段）：退后台清粘焦点治好了「点已持焦
+ * 框没反应」，但实测切 App 回来后点**另一个**输入框（focus 正常派发）IME 仍不挂——WebView
+ * 的输入连接在回前台时卡死，DOM 层够不着。这是插件手里唯一的原生层把手：Obsidian 移动端
+ * 跑在 Capacitor 宿主里，聚焦时直接调原生 Keyboard.show() 强制唤起软键盘，绕开卡死的
+ * 挂接流程。只在回前台 RESUME_BOOST_MS 窗口内生效（日常聚焦 IME 本来就正常，不叠加干预）；
+ * 桥不存在（桌面/非 Capacitor 宿主）一律静默零影响。
+ */
+function onFocusBoost(e: FocusEvent): void {
+  if (!isMobileEnv()) return;
+  if (lastResumeAt === 0 || Date.now() - lastResumeAt > RESUME_BOOST_MS) return;
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) tryNativeKeyboardShow();
+}
+
+/** 托 Capacitor 桥调原生 Keyboard.show()（多代桥形态都探一遍），失败静默 */
+function tryNativeKeyboardShow(): void {
+  try {
+    const w = window as unknown as {
+      Capacitor?: {
+        Plugins?: { Keyboard?: { show?: () => unknown } };
+        plugins?: { Keyboard?: { show?: () => unknown } };
+      };
+    };
+    const kb = w.Capacitor?.Plugins?.Keyboard ?? w.Capacitor?.plugins?.Keyboard;
+    const shown = kb?.show?.call(kb);
+    if (shown && typeof (shown as Promise<void>).catch === 'function') {
+      (shown as Promise<void>).catch(() => { /* 原生层拒绝：静默 */ });
+    }
+  } catch { /* 无桥环境：静默 */ }
 }
 
 /** 解绑（unload 时调用；未挂载时 no-op） */
