@@ -8,6 +8,7 @@
  * innerHeight 经 stubGlobal 注入（jsdom 原生只读）。
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { Platform } from '../mock-obsidian-entry';
 import { bindMobileViewport, unbindMobileViewport, syncMobileViewport, VVH_VAR } from '../../src/core/viewport';
 
 /** 当前 :root 上的 --bz-vvh 值（未写为空串） */
@@ -70,5 +71,71 @@ describe('syncMobileViewport', () => {
     vi.stubGlobal('innerHeight', 640);
     expect(() => window.dispatchEvent(new Event('resize'))).not.toThrow();
     expect(vvh()).toBe('640px'); // 兜底监听生效
+  });
+});
+
+/**
+ * 退后台清粘焦点（2026-12-21 用户报障「切走 App 再回来，点输入框不弹键盘直到重启」）：
+ * 切走时 Android 收键盘但 WebView 里 input 焦点残留，回来点「已持焦输入框」不派发 focus，
+ * IME 不重新挂接。修法 = 退后台瞬间 blur 残留输入焦点（仅移动端、仅 input/textarea）。
+ * jsdom 的 document.hidden 是原型 getter：用例内以可配置实例属性覆盖，用完 delete 还原。
+ */
+describe('退后台清粘焦点（回前台 IME 不挂接的规避）', () => {
+  /** 覆盖 document.hidden 并派发 visibilitychange（模拟一次退后台 / 回前台） */
+  function setBackground(hidden: boolean): void {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  afterEach(() => {
+    Platform.isMobile = false; // 还原 mock（mobile.test 同款收尾）
+    delete (document as unknown as { hidden?: boolean }).hidden; // 摘实例覆盖，还原原型 getter
+  });
+
+  it('移动端退后台 blur 残留输入焦点；回前台不清焦点', () => {
+    Platform.isMobile = true;
+    bindMobileViewport();
+    const inp = document.createElement('input');
+    document.body.appendChild(inp);
+    inp.focus();
+    expect(document.activeElement).toBe(inp);
+
+    setBackground(true); // 退后台：残留焦点被清，回来后的首次点击必然是新手势 + 新 focus
+    expect(document.activeElement).not.toBe(inp);
+
+    const area = document.createElement('textarea');
+    document.body.appendChild(area);
+    area.focus();
+    setBackground(false); // 回前台：不抢/不清任何焦点
+    expect(document.activeElement).toBe(area);
+    area.blur();
+    inp.blur();
+    area.remove();
+    inp.remove();
+  });
+
+  it('桌面端退后台不清输入焦点（Alt-Tab 回来不丢焦点）', () => {
+    Platform.isMobile = false;
+    bindMobileViewport();
+    const inp = document.createElement('input');
+    document.body.appendChild(inp);
+    inp.focus();
+    setBackground(true);
+    expect(document.activeElement).toBe(inp); // 桌面不动焦点
+    inp.blur();
+    inp.remove();
+  });
+
+  it('只碰 input/textarea：contenteditable（CM 编辑器形态）退后台不清焦点', () => {
+    Platform.isMobile = true;
+    bindMobileViewport();
+    const editable = document.createElement('div');
+    editable.setAttribute('contenteditable', 'true');
+    document.body.appendChild(editable);
+    editable.focus();
+    setBackground(true);
+    expect(document.activeElement).toBe(editable); // 编辑器焦点模型不归插件管
+    editable.blur();
+    editable.remove();
   });
 });
