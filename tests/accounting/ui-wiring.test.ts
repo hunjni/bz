@@ -245,3 +245,14 @@ describe('移动端弹窗不自动聚焦输入框（2026-12-21 用户报障）',
     expect(callbacks('autofocusDesktopOnly(')).toBe(11);
   });
 });
+
+/* 2026-12-21 用户报障「重启后第一次能输、之后全局无键盘直到重启」：Android WebView 对
+ * input[type=number] 专用 IME 的会话改绑有卡死竞态——数字框输入会话结束后切文本框时
+ * IME 挂死，任何输入框从此无光标无键盘。修法：金额类输入弃用 type=number，改
+ * type=text + inputmode=decimal（手机照样弹数字键盘，不触发专用 IME 改绑） */
+describe('金额输入走 inputmode=decimal 而非 type=number（2026-12-21 用户报障）', () => {
+  it('域内不再创建 type=number 输入框；11 处金额框统一 decimal 虚拟键盘', () => {
+    expect(ui).not.toContain("type: 'number'");
+    expect(callbacks("inputmode: 'decimal'")).toBe(11);
+  });
+});
