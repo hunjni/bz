@@ -200,3 +200,19 @@ describe('今日支出与本月总汇总（2026-12-09 用户要求）', () => {
     expect(css).toContain('.bz-acc-today-hint');
   });
 });
+
+/* 2026-12-21 用户要求：记账时写进「说明」的股票买卖详情（如「卖出XX 500股@1700」）要能看见——
+ * 盈亏明细行挂整行小字；程序模板文案不算手写，照旧不显示 */
+describe('盈亏明细行显示手写说明（2026-12-21 用户要求）', () => {
+  it('盈亏明细行把说明渲染成整行小字（期初锚不显示）', () => {
+    expect(ui).toContain("const note = item.opening ? '' : (rec.notes ?? '').trim();");
+    expect(ui).toContain("sub.className = 'bz-acc-detail-sub'");
+    expect(callbacks('row.appendChild(sub)')).toBe(1);
+  });
+
+  it('程序模板文案过滤（手续费/持仓调整缺省 notes 不显示）；样式跨满三列不挤日期列', () => {
+    expect(ui).toContain('/^(?:手续费: 股票现金 从 |持仓调整: )/');
+    const css = readFileSync(join(process.cwd(), 'src/accounting/styles.css'), 'utf8');
+    expect(css).toMatch(/\.bz-acc-detail-row \.bz-acc-detail-sub \{ grid-column: 1 \/ -1;/);
+  });
+});
