@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
-  findLocalNotifyBridge, runNotifyProbeCore, describeMobileEnv, PROBE_NOTIFY_ID, PROBE_DELAY_MS,
+  findLocalNotifyBridge, runNotifyProbeCore, describeMobileEnv, startBackgroundAliveProbe,
+  startSilentKeepAlive, PROBE_NOTIFY_ID, PROBE_DELAY_MS,
   type LocalNotifyBridge,
 } from '../../src/pomodoro/mobile-notify';
 
@@ -154,5 +155,88 @@ describe('runNotifyProbeCore（探针核心，票 589）', () => {
     expect(sink.mock.calls[0][0]).toContain('误差 1.5s'); // 预定 +60s，实际 +61.5s
     await out.release();
     expect(removed).toHaveBeenCalledTimes(2); // received + actioned 各一
+  });
+});
+
+describe('startBackgroundAliveProbe（后台存活测试，票 589 续）', () => {
+  it('30s 到点触发一次 onFire；已触发后 cancel 是 no-op', () => {
+    vi.useFakeTimers();
+    const onFire = vi.fn();
+    const cancel = startBackgroundAliveProbe({
+      delayMs: 30_000,
+      setTimer: (fn, ms) => {
+        const t = setTimeout(fn, ms);
+        return () => clearTimeout(t);
+      },
+      onFire,
+    });
+    vi.advanceTimersByTime(30_000);
+    expect(onFire).toHaveBeenCalledTimes(1);
+    cancel();
+    vi.advanceTimersByTime(60_000);
+    expect(onFire).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('未触发前 cancel → 不响', () => {
+    vi.useFakeTimers();
+    const onFire = vi.fn();
+    const cancel = startBackgroundAliveProbe({
+      delayMs: 30_000,
+      setTimer: (fn, ms) => {
+        const t = setTimeout(fn, ms);
+        return () => clearTimeout(t);
+      },
+      onFire,
+    });
+    cancel();
+    vi.advanceTimersByTime(60_000);
+    expect(onFire).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
+
+describe('startSilentKeepAlive（静音续命，票 589 续）', () => {
+  function fakeDeps() {
+    const osc = {
+      type: '',
+      frequency: { value: 0 },
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
+    const gain = { gain: { value: 1 }, connect: vi.fn() };
+    return {
+      osc,
+      gain,
+      deps: {
+        createOscillator: () => osc,
+        createGain: () => gain,
+        destination: {},
+      },
+    };
+  }
+
+  it('挂近无声持续音：55Hz / 增益 0.0005，start 即播；停止句柄 → osc.stop', () => {
+    const { osc, gain, deps } = fakeDeps();
+    const stop = startSilentKeepAlive(deps)!;
+    expect(osc.type).toBe('sine');
+    expect(osc.frequency.value).toBe(55);
+    expect(gain.gain.value).toBe(0.0005);
+    expect(osc.start).toHaveBeenCalledTimes(1);
+    expect(gain.connect).toHaveBeenCalledWith(deps.destination);
+    stop();
+    expect(osc.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('无 WebAudio 环境（构造即抛）→ 返回 null 静默降级', () => {
+    const deps = {
+      createOscillator: () => {
+        throw new Error('no audio');
+      },
+      createGain: () => ({}),
+      destination: {},
+    };
+    expect(startSilentKeepAlive(deps as any)).toBeNull();
   });
 });
