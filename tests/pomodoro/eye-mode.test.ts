@@ -174,8 +174,8 @@ describe('护眼模式：面板模式分段钮（票 323）', () => {
   });
 });
 
-describe('护眼模式：到点提示音（票 323 拍板修订）', () => {
-  it('阶段到点只出一记新阶段起音；最后 10 秒无倒数滴答、不叠收工钟', async () => {
+describe('护眼模式：到点提示音（票 323 拍板修订；2026-12-23 用眼到点换专用警报）', () => {
+  it('阶段到点只出一记；用眼到点 = eye-alarm 双音警报、远眺到点 = focus-start 轻一记；最后 10 秒无倒数滴答、不叠收工钟', async () => {
     const { app } = setup({ pomodoroEyeMode: true });
     await openPomodoro(app);
     el('pomodoro-btn-start').click(); // 手动开始：起音照常（transition + focus-start）
@@ -185,11 +185,11 @@ describe('护眼模式：到点提示音（票 323 拍板修订）', () => {
     expect(vi.mocked(playSound)).not.toHaveBeenCalled(); // 临近结束零响（无倒数滴答）
     await vi.advanceTimersByTimeAsync(11_000); // 用眼到点 → 远眺
     expect(vi.mocked(playSound)).toHaveBeenCalledTimes(1); // 只有一记到点音
-    expect(vi.mocked(playSound)).toHaveBeenLastCalledWith('short-break-start', expect.any(Number));
+    expect(vi.mocked(playSound)).toHaveBeenLastCalledWith('eye-alarm', expect.any(Number)); // 2026-12-23：专用警报替换旧轻相位音
     vi.mocked(playSound).mockClear();
     await vi.advanceTimersByTimeAsync(REST_MS); // 远眺到点 → 用眼
     expect(vi.mocked(playSound)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(playSound)).toHaveBeenLastCalledWith('focus-start', expect.any(Number));
+    expect(vi.mocked(playSound)).toHaveBeenLastCalledWith('focus-start', expect.any(Number)); // 回专注仍是轻一记，不上警报
   });
 });
 

@@ -250,11 +250,13 @@ function forceFocusHint(paused = false): string {
  */
 function notifyPhaseComplete(e: Extract<PomodoroEvent, { type: 'phase-completed' }>): void {
   const d = durations();
-  // 护眼循环（票 323 拍板修订）：只要到点提示音——新阶段起音一记（不叠收工钟、不垫下扫过渡层），
-  // 循环内不弹 toast、无倒数滴答（用户 2026-10-27：不需要提前 10 秒通知，零手动操作）
+  // 护眼循环（票 323 拍板修订）：只要到点提示音（不叠收工钟、不垫下扫过渡层），
+  // 循环内不弹 toast、无倒数滴答（用户 2026-10-27：不需要提前 10 秒通知，零手动操作）。
+  // 2026-12-23 用户拍板：用眼段走完 → 专用双音警报（旧一记轻相位音在放剧/戴耳机场景盖不住）；
+  // 远眺结束回专注仍是轻一记——20 秒后紧跟一记 3 秒警报就是吵，不是提醒
   if (eyeMode()) {
     if (tryGetSettings().pomodoroSound !== false) {
-      playSound(e.nextPhase === 'focus' ? 'focus-start' : 'short-break-start', pomodoroVolume());
+      playSound(e.nextPhase === 'focus' ? 'focus-start' : 'eye-alarm', pomodoroVolume());
     }
     return;
   }
@@ -287,7 +289,7 @@ function notifyPhaseComplete(e: Extract<PomodoroEvent, { type: 'phase-completed'
   }
 }
 
-/** 提示音音量（0-100，默认最大；旧设置无字段 → 100） */
+/** 提示音音量（0-500，默认 100＝原满格；旧设置无字段 → 100；>125 走失真增益，口径在 sound.ts 文件头） */
 function pomodoroVolume(): number {
   const v = tryGetSettings().pomodoroVolume;
   return typeof v === 'number' && v >= 0 ? v : 100;
@@ -472,7 +474,8 @@ function syncTimeReels(remain: number): void {
 
 /**
  * 倒数滴答：最后十秒每秒一记，随提示音总开关；同一秒不重播（render 可能被别处多调），
- * 离开窗口即复位。暂停/停止不出声。
+ * 离开窗口即复位。暂停/停止不出声。滴答恒钳回 ≤100 不跟音量增益（2026-12-23 用户拍板：
+ * 每秒一记的背景音，放大几倍是吵不是提醒）。
  */
 function tickBeep(remain: number, running: boolean): void {
   if (!running || remain <= 0 || remain > 10) { lastBeepRemain = -1; return; }
@@ -480,7 +483,7 @@ function tickBeep(remain: number, running: boolean): void {
   lastBeepRemain = remain;
   const s = tryGetSettings();
   if (s.pomodoroSound === false || s.pomodoroTickSound === false) return;
-  playSound('tick', pomodoroVolume());
+  playSound('tick', Math.min(100, pomodoroVolume()));
 }
 
 function render(): void {
@@ -901,11 +904,13 @@ export function pomodoroSettingsSchema(): SettingsSchema {
           { type: 'toggle', name: '护眼模式', desc: '用眼与远眺自动循环，不进长休息，直到手动停止', binding: { key: 'pomodoroEyeMode' }, onChange: () => render() },
           { type: 'toggle', name: '声音提醒', desc: '阶段切换时播放提示音', binding: soundToggle, onChange: () => render() },
           { type: 'toggle', name: '倒数滴答', desc: '倒计时最后十秒的轻响', binding: tickToggle, onChange: () => render() },
-          // 提示音音量 + 「试听」：行内附加按钮（actions，渲染器统一实现——custom 插槽已退役）
-          { type: 'slider', name: '提示音音量', desc: '提示音的音量大小',
+          // 提示音音量 + 「试听」：行内附加按钮（actions，渲染器统一实现——custom 插槽已退役）。
+          // 量程 0-500（2026-12-23 用户拍板）：100＝原满格，>125 进失真区换感知响度（口径在 sound.ts 文件头）；
+          // 试听播护眼警报——它是用户真正要调响的那一声（拍板 2026-12-23）
+          { type: 'slider', name: '提示音音量', desc: '125% 内纯净放大，往上以失真换响度',
             binding: { get: () => (tryGetSettings() as any).pomodoroVolume ?? 100, set: (v) => { (getSettings() as any).pomodoroVolume = v; }, save: () => saveSettings() },
-            min: 0, max: 100, step: 5,
-            actions: [{ text: '试听', onClick: () => playSound('focus-start', (tryGetSettings() as any).pomodoroVolume ?? 100) }] },
+            min: 0, max: 500, step: 5,
+            actions: [{ text: '试听', onClick: () => playSound('eye-alarm', (tryGetSettings() as any).pomodoroVolume ?? 100) }] },
           {
             type: 'select',
             name: '打开时恢复方式',

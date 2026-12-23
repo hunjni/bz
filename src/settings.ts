@@ -494,7 +494,7 @@ export default interface BzSettings {
   pomodoroSound: boolean;
   /** 倒数滴答：最后十秒每秒一记轻响（默认开，2026-09-23 特效批） */
   pomodoroTickSound: boolean;
-  /** 提示音音量 0-100（默认 100 最大） */
+  /** 提示音音量 0-500（默认 100＝原满格；125% 起过纯净上限，谐波失真换响度，2026-12-23） */
   pomodoroVolume: number;
   /** 打开时恢复方式：background（后台继续倒计时）/ popup（正在倒计时则自动弹窗） */
   pomodoroRestoreMode: string;
