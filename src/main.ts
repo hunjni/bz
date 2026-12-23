@@ -95,7 +95,7 @@ import {
   ensureSecondBrain,
   ensureRemoteOllamaUrl,
 } from './secondbrain';
-import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro } from './pomodoro';
+import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro, runNotifyProbe } from './pomodoro';
 import { mountPomodoroStatusBar, unmountPomodoroStatusBar } from './pomodoro/statusbar';
 // 知识盒（knowledge 域，ADR-0072 自 bili-downloader 迁出、ADR-0112 三部重构；网页版已移除，见 tools/bili-downloader）
 import { openKnowledgePanel, openTermNote, openPassageNote, openImageNote, openKnowledgeAddTask, unloadKnowledge, relinkActiveNote, linkAllInBoxes, ensureKnowledgeFileSync, unloadKnowledgeFileSync } from './knowledge';
@@ -144,7 +144,7 @@ import {
 /** 命令表：id/name 统一命名（spec「命令 id 全清单」第 9 轮：bz-<域>-<动作>）。
  *  域入口命令 icon 一律从 core/domain-icons（DOMAIN_ICONS）取——与设置面板导航单一事实源（enh-sweep-a）；
  *  动作类命令（加/评级/补链等）保持字面量图标。 */
-const COMMANDS: { id: string; name: string; icon: string; callback: () => void }[] = [
+const COMMANDS: { id: string; name: string; icon: string; callback: () => void; mobileOnly?: boolean }[] = [
   // 内容首页（home 域，ticket 177）
   { id: 'bz-home-open', name: '内容首页', icon: DOMAIN_ICONS.home, callback: () => openHome(getApp()) },
   // 记账（accounting 域，ADR-0305 迁域：bz 唯一写者，原 QuickAdd 转发命令 bz-home-accounting-* 随 ADR-0292 退役）
@@ -279,6 +279,9 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void }
   { id: 'bz-pomodoro-eye-toggle', name: '开始/停止护眼模式', icon: 'eye', callback: () => void toggleEyeMode(getApp()) },
   // 完整休眠（票 323 续）：停循环 + 关面板 + 收状态栏，再开「番茄钟」满血复活
   { id: 'bz-pomodoro-close', name: '关闭番茄钟', icon: 'power', callback: () => shutdownPomodoro() },
+  // 手机到点系统通知探针（票 589）：Capacitor LocalNotifications 桥可行性验证——
+  // 摸到桥就预挂 60s 后的系统通知并挂收讫监听；探通后长成「阶段开始预挂」的正式模块
+  { id: 'bz-pomodoro-notify-probe', name: '通知探针：到点系统通知（手机）', icon: 'bell-ring', mobileOnly: true, callback: () => void runNotifyProbe(getApp()) },
   // 知识盒（knowledge 域，ADR-0112 三部：部壹文献录入与提炼 · 部贰卡片 · 部叁主题展示）
   { id: 'bz-knowledge-open', name: '知识盒', icon: DOMAIN_ICONS.knowledge, callback: () => openKnowledgePanel(getApp()) },
   { id: 'bz-knowledge-note-term', name: '名词生成文献笔记', icon: 'book-type', callback: () => openTermNote(getApp()) },
@@ -511,6 +514,8 @@ export default class BzPlugin extends Plugin {
     for (const c of COMMANDS) {
       // 域开关（ADR-0254）：小橘关着时整组不注册——命令面板里连名字都不出现
       if (!this.smartcatDomainOn && isSmartcatCommand(c.id)) continue;
+      // 手机端专属（票 589 探针）：桌面命令面板不出这条（桌面无 Capacitor，跑了也只有「桥不存在」）
+      if (c.mobileOnly && !Platform.isMobile) continue;
       (this.app as any).commands.addCommand({
         id: c.id,
         name: c.name,
