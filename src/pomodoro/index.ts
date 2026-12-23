@@ -10,4 +10,4 @@ export {
   openPomodoro, unloadPomodoro, ensurePomodoro, startFocusForTask, toggleFocus,
   isFocusing, menuPhase, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro,
 } from './ui';
-export { runNotifyProbe } from './mobile-notify';
+export { runNotifyProbe, runAliveProbe, runSilentAliveProbe } from './mobile-notify';

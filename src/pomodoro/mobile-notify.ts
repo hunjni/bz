@@ -13,6 +13,7 @@
 import type { App } from 'obsidian';
 import { notice } from '../core/notice';
 import { enqueueFileTask } from '../core/storage';
+import { playSound } from './sound';
 
 /** Capacitor LocalNotifications 桥的形状（只用到的四件；loose——桥本体不受我们约束） */
 export interface LocalNotifyBridge {
@@ -172,6 +173,66 @@ export function describeMobileEnv(scope?: any): Array<[string, string]> {
   return rows;
 }
 
+/**
+ * 后台存活测试（票 589 续）：验证 Android 的「切走宽限窗口」——切走后 Obsidian 不是立刻
+ * 冻结，窗口内 JS 还活着、setTimeout 到点照样响（旧 QuickAdd 时代的提示音大概率就是靠这条窗）。
+ * 跑了立刻切到别的 app：30 秒后响一声 = 窗口在你手机上真实存在；没响 = 冻得快、窗口形同虚设。
+ * 窗口撑不到 20 分钟量级（缓存冻结 + 后台计时器节流在那之前就到），别拿它救长定时。
+ */
+export interface AliveProbeDeps {
+  delayMs: number;
+  /** 统一形态的计时：返回取消句柄 */
+  setTimer(fn: () => void, ms: number): () => void;
+  onFire(): void;
+}
+export function startBackgroundAliveProbe(deps: AliveProbeDeps): () => void {
+  let done = false;
+  const cancel = deps.setTimer(() => {
+    if (done) return;
+    done = true;
+    deps.onFire();
+  }, deps.delayMs);
+  return () => {
+    if (done) return;
+    done = true;
+    cancel();
+  };
+}
+
+/**
+ * 静音续命（票 589 续）：缓存冻结器对「正在播放音频」的进程放行（音乐类 app 的后台保活原理）。
+ * 计时期间持续播放一条近无声低频音（听不见但系统看得到「正在播放」），占住进程地位——
+ * 冻结器不下手，20 分钟量级的后台计时就有机会全程活着。Capacitor 应用切后台不停音频通道，
+ * 这条通道我们用得上。真机验证口径：10 分钟档（无续命时必断的那档）响了 = 突破。
+ */
+export interface SilentKeepAliveDeps {
+  createOscillator(): { type: string; frequency: { value: number }; connect(n: unknown): void; start(): void; stop(): void };
+  createGain(): { gain: { value: number }; connect(n: unknown): void };
+  destination: unknown;
+}
+/** 挂一条近无声持续音；返回停止句柄。环境不支持（无 WebAudio）返回 null——静默降级 */
+export function startSilentKeepAlive(deps: SilentKeepAliveDeps): (() => void) | null {
+  try {
+    const osc = deps.createOscillator();
+    const gain = deps.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 55; // 低频 + 微增益 = 人耳听不见，音频通道却真实占着
+    gain.gain.value = 0.0005;
+    osc.connect(gain);
+    gain.connect(deps.destination);
+    osc.start();
+    return () => {
+      try {
+        osc.stop();
+      } catch {
+        /* 已停忽略 */
+      }
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** 结果笔记（vault 根，随库同步回 PC——真机现象从这儿回传） */
 const NOTE_PATH = 'bz-通知探针结果.md';
 
@@ -215,4 +276,81 @@ export async function runNotifyProbe(app: App): Promise<void> {
     tell(`通知探针：此路不通——${bad || '未知原因'}（详见 bz-通知探针结果.md）`);
   }
   write();
+}
+
+/** 后台存活测试胶水（bz-pomodoro-alive-probe，仅手机端）：30 秒后在任何 app 里响一声双音警报 */
+export async function runAliveProbe(app: App): Promise<void> {
+  const DELAY_MS = 30_000;
+  const at = Date.now() + DELAY_MS;
+  // 追加式记录（enqueueFileTask 契约内读改写，不覆盖 runNotifyProbe 的既有行）
+  const append = (line: string) =>
+    void enqueueFileTask(NOTE_PATH, async () => {
+      const cur = await app.vault.adapter.read(NOTE_PATH).catch(() => '# 番茄钟系统通知探针（票 589）');
+      await app.vault.adapter.write(NOTE_PATH, `${cur}\n${line}`);
+    }).catch(() => {});
+  append(`- 后台存活测试：计划 ${fmtNow(at)} 响一声（30s 后），现在立刻切到别的 app`);
+  notice('后台存活测试：已计时 30 秒。立刻切到别的 app——响了就是宽限窗口在你手机上存在');
+
+  startBackgroundAliveProbe({
+    delayMs: DELAY_MS,
+    setTimer: (fn, ms) => {
+      const t = setTimeout(fn, ms);
+      return () => clearTimeout(t);
+    },
+    onFire: () => {
+      const now = Date.now();
+      const late = Math.round((now - at) / 100) / 10;
+      append(`- 后台存活测试：实际触发 ${fmtNow(now)}（滞后 ${late}s）。响没响你耳朵说了算：切走时响了 = 宽限窗口在；切回来才听到 = 冻得快，窗口形同虚设`);
+      notice(`后台存活测试：响声已触发（滞后 ${late}s）。响到了吗？`);
+    },
+  });
+}
+
+/** 静音续命测试胶水（bz-pomodoro-alive-silent，仅手机端）：静音占通道 + 10 分钟档警报（无续命必断的那档） */
+export async function runSilentAliveProbe(app: App): Promise<void> {
+  const DELAY_MS = 10 * 60_000;
+  const at = Date.now() + DELAY_MS;
+  const append = (line: string) =>
+    void enqueueFileTask(NOTE_PATH, async () => {
+      const cur = await app.vault.adapter.read(NOTE_PATH).catch(() => '# 番茄钟系统通知探针（票 589）');
+      await app.vault.adapter.write(NOTE_PATH, `${cur}\n${line}`);
+    }).catch(() => {});
+
+  // 静音续命通道：独立 AudioContext 持续占「正在播放」地位
+  const w = (typeof window !== 'undefined' ? window : undefined) as any;
+  const AC = w?.AudioContext || w?.webkitAudioContext;
+  let stopKeep: (() => void) | null = null;
+  if (AC) {
+    try {
+      const ctx = new AC();
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') void ctx.resume();
+      stopKeep = startSilentKeepAlive({
+        createOscillator: () => ctx.createOscillator(),
+        createGain: () => ctx.createGain(),
+        destination: ctx.destination,
+      });
+    } catch {
+      /* 无音频环境静默降级 */
+    }
+  }
+
+  append(`- 静音续命测试：计划 ${fmtNow(at)}（10 分钟档，无续命必断的那档）。静音通道：${stopKeep ? '已挂' : '挂不上'}。现在立刻切到别的 app`);
+  notice(stopKeep ? '静音续命测试：已计时 10 分钟（静音通道已挂）。立刻切到别的 app，10 分钟后听那声双音' : '静音续命测试：音频通道挂不上，此测试无效');
+  if (!stopKeep) return;
+
+  startBackgroundAliveProbe({
+    delayMs: DELAY_MS,
+    setTimer: (fn, ms) => {
+      const t = setTimeout(fn, ms);
+      return () => clearTimeout(t);
+    },
+    onFire: () => {
+      const now = Date.now();
+      const late = Math.round((now - at) / 100) / 10;
+      stopKeep!();
+      playSound('eye-alarm', 100);
+      append(`- 静音续命测试：实际触发 ${fmtNow(now)}（滞后 ${late}s）。人还在别的 app 里听到 = 静音续命成立（突破）；切回才听到 = 冻结器不吃这套`);
+      notice(`静音续命测试：双音已触发（滞后 ${late}s）。你在别的 app 里听到了吗？`);
+    },
+  });
 }

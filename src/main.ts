@@ -95,7 +95,7 @@ import {
   ensureSecondBrain,
   ensureRemoteOllamaUrl,
 } from './secondbrain';
-import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro, runNotifyProbe } from './pomodoro';
+import { openPomodoro, unloadPomodoro, ensurePomodoro, toggleFocus, skipBreak, togglePause, toggleEyeMode, shutdownPomodoro, runNotifyProbe, runAliveProbe, runSilentAliveProbe } from './pomodoro';
 import { mountPomodoroStatusBar, unmountPomodoroStatusBar } from './pomodoro/statusbar';
 // 知识盒（knowledge 域，ADR-0072 自 bili-downloader 迁出、ADR-0112 三部重构；网页版已移除，见 tools/bili-downloader）
 import { openKnowledgePanel, openTermNote, openPassageNote, openImageNote, openKnowledgeAddTask, unloadKnowledge, relinkActiveNote, linkAllInBoxes, ensureKnowledgeFileSync, unloadKnowledgeFileSync } from './knowledge';
@@ -282,6 +282,10 @@ const COMMANDS: { id: string; name: string; icon: string; callback: () => void; 
   // 手机到点系统通知探针（票 589）：Capacitor LocalNotifications 桥可行性验证——
   // 摸到桥就预挂 60s 后的系统通知并挂收讫监听；探通后长成「阶段开始预挂」的正式模块
   { id: 'bz-pomodoro-notify-probe', name: '通知探针：到点系统通知（手机）', icon: 'bell-ring', mobileOnly: true, callback: () => void runNotifyProbe(getApp()) },
+  // 后台存活测试（票 589 续）：验证 Android 切走宽限窗口——跑了立刻切走，30 秒后在别的 app 里响一声
+  { id: 'bz-pomodoro-alive-probe', name: '后台存活测试：30 秒响一声（手机）', icon: 'activity', mobileOnly: true, callback: () => void runAliveProbe(getApp()) },
+  // 静音续命测试（票 589 续）：近无声音频占「正在播放」进程地位防缓存冻结——拿无续命必断的 10 分钟档验证
+  { id: 'bz-pomodoro-alive-silent', name: '静音续命测试：10 分钟档（手机）', icon: 'volume-1', mobileOnly: true, callback: () => void runSilentAliveProbe(getApp()) },
   // 知识盒（knowledge 域，ADR-0112 三部：部壹文献录入与提炼 · 部贰卡片 · 部叁主题展示）
   { id: 'bz-knowledge-open', name: '知识盒', icon: DOMAIN_ICONS.knowledge, callback: () => openKnowledgePanel(getApp()) },
   { id: 'bz-knowledge-note-term', name: '名词生成文献笔记', icon: 'book-type', callback: () => openTermNote(getApp()) },
