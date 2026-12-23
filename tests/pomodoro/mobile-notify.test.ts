@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import {
-  findLocalNotifyBridge, runNotifyProbeCore, PROBE_NOTIFY_ID, PROBE_DELAY_MS,
+  findLocalNotifyBridge, runNotifyProbeCore, describeMobileEnv, PROBE_NOTIFY_ID, PROBE_DELAY_MS,
   type LocalNotifyBridge,
 } from '../../src/pomodoro/mobile-notify';
 
@@ -44,6 +44,36 @@ describe('findLocalNotifyBridge（摸桥）', () => {
   it('Capacitor.Plugins.LocalNotifications 在 → 返回桥本体', () => {
     const ln = { schedule() {}, checkPermissions() {} };
     expect(findLocalNotifyBridge({ Capacitor: { Plugins: { LocalNotifications: ln } } })).toBe(ln);
+  });
+});
+
+describe('describeMobileEnv（探针 v2：壳环境画像）', () => {
+  it('空壳 → Capacitor/cordova 均 undefined，关键词全局记「(无)」', () => {
+    const rows = describeMobileEnv({});
+    const map = new Map(rows);
+    expect(map.get('window.Capacitor')).toBe('undefined');
+    expect(map.get('window.cordova')).toBe('undefined');
+    expect(map.get('window 关键词全局')).toBe('(无)');
+    expect(map.has('userAgent')).toBe(true);
+  });
+
+  it('有 Capacitor → 列出键与原生插件注册清单', () => {
+    const rows = describeMobileEnv({
+      Capacitor: { Plugins: { App: {}, Haptics: {} }, isNativePlatform: () => true, getVersion: () => '5.0.0' },
+      navigator: { userAgent: 'Obsidian/1.9.0' },
+    });
+    const map = new Map(rows);
+    expect(map.get('Capacitor.Plugins 注册清单')).toBe('App,Haptics');
+    expect(map.get('isNativePlatform')).toBe('true');
+    expect(map.get('getVersion')).toBe('5.0.0');
+    expect(map.get('userAgent')).toBe('Obsidian/1.9.0');
+  });
+
+  it('关键词全局扫得到换名挂点（cordova 系）', () => {
+    const rows = describeMobileEnv({ cordova: { exec() {} } });
+    const map = new Map(rows);
+    expect(map.get('window.cordova')).toBe('object');
+    expect(map.get('window 关键词全局')).toContain('cordova');
   });
 });
 

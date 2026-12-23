@@ -146,6 +146,32 @@ export async function runNotifyProbeCore(ln: LocalNotifyBridge, io: ProbeIo): Pr
   return outcome;
 }
 
+/**
+ * 手机壳环境画像（探针 v2，票 589）：首探证实 window.Capacitor 全局不存在——这里把壳里
+ * 到底有什么全量翻出来（Capacitor/cordova 系全局、注册过的原生插件清单、UA、页面协议），
+ * 给「此路不通」下铁结论：是 Obsidian 壳根本没挂桥，还是换了挂点/换名。
+ */
+export function describeMobileEnv(scope?: any): Array<[string, string]> {
+  const w: any = scope ?? (typeof window !== 'undefined' ? window : undefined);
+  const rows: Array<[string, string]> = [];
+  const t = (v: unknown): string => (v == null ? String(v) : typeof v);
+  rows.push(['window.Capacitor', t(w?.Capacitor)]);
+  if (w?.Capacitor) {
+    const cap = w.Capacitor;
+    rows.push(['Capacitor 键', Object.keys(cap).join(',') || '(空)']);
+    rows.push(['Capacitor.Plugins 注册清单', cap.Plugins ? (Object.keys(cap.Plugins).join(',') || '(空对象)') : '(无 Plugins)']);
+    rows.push(['isNativePlatform', typeof cap.isNativePlatform === 'function' ? String(!!cap.isNativePlatform()) : '(无此方法)']);
+    rows.push(['getVersion', typeof cap.getVersion === 'function' ? String(cap.getVersion()) : '(无此方法)']);
+  }
+  rows.push(['window.cordova', t(w?.cordova)]);
+  rows.push(['window.plugins', t(w?.plugins)]);
+  rows.push(['location.href', t(w?.location?.href)]);
+  rows.push(['userAgent', String(w?.navigator?.userAgent ?? '(无)')]);
+  const hit = Object.getOwnPropertyNames(w ?? {}).filter((k) => /capacitor|cordova|notif|bridge|native/i.test(k));
+  rows.push(['window 关键词全局', hit.join(',') || '(无)']);
+  return rows;
+}
+
 /** 结果笔记（vault 根，随库同步回 PC——真机现象从这儿回传） */
 const NOTE_PATH = 'bz-通知探针结果.md';
 
@@ -159,9 +185,10 @@ export async function runNotifyProbe(app: App): Promise<void> {
 
   const ln = findLocalNotifyBridge();
   if (!ln) {
-    lines.push('- Capacitor 全局：无 → 桥不存在（桌面端属正常；手机端出现这条 = 壳里没这条桥）');
+    lines.push('- Capacitor 全局：无 → LocalNotifications 键不在（桌面端属正常；手机端出现这条 = 壳没挂桥或挂点不同）');
+    for (const [k, v] of describeMobileEnv()) lines.push(`- 环境·${k}：${v}`);
     write();
-    tell('通知探针：Capacitor 桥不存在，此路不通（详见 bz-通知探针结果.md）');
+    tell('通知探针 v2：Capacitor 桥不存在，环境画像已记入 bz-通知探针结果.md（同步回 PC 定结论）');
     return;
   }
   lines.push('- Capacitor 全局：有，LocalNotifications 键在');
